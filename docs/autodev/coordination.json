@@ -1602,6 +1602,13 @@
       "session": "antigravity-overnight-6687aa5a650f4c1a",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "pause",
+      "at": "2026-12-30T15:45:32Z",
+      "session": "antigravity-overnight-6687aa5a650f4c1a",
+      "status": "PARTIAL",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3374,8 +3381,8 @@
         "note": "Reviewed code 47d7aee PASS (atomic import rollback sentinel + regressions). pytest 226 pass, pnpm lint/typecheck/test/build pass. Actions 52783784250 provisioned Free D1/KV, applied 0001+0002, verified checksums/schema/LEGACY_GITHUB. Paused before merge lock on supervisor GOVERNANCE_PENDING."
       },
       "claimed_at": "2026-12-30T15:36:16Z",
-      "last_owner": "codex-overnight-2fcc1e0db8ea4e9b",
-      "pause_note": "STOP_REASON=TASK_BLOCKED. Supervisor requested GOVERNANCE_PENDING at 15:33:10Z. Verified WIP 03e6ffd, no active cloud operation. Task scope stays reserved. Resume after current governance routing; review and test before hosted state changes.",
+      "last_owner": "antigravity-overnight-6687aa5a650f4c1a",
+      "pause_note": "STOP_REASON=TASK_BLOCKED (supervisor GOVERNANCE_PENDING pause at 15:44:39Z; pending inbox owner-early-history-20261230154435153-antigravity). Verified WIP ceb2921 (reviewed code 47d7aee PASS, Actions 52783784250 success). Scope reserved; no merge/DONE yet. Handle governance inbox then resume to review/merge M3-02.",
       "platform": "antigravity",
       "policy_revision": 5,
       "quota": "46%",
@@ -3399,9 +3406,9 @@
         ]
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
-      "session": "antigravity-overnight-6687aa5a650f4c1a",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:45:28Z"
+      "session": null,
+      "status": "PARTIAL",
+      "updated_at": "2026-12-30T15:45:32Z"
     }
   }
 }
