@@ -1,0 +1,37 @@
+name: M3-03 Access and staging verification
+
+on:
+  push:
+    branches:
+      - autodev/m3-03-access-probe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m3-03-cloudflare-access
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.repository == 'MahadImran/psx-research-lab' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out M3-03 probe commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Run read-only Cloudflare Access and route probe
+        if: github.ref_name == 'autodev/m3-03-access-probe'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_CLIENT_ID: ${{ secrets.CLOUDFLARE_CLIENT_ID }}
+          CLOUDFLARE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_CLIENT_SECRET }}
+          INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
+        run: node apps/api/ops/m3_03_access_probe.mjs probe
