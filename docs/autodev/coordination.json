@@ -1153,6 +1153,13 @@
       "message_id": "ce12f28d58c1484aa681977f81b1551a",
       "recipient": "codex",
       "session": "antigravity-overnight-99b48ff0603243fb"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T06:47:12Z",
+      "branch": "autodev/m2-10-antigravity-overnight-6e97fbfb55434a04",
+      "session": "antigravity-overnight-6e97fbfb55434a04",
+      "task": "M2-10"
     }
   ],
   "mailbox": [
@@ -2512,6 +2519,34 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T06:46:13Z"
+    },
+    "M2-10": {
+      "base_commit": "284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe",
+      "branch": "autodev/m2-10-antigravity-overnight-6e97fbfb55434a04",
+      "claimed_at": "2026-12-30T06:47:12Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "33%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/RUNBOOK.md",
+          "docs/autodev/checkpoints/M2-10.md",
+          "docs/autodev/evidence/M2-10.md",
+          "scripts/restore_archive.py",
+          "scripts/restore_archive.sh",
+          "scripts/tests",
+          "services/collector/tests/test_restore.py"
+        ],
+        "resources": [
+          "archive-contract",
+          "db-schema",
+          "restore-drill"
+        ]
+      },
+      "session": "antigravity-overnight-6e97fbfb55434a04",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T06:47:12Z"
     }
   }
 }
