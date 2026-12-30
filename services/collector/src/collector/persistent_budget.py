@@ -1,22 +1,34 @@
 """
 Persistent Cross-Runner Budget and Lease Coordinator.
-Coordinates single-collector leases and enforces the 250 req/24h rolling budget
+Coordinates single-collector fenced leases and enforces the 250 req/24h rolling budget
 across ephemeral GitHub Actions runners using the private archive repository.
 Fails closed in production/CI: never silently falls back to local storage when remote state fails.
 """
 
+import base64
+from contextlib import contextmanager
+import copy
 from datetime import datetime, timezone, timedelta
+import fcntl
 import json
 import logging
 import os
+import tempfile
 import time
-import uuid
-import urllib.request
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import urllib.error
-import base64
-from typing import Any, Dict, List, Optional, Tuple
+import urllib.request
+import uuid
 
 from .cooldown import CircuitBreakerTrippedError
+from .lease import (
+    CollectorLease,
+    FencedLease,
+    can_acquire_lease,
+    next_lease_epoch,
+    parse_utc_timestamp,
+    validate_lease_for_operation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +39,7 @@ class BudgetExceededError(Exception):
 
 
 class LeaseConflictError(Exception):
-    """Raised when another runner actively holds the collector lease or on commit conflict."""
+    """Raised when another runner actively holds the collector lease or on fencing/commit conflict."""
     pass
 
 
@@ -56,13 +68,118 @@ class PersistentCoordinator:
             if require_remote is not None
             else bool(os.environ.get("GITHUB_ACTIONS") or os.environ.get("CI") or os.environ.get("REQUIRE_REMOTE_STATE"))
         )
-        self.runner_id = f"gha-{os.environ.get('GITHUB_RUN_ID', uuid.uuid4().hex[:8])}"
+        run_id = os.environ.get("GITHUB_RUN_ID")
+        instance_suffix = uuid.uuid4().hex[:8]
+        self.runner_id = f"gha-{run_id}-{instance_suffix}" if run_id else f"gha-{instance_suffix}"
+
         self._file_sha: Optional[str] = None
-        self.history: List[Dict[str, str]] = []
+        self.history: List[Dict[str, Any]] = []
         self.active_lease: Optional[Dict[str, Any]] = None
         self.remote_lease: Optional[Dict[str, Any]] = None
+        self.lease_epoch: int = 0
         self.snapshot_hashes: Dict[str, str] = {}
         self.cooldown_until: Optional[str] = None
+        self.lease_manager = CollectorLease(ttl_seconds=lease_ttl_seconds)
+
+    def _is_remote_mode(self) -> bool:
+        return bool(self.token or self.require_remote)
+
+    @staticmethod
+    def _default_state() -> Dict[str, Any]:
+        return {
+            "history": [],
+            "lease": None,
+            "lease_epoch": 0,
+            "cooldown_until": None,
+            "snapshot_hashes": {},
+        }
+
+    @staticmethod
+    def _history_key(entry: Dict[str, Any]) -> Tuple[str, ...]:
+        req_id = entry.get("request_id")
+        if req_id:
+            return ("id", str(req_id))
+        return (
+            "tuple",
+            str(entry.get("timestamp", "")),
+            str(entry.get("endpoint", "")),
+            str(entry.get("runner_id", "")),
+        )
+
+    @staticmethod
+    def _filter_active_history(history: List[Dict[str, Any]], now: datetime) -> List[Dict[str, Any]]:
+        cutoff_dt = now - timedelta(hours=24)
+        cutoff_iso = cutoff_dt.isoformat()
+        active: List[Dict[str, Any]] = []
+        for entry in history:
+            if not isinstance(entry, dict):
+                continue
+            ts_str = entry.get("timestamp", "")
+            ts_dt = parse_utc_timestamp(ts_str)
+            if ts_dt is not None:
+                if ts_dt >= cutoff_dt:
+                    active.append(entry)
+            elif ts_str >= cutoff_iso:
+                active.append(entry)
+        return active
+
+    @classmethod
+    def _merge_histories(
+        cls,
+        base_history: List[Dict[str, Any]],
+        extra_history: List[Dict[str, Any]],
+        now: datetime,
+    ) -> List[Dict[str, Any]]:
+        merged_map: Dict[Tuple[str, ...], Dict[str, Any]] = {}
+        for item in base_history + extra_history:
+            if isinstance(item, dict):
+                merged_map[cls._history_key(item)] = item
+        active = cls._filter_active_history(list(merged_map.values()), now)
+        active.sort(key=lambda x: str(x.get("timestamp", "")))
+        return active
+
+    @staticmethod
+    def _merge_cooldown_until(existing: Optional[str], incoming: Optional[str]) -> Optional[str]:
+        dt_existing = parse_utc_timestamp(existing)
+        dt_incoming = parse_utc_timestamp(incoming)
+        if dt_existing and dt_incoming:
+            return existing if dt_existing >= dt_incoming else incoming
+        if dt_existing:
+            return existing
+        if dt_incoming:
+            return incoming
+        return incoming or existing
+
+    def _sync_cached_fields(
+        self,
+        state: Dict[str, Any],
+        now: Optional[datetime] = None,
+        preserve_epoch_guard: bool = False,
+    ) -> None:
+        now_utc = now or datetime.now(timezone.utc)
+        self.history = list(state.get("history", []) or [])
+        self.snapshot_hashes = dict(state.get("snapshot_hashes", {}) or {})
+        self.remote_lease = state.get("lease")
+        self.cooldown_until = state.get("cooldown_until")
+
+        parsed = FencedLease.from_dict(self.remote_lease)
+        try:
+            top_epoch = int(state.get("lease_epoch", 0) or 0)
+        except (TypeError, ValueError):
+            top_epoch = 0
+        self.lease_epoch = max(top_epoch, parsed.epoch if parsed else 0)
+
+        if parsed and parsed.owner == self.runner_id and not parsed.is_expired(now=now_utc):
+            if preserve_epoch_guard and self.active_lease is not None:
+                prev_epoch = self.active_lease.get("epoch")
+                if prev_epoch is not None and parsed.epoch != int(prev_epoch):
+                    self.active_lease = None
+                else:
+                    self.active_lease = self.remote_lease
+            else:
+                self.active_lease = self.remote_lease
+        else:
+            self.active_lease = None
 
     def _get_headers(self) -> Dict[str, str]:
         if not self.token:
@@ -90,7 +207,7 @@ class PersistentCoordinator:
     def load_remote_state(self) -> Dict[str, Any]:
         """
         Fetch persistent state from private data repo.
-        Fails closed if remote state cannot be verified in CI/production.
+        Fails closed if remote state cannot be verified or fetched when remote mode is enabled.
         """
         if not self.token:
             if self.require_remote:
@@ -106,179 +223,232 @@ class PersistentCoordinator:
                 self._file_sha = data.get("sha")
                 content = base64.b64decode(data.get("content", "")).decode("utf-8")
                 parsed = json.loads(content)
-                self.history = parsed.get("history", [])
-                self.snapshot_hashes = parsed.get("snapshot_hashes", {})
-                self.remote_lease = parsed.get("lease")
-                self.cooldown_until = parsed.get("cooldown_until")
-
-                # Authoritative revalidation: NEVER set active_lease to another runner's lease
-                now = datetime.now(timezone.utc)
-                if self.remote_lease and self.remote_lease.get("owner") == self.runner_id:
-                    try:
-                        expires_at = datetime.fromisoformat(self.remote_lease["expires_at"])
-                        if now < expires_at:
-                            self.active_lease = self.remote_lease
-                        else:
-                            self.active_lease = None
-                    except Exception:
-                        self.active_lease = None
-                else:
-                    self.active_lease = None
+                if not isinstance(parsed, dict):
+                    raise RemoteStateError("Remote state payload must be a JSON object.")
+                self._sync_cached_fields(parsed, preserve_epoch_guard=True)
                 return parsed
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                # Do NOT blindly accept 404 without verifying repository access first
+                # Confirm repo/token access before treating 404 as uninitialized state file
                 self.verify_repo_access()
-                # Repository exists, but state file not yet initialized
                 logger.info("Repository exists; initializing fresh state/budget_and_lease.json")
                 self._file_sha = None
-                return {"history": [], "lease": None, "cooldown_until": None}
-            if self.require_remote:
-                raise RemoteStateError(f"Remote state read failed with HTTP {e.code}: {e.read().decode('utf-8', errors='ignore')}")
-            logger.warning("Failed to fetch remote state (HTTP %s), falling back to local for dev", e.code)
-            return self._load_local_state()
+                empty_state = self._default_state()
+                self._sync_cached_fields(empty_state)
+                return empty_state
+            err_body = e.read().decode("utf-8", errors="ignore")
+            raise RemoteStateError(f"Remote state read failed with HTTP {e.code}: {err_body}")
+        except RemoteStateError:
+            raise
         except Exception as e:
-            if self.require_remote:
-                raise RemoteStateError(f"Remote state connection failed: {e}")
-            logger.warning("Remote state fetch exception (%s), falling back to local for dev", e)
-            return self._load_local_state()
+            raise RemoteStateError(f"Remote state connection failed: {e}")
+
+    def _put_remote_state(self, state: Dict[str, Any], attempt: int = 0) -> Tuple[bool, Optional[str]]:
+        """Execute a single optimistic-concurrency PUT against GitHub Contents API."""
+        url = f"https://api.github.com/repos/{self.repo_name}/contents/state/budget_and_lease.json"
+        content_bytes = json.dumps(state, indent=2).encode("utf-8")
+        payload: Dict[str, Any] = {
+            "message": f"chore(state): update budget & lease [{self.runner_id}] (attempt {attempt + 1})",
+            "content": base64.b64encode(content_bytes).decode("utf-8"),
+        }
+        if self._file_sha:
+            payload["sha"] = self._file_sha
+
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={**self._get_headers(), "Content-Type": "application/json"},
+                method="PUT",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+                self._file_sha = resp_data.get("content", {}).get("sha")
+                self._sync_cached_fields(state)
+                return True, None
+        except urllib.error.HTTPError as e:
+            err_body = e.read().decode("utf-8", errors="ignore")
+            if e.code == 409:
+                return False, err_body
+            raise RemoteStateError(f"Failed to commit remote state (HTTP {e.code}): {err_body}")
+        except RemoteStateError:
+            raise
+        except Exception as e:
+            raise RemoteStateError(f"Remote state commit network exception: {e}")
 
     def save_remote_state(self, state: Dict[str, Any], max_retries: int = 3) -> bool:
         """
         Commit updated state to private data repo using optimistic concurrency.
-        Fails closed in CI/production. Retries on HTTP 409 (Git commit conflict).
+        Fails closed when remote mode is enabled. Retries on HTTP 409 (Git commit conflict).
         """
         if not self.token:
             if self.require_remote:
                 raise RemoteStateError("Production environment requires DATA_REPO_TOKEN to persist state.")
             return self._save_local_state(state)
 
-        url = f"https://api.github.com/repos/{self.repo_name}/contents/state/budget_and_lease.json"
-
         for attempt in range(max_retries):
-            content_bytes = json.dumps(state, indent=2).encode("utf-8")
-            payload = {
-                "message": f"chore(state): update budget & lease [{self.runner_id}] (attempt {attempt+1})",
-                "content": base64.b64encode(content_bytes).decode("utf-8"),
-            }
-            if self._file_sha:
-                payload["sha"] = self._file_sha
+            ok, err_body = self._put_remote_state(state, attempt=attempt)
+            if ok:
+                return True
 
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={**self._get_headers(), "Content-Type": "application/json"},
-                    method="PUT",
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    resp_data = json.loads(resp.read().decode("utf-8"))
-                    self._file_sha = resp_data.get("content", {}).get("sha")
-                    self.history = state.get("history", [])
-                    self.active_lease = state.get("lease")
-                    self.cooldown_until = state.get("cooldown_until")
-                    return True
-            except urllib.error.HTTPError as e:
-                err_body = e.read().decode("utf-8", errors="ignore")
-                if e.code == 409 and attempt < max_retries - 1:
-                    logger.warning("Concurrent commit conflict (HTTP 409). Reloading fresh state (attempt %d)...", attempt + 1)
-                    time.sleep(0.5 * (2 ** attempt))
-                    fresh_state = self.load_remote_state()
-                    # Re-check lease validity against fresh authoritative state
-                    existing_lease = fresh_state.get("lease")
-                    now = datetime.now(timezone.utc)
-                    if existing_lease and state.get("lease"):
-                        expires_at = datetime.fromisoformat(existing_lease["expires_at"])
-                        if now < expires_at and existing_lease.get("owner") != self.runner_id:
-                            raise LeaseConflictError(f"Lease acquired by competitor {existing_lease.get('owner')} during commit conflict.")
+            if attempt < max_retries - 1:
+                logger.warning("Concurrent commit conflict (HTTP 409). Reloading fresh state (attempt %d)...", attempt + 1)
+                time.sleep(min(0.1 * (2 ** attempt), 1.0))
+                fresh_state = self.load_remote_state()
+                now = datetime.now(timezone.utc)
 
-                    # Merge history keyed by unique tuple
-                    all_history_map = {
-                        (h.get("timestamp", ""), h.get("endpoint", ""), h.get("runner_id", "")): h
-                        for h in fresh_state.get("history", []) + state.get("history", [])
-                    }
-                    cutoff = (now - timedelta(hours=24)).isoformat()
-                    merged_history = [h for h in all_history_map.values() if h.get("timestamp", "") >= cutoff]
-                    merged_history.sort(key=lambda x: x.get("timestamp", ""))
-
-                    # RECHECK the 250-request limit after merging concurrent state changes!
-                    if len(merged_history) > self.daily_limit:
-                        raise BudgetExceededError(
-                            f"Rolling 24h budget limit ({self.daily_limit}) exceeded after merging concurrent runner requests "
-                            f"({len(merged_history)} requests recorded)!"
+                existing_lease = fresh_state.get("lease")
+                desired_lease = state.get("lease")
+                parsed_existing = FencedLease.from_dict(existing_lease)
+                if parsed_existing and not parsed_existing.is_expired(now=now) and parsed_existing.owner != self.runner_id:
+                    if desired_lease is not None:
+                        raise LeaseConflictError(
+                            f"Lease acquired by competitor {parsed_existing.owner} during commit conflict."
                         )
+                    # Release/non-lease update with None desired lease must never clobber a competitor's lease
+                    state["lease"] = existing_lease
 
-                    # Merge snapshot hashes
-                    merged_hashes = {**fresh_state.get("snapshot_hashes", {}), **state.get("snapshot_hashes", {})}
-                    state["snapshot_hashes"] = merged_hashes
-                    self.snapshot_hashes = merged_hashes
+                state["lease_epoch"] = max(
+                    int(fresh_state.get("lease_epoch", 0) or 0),
+                    int(state.get("lease_epoch", 0) or 0),
+                )
 
-                    state["history"] = merged_history
-                    continue
+                merged_history = self._merge_histories(
+                    fresh_state.get("history", []),
+                    state.get("history", []),
+                    now,
+                )
+                if len(merged_history) > self.daily_limit:
+                    raise BudgetExceededError(
+                        f"Rolling 24h budget limit ({self.daily_limit}) exceeded after merging concurrent runner requests "
+                        f"({len(merged_history)} requests recorded)!"
+                    )
 
-                if self.require_remote:
-                    raise RemoteStateError(f"Failed to commit remote state (HTTP {e.code}): {err_body}")
-                logger.warning("Failed to commit remote state: HTTP %d %s", e.code, err_body)
-                return self._save_local_state(state)
-            except (LeaseConflictError, BudgetExceededError):
-                raise
-            except Exception as e:
-                if self.require_remote:
-                    raise RemoteStateError(f"Remote state commit network exception: {e}")
-                logger.warning("Remote state commit error: %s", e)
-                return self._save_local_state(state)
+                merged_hashes = {
+                    **(fresh_state.get("snapshot_hashes", {}) or {}),
+                    **(state.get("snapshot_hashes", {}) or {}),
+                }
+                state["snapshot_hashes"] = merged_hashes
+                state["cooldown_until"] = self._merge_cooldown_until(
+                    fresh_state.get("cooldown_until"),
+                    state.get("cooldown_until"),
+                )
+                state["history"] = merged_history
+                continue
+
+            raise RemoteStateError(f"Failed to commit remote state (HTTP 409): {err_body}")
 
         raise RemoteStateError(f"Failed to commit remote state after {max_retries} attempts.")
 
-    def _load_local_state(self) -> Dict[str, Any]:
-        if os.path.exists(self.local_state_file):
+    @contextmanager
+    def _local_lock(self) -> Iterator[None]:
+        abs_path = os.path.abspath(self.local_state_file)
+        os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+        lock_path = f"{abs_path}.lock"
+        with open(lock_path, "a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
             try:
-                with open(self.local_state_file, "r") as f:
-                    data = json.load(f)
-                    self.history = data.get("history", [])
-                    self.snapshot_hashes = data.get("snapshot_hashes", {})
-                    self.remote_lease = data.get("lease")
-                    self.cooldown_until = data.get("cooldown_until")
-                    now = datetime.now(timezone.utc)
-                    if self.remote_lease and self.remote_lease.get("owner") == self.runner_id:
-                        try:
-                            if now < datetime.fromisoformat(self.remote_lease["expires_at"]):
-                                self.active_lease = self.remote_lease
-                            else:
-                                self.active_lease = None
-                        except Exception:
-                            self.active_lease = None
-                    else:
-                        self.active_lease = None
-                    return data
-            except Exception as e:
-                logger.warning("Error reading local state: %s", e)
-        return {"history": [], "lease": None, "cooldown_until": None, "snapshot_hashes": {}}
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+    def _read_local_unlocked(self) -> Dict[str, Any]:
+        if not os.path.exists(self.local_state_file):
+            return self._default_state()
+        try:
+            with open(self.local_state_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            raise RemoteStateError(f"Corrupt local state file {self.local_state_file}: {e}")
+        if not isinstance(data, dict):
+            raise RemoteStateError(f"Invalid local state format in {self.local_state_file}: expected JSON object.")
+        return data
+
+    def _write_local_atomic_unlocked(self, state: Dict[str, Any]) -> None:
+        abs_path = os.path.abspath(self.local_state_file)
+        target_dir = os.path.dirname(abs_path)
+        os.makedirs(target_dir, exist_ok=True)
+        tmp_path: Optional[str] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=target_dir,
+                prefix=".psx_persistent_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tmp_path = tf.name
+                json.dump(state, tf, indent=2)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tmp_path, abs_path)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
+    def _load_local_state(self) -> Dict[str, Any]:
+        with self._local_lock():
+            data = self._read_local_unlocked()
+            self._sync_cached_fields(data, preserve_epoch_guard=True)
+            return data
 
     def _save_local_state(self, state: Dict[str, Any]) -> bool:
-        try:
-            os.makedirs(os.path.dirname(os.path.abspath(self.local_state_file)), exist_ok=True)
-            state["snapshot_hashes"] = self.snapshot_hashes
-            with open(self.local_state_file, "w") as f:
-                json.dump(state, f, indent=2)
-            self.history = state.get("history", [])
-            self.remote_lease = state.get("lease")
-            self.cooldown_until = state.get("cooldown_until")
-            now = datetime.now(timezone.utc)
-            if self.remote_lease and self.remote_lease.get("owner") == self.runner_id:
-                try:
-                    if now < datetime.fromisoformat(self.remote_lease["expires_at"]):
-                        self.active_lease = self.remote_lease
-                    else:
-                        self.active_lease = None
-                except Exception:
-                    self.active_lease = None
-            else:
-                self.active_lease = None
+        with self._local_lock():
+            state_to_write = dict(state)
+            if "snapshot_hashes" not in state_to_write:
+                state_to_write["snapshot_hashes"] = dict(self.snapshot_hashes)
+            if "lease_epoch" not in state_to_write:
+                parsed = FencedLease.from_dict(state_to_write.get("lease"))
+                state_to_write["lease_epoch"] = max(self.lease_epoch, parsed.epoch if parsed else 0)
+            self._write_local_atomic_unlocked(state_to_write)
+            self._sync_cached_fields(state_to_write)
             return True
-        except Exception as e:
-            logger.error("Failed to write local state: %s", e)
-            return False
+
+    def _cas_update(
+        self,
+        mutator_fn: Callable[[Dict[str, Any], int], Optional[Dict[str, Any]]],
+        max_retries: int = 5,
+    ) -> Tuple[Dict[str, Any], bool]:
+        """
+        Operation-specific Compare-And-Swap update.
+        - Local mode: serialized under fcntl.flock with atomic temp-file write + fsync + os.replace.
+        - Remote mode: loads fresh authoritative state + SHA, runs mutator_fn(fresh_state, attempt),
+          and retries HTTP 409 conflicts by reloading fresh state and re-executing mutator_fn.
+        If mutator_fn returns None, skips write and returns (fresh_state, False).
+        """
+        if not self._is_remote_mode():
+            with self._local_lock():
+                fresh_state = self._read_local_unlocked()
+                self._sync_cached_fields(fresh_state, preserve_epoch_guard=True)
+                updated = mutator_fn(copy.deepcopy(fresh_state), 0)
+                if updated is None:
+                    return fresh_state, False
+                self._write_local_atomic_unlocked(updated)
+                self._sync_cached_fields(updated)
+                return updated, True
+
+        if not self.token:
+            raise RemoteStateError("Production environment requires DATA_REPO_TOKEN to persist state.")
+
+        for attempt in range(max_retries):
+            fresh_state = self.load_remote_state()
+            updated = mutator_fn(copy.deepcopy(fresh_state), attempt)
+            if updated is None:
+                return fresh_state, False
+            ok, err_body = self._put_remote_state(updated, attempt=attempt)
+            if ok:
+                return updated, True
+            if attempt < max_retries - 1:
+                logger.warning("CAS conflict (HTTP 409) on attempt %d; reloading fresh state...", attempt + 1)
+                time.sleep(min(0.1 * (2 ** attempt), 1.0))
+                continue
+            raise RemoteStateError(f"Failed to commit remote state after {max_retries} CAS attempts (HTTP 409): {err_body}")
+
+        raise RemoteStateError(f"Failed to commit remote state after {max_retries} attempts.")
 
     def get_last_snapshot_hash(self, source: str, trading_date: str) -> Optional[str]:
         """Returns the last known snapshot SHA-256 for a given source and trading date."""
@@ -286,248 +456,307 @@ class PersistentCoordinator:
         return self.snapshot_hashes.get(key)
 
     def record_snapshot_hash(self, source: str, trading_date: str, sha256_hash: str) -> None:
-        """Durably records the snapshot SHA-256 for a given source and trading date."""
+        """Durably records the snapshot SHA-256 without clobbering lease, epoch, cooldown, or history."""
         key = f"{source}:{trading_date}"
-        self.snapshot_hashes[key] = sha256_hash
-        if self.token or self.require_remote:
-            state = self.load_remote_state()
-            if "snapshot_hashes" not in state:
-                state["snapshot_hashes"] = {}
-            state["snapshot_hashes"][key] = sha256_hash
-            self.save_remote_state(state)
-        else:
-            state = self._load_local_state()
-            if "snapshot_hashes" not in state:
-                state["snapshot_hashes"] = {}
-            state["snapshot_hashes"][key] = sha256_hash
-            self._save_local_state(state)
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            hashes = dict(state.get("snapshot_hashes") or {})
+            hashes[key] = sha256_hash
+            state["snapshot_hashes"] = hashes
+            return state
+
+        self._cas_update(mutator)
 
     def is_lease_active(self) -> bool:
         """Checks if this runner holds a valid, unexpired lease."""
         if not self.active_lease:
             return False
-        if self.active_lease.get("owner") != self.runner_id:
+        parsed = FencedLease.from_dict(self.active_lease)
+        if not parsed:
             return False
-        try:
-            now = datetime.now(timezone.utc)
-            expires_at = datetime.fromisoformat(self.active_lease["expires_at"])
-            return now < expires_at
-        except Exception:
-            return False
+        now = datetime.now(timezone.utc)
+        return parsed.is_held_by(self.runner_id, now=now)
 
     def renew_lease(self, extension_seconds: int = 300) -> None:
-        """Extends lease expiration for active long-running collector jobs."""
-        state = self.load_remote_state()
-        current_lease = state.get("lease")
-        if not current_lease or current_lease.get("owner") != self.runner_id:
+        """Extends lease expiration only if authoritative remote/local lease matches owner and epoch."""
+        if not self.active_lease:
             raise LeaseConflictError(f"Cannot renew lease: lease not held by {self.runner_id}")
-        now = datetime.now(timezone.utc)
-        expires_at = datetime.fromisoformat(current_lease["expires_at"])
-        if now >= expires_at:
-            raise LeaseConflictError(f"Cannot renew expired lease: expired at {current_lease['expires_at']}")
-        new_expiry = (now + timedelta(seconds=extension_seconds)).isoformat()
-        current_lease["expires_at"] = new_expiry
-        state["lease"] = current_lease
-        self.save_remote_state(state)
-        self.active_lease = current_lease
-        logger.info("Lease renewed for runner %s until %s", self.runner_id, new_expiry)
+        expected_epoch = self.active_lease.get("epoch")
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            now = datetime.now(timezone.utc)
+            ok, code, parsed = validate_lease_for_operation(
+                state.get("lease"),
+                self.runner_id,
+                expected_epoch=expected_epoch,
+                now=now,
+            )
+            if not ok:
+                self.active_lease = None
+                if code == "expired" and parsed:
+                    raise LeaseConflictError(f"Cannot renew expired lease: expired at {parsed.expires_at}")
+                if code == "epoch_mismatch" and parsed:
+                    raise LeaseConflictError(
+                        f"Cannot renew lease: stale epoch {expected_epoch} != remote {parsed.epoch}"
+                    )
+                raise LeaseConflictError(f"Cannot renew lease: lease not held by {self.runner_id}")
+
+            new_expiry = (now + timedelta(seconds=extension_seconds)).isoformat()
+            assert parsed is not None
+            renewed = FencedLease(
+                owner=parsed.owner,
+                epoch=parsed.epoch,
+                acquired_at=parsed.acquired_at,
+                expires_at=new_expiry,
+            )
+            state["lease"] = renewed.to_dict()
+            return state
+
+        final_state, _ = self._cas_update(mutator)
+        self.active_lease = final_state.get("lease")
+        logger.info("Lease renewed for runner %s until %s", self.runner_id, self.active_lease["expires_at"])
 
     def acquire_lease_and_sync(self) -> None:
         """
-        Acquires single-collector lease, commits it remotely, and purges expired requests.
-        Fails closed: if remote state cannot be verified and committed, throws exception.
+        Acquires single-collector fenced lease with monotonic epoch, commits it via CAS,
+        and purges expired requests (>24h). Fails closed on conflict or remote error.
         """
-        state = self.load_remote_state()
-        now = datetime.now(timezone.utc)
-        now_iso = now.isoformat()
-
-        # Check existing lease
-        lease = state.get("lease")
-        if lease:
-            expires_at = datetime.fromisoformat(lease["expires_at"])
-            owner = lease.get("owner")
-            if now < expires_at and owner != self.runner_id:
-                raise LeaseConflictError(
-                    f"Collector lease currently held by {owner} until {lease['expires_at']}."
-                )
-
-        # Acquire new lease
-        lease_expires = (now + timedelta(seconds=self.lease_ttl_seconds)).isoformat()
-        new_lease = {
-            "owner": self.runner_id,
-            "acquired_at": now_iso,
-            "expires_at": lease_expires,
-        }
-        state["lease"] = new_lease
-
-        # Purge requests older than 24h
-        cutoff = (now - timedelta(hours=24)).isoformat()
-        self.history = [r for r in state.get("history", []) if r.get("timestamp", "") >= cutoff]
-        state["history"] = self.history
-
-        # Commit remotely and verify
-        success = self.save_remote_state(state)
-        if not success:
-            raise RemoteStateError("Lease acquisition failed: unable to commit lease to remote repository.")
-        self.active_lease = new_lease
-        logger.info("Lease acquired successfully for runner %s until %s", self.runner_id, lease_expires)
-
-    def release_lease(self) -> None:
-        """Releases the collector lease and syncs merged history without overwriting competing runner state."""
-        try:
-            state = self.load_remote_state()
-            current_lease = state.get("lease")
-            if current_lease and current_lease.get("owner") == self.runner_id:
-                state["lease"] = None
-            else:
-                logger.warning(
-                    "Lease was no longer held by %s upon release (current owner: %s)",
-                    self.runner_id,
-                    current_lease.get("owner") if current_lease else "None",
-                )
-
-            # Merge history across runners (keyed by timestamp + endpoint + runner_id)
-            existing_entries = {
-                (h.get("timestamp", ""), h.get("endpoint", ""), h.get("runner_id", "")): h
-                for h in state.get("history", [])
-            }
-            for h in self.history:
-                key = (h.get("timestamp", ""), h.get("endpoint", ""), h.get("runner_id", ""))
-                existing_entries[key] = h
-
+        def mutator(state: Dict[str, Any], attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
-            cutoff = (now - timedelta(hours=24)).isoformat()
-            merged_history = [
-                h for h in existing_entries.values()
-                if h.get("timestamp", "") >= cutoff
-            ]
-            merged_history.sort(key=lambda x: x.get("timestamp", ""))
-            state["history"] = merged_history
+            allowed, denial_reason = can_acquire_lease(state.get("lease"), self.runner_id, now=now)
+            if not allowed:
+                existing = FencedLease.from_dict(state.get("lease"))
+                owner = existing.owner if existing else "unknown"
+                if attempt > 0:
+                    raise LeaseConflictError(
+                        f"Lease acquired by competitor {owner} during commit conflict ({denial_reason})."
+                    )
+                raise LeaseConflictError(f"Collector lease currently {denial_reason}.")
 
-            self.save_remote_state(state)
-            self.history = merged_history
+            epoch = next_lease_epoch(state)
+            lease_expires = (now + timedelta(seconds=self.lease_ttl_seconds)).isoformat()
+            fenced = FencedLease(
+                owner=self.runner_id,
+                epoch=epoch,
+                acquired_at=now.isoformat(),
+                expires_at=lease_expires,
+            )
+            state["lease_epoch"] = epoch
+            state["lease"] = fenced.to_dict()
+            state["history"] = self._filter_active_history(state.get("history", []), now)
+            state.setdefault("snapshot_hashes", {})
+            state.setdefault("cooldown_until", None)
+            return state
+
+        final_state, _ = self._cas_update(mutator)
+        self.active_lease = final_state.get("lease")
+        self.lease_epoch = int(final_state.get("lease_epoch", 0) or 0)
+        self.lease_manager.acquire(
+            runner_id=self.runner_id,
+            epoch=self.lease_epoch,
+            now=parse_utc_timestamp(self.active_lease.get("acquired_at")) if self.active_lease else None,
+        )
+        logger.info(
+            "Lease acquired successfully for runner %s (epoch=%d) until %s",
+            self.runner_id,
+            self.lease_epoch,
+            self.active_lease["expires_at"] if self.active_lease else "unknown",
+        )
+
+    def release_lease(self) -> bool:
+        """
+        Releases the collector lease only if authoritative state still matches this runner and epoch.
+        Never clears or overwrites a competitor's lease or a newer epoch on 409/takeover.
+        Returns True if this runner's lease was cleared, False otherwise.
+        """
+        expected_epoch = self.active_lease.get("epoch") if self.active_lease else None
+        local_history_snapshot = list(self.history)
+        result = {"released": False}
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Optional[Dict[str, Any]]:
+            now = datetime.now(timezone.utc)
+            current_lease = state.get("lease")
+            parsed = FencedLease.from_dict(current_lease)
+
+            owns_matching = (
+                parsed is not None
+                and parsed.owner == self.runner_id
+                and (expected_epoch is None or parsed.epoch == int(expected_epoch))
+            )
+
+            existing_history = state.get("history", []) or []
+            existing_keys = {self._history_key(h) for h in existing_history if isinstance(h, dict)}
+            has_unmerged_local = any(
+                isinstance(h, dict) and self._history_key(h) not in existing_keys
+                for h in self._filter_active_history(local_history_snapshot, now)
+            )
+
+            if owns_matching:
+                state["lease"] = None
+                result["released"] = True
+            else:
+                result["released"] = False
+                logger.warning(
+                    "Lease was no longer held by %s (expected epoch=%s) upon release "
+                    "(current owner: %s, epoch: %s); preserving remote lease.",
+                    self.runner_id,
+                    expected_epoch,
+                    parsed.owner if parsed else "None",
+                    parsed.epoch if parsed else "None",
+                )
+                if not has_unmerged_local:
+                    return None
+
+            state["history"] = self._merge_histories(existing_history, local_history_snapshot, now)
+            return state
+
+        try:
+            self._cas_update(mutator)
             self.active_lease = None
-            logger.info("Lease cleanly released and history merged for runner %s", self.runner_id)
+            self.lease_manager.release()
+            if result["released"]:
+                logger.info("Lease cleanly released and history merged for runner %s", self.runner_id)
+            return result["released"]
         except Exception as e:
             logger.warning("Error releasing lease: %s", e)
             self.active_lease = None
+            self.lease_manager.release()
+            return False
 
     def get_remaining_requests(self) -> int:
         now = datetime.now(timezone.utc)
-        cutoff = (now - timedelta(hours=24)).isoformat()
-        active = [r for r in self.history if r.get("timestamp", "") >= cutoff]
+        active = self._filter_active_history(self.history, now)
         return max(0, self.daily_limit - len(active))
 
     def is_in_cooldown(self) -> bool:
         """Checks if remote or local state records an active circuit breaker cooldown."""
-        if not self.cooldown_until:
-            try:
-                state = self.load_remote_state() if (self.require_remote or self.token) else self._load_local_state()
-                self.cooldown_until = state.get("cooldown_until")
-            except Exception:
-                pass
-        if not self.cooldown_until:
+        now = datetime.now(timezone.utc)
+        cached_dt = parse_utc_timestamp(self.cooldown_until)
+        if cached_dt is None or now >= cached_dt:
+            if self._is_remote_mode():
+                state = self.load_remote_state()
+            else:
+                state = self._load_local_state()
+            self.cooldown_until = state.get("cooldown_until")
+            cached_dt = parse_utc_timestamp(self.cooldown_until)
+        if cached_dt is None:
             return False
-        try:
-            now = datetime.now(timezone.utc)
-            return now < datetime.fromisoformat(self.cooldown_until)
-        except Exception:
-            return False
+        return now < cached_dt
 
     def get_remaining_cooldown_seconds(self) -> float:
         """Returns seconds remaining in active cooldown, or 0.0 if expired."""
         if not self.is_in_cooldown() or not self.cooldown_until:
             return 0.0
-        try:
-            now = datetime.now(timezone.utc)
-            return max(0.0, (datetime.fromisoformat(self.cooldown_until) - now).total_seconds())
-        except Exception:
+        now = datetime.now(timezone.utc)
+        cooldown_dt = parse_utc_timestamp(self.cooldown_until)
+        if cooldown_dt is None:
             return 0.0
+        return max(0.0, (cooldown_dt - now).total_seconds())
 
     def record_cooldown(self, cooldown_seconds: int, reason: Optional[str] = None) -> None:
-        """Persists cross-runner cooldown in remote state."""
-        now = datetime.now(timezone.utc)
-        cooldown_dt = now + timedelta(seconds=max(1, cooldown_seconds))
-        self.cooldown_until = cooldown_dt.isoformat()
+        """
+        Persists cross-runner cooldown via CAS using max(existing, new) so concurrent
+        writers never shorten an active cooldown or clobber lease/history/hashes.
+        """
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            now = datetime.now(timezone.utc)
+            new_cooldown_dt = now + timedelta(seconds=max(1, cooldown_seconds))
+            merged_iso = self._merge_cooldown_until(state.get("cooldown_until"), new_cooldown_dt.isoformat())
+            state["cooldown_until"] = merged_iso
+            return state
+
+        final_state, _ = self._cas_update(mutator)
+        self.cooldown_until = final_state.get("cooldown_until")
         logger.warning(
             "Upstream source entered cooldown until %s (duration %ds, reason: %s)",
             self.cooldown_until,
             cooldown_seconds,
             reason,
         )
-        state = self.load_remote_state() if (self.require_remote or self.token) else self._load_local_state()
-        state["cooldown_until"] = self.cooldown_until
-        state["history"] = self.history
-        state["lease"] = self.active_lease
-        state["snapshot_hashes"] = self.snapshot_hashes
-        if self.require_remote or self.token:
-            self.save_remote_state(state)
-        else:
-            self._save_local_state(state)
 
     def reserve_request(self, endpoint: str) -> None:
         """
         Durably reserves an upstream request quota BEFORE the network socket request is made.
-        Fails closed: if remote persistence cannot be committed, raises RemoteStateError or
-        BudgetExceededError or LeaseConflictError or CircuitBreakerTrippedError, and the upstream request must NOT proceed.
+        Validates cooldown, fenced lease (owner + epoch + expiry), and rolling 24h budget
+        inside the CAS mutator against fresh authoritative state.
         """
-        now = datetime.now(timezone.utc)
-        cutoff = (now - timedelta(hours=24)).isoformat()
+        had_local_lease = self.active_lease is not None
+        expected_epoch = self.active_lease.get("epoch") if self.active_lease else None
 
-        # 0. Check circuit breaker cooldown
-        if self.is_in_cooldown():
-            rem = self.get_remaining_cooldown_seconds()
-            raise CircuitBreakerTrippedError(
-                f"Source circuit breaker is active in persistent state! Cooldown remaining: {rem:.1f}s until {self.cooldown_until}. "
-                f"Cannot issue upstream request for {endpoint}."
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            now = datetime.now(timezone.utc)
+
+            # 0. Check circuit breaker cooldown on authoritative state
+            effective_cooldown = self._merge_cooldown_until(state.get("cooldown_until"), self.cooldown_until)
+            cooldown_dt = parse_utc_timestamp(effective_cooldown)
+            if cooldown_dt is not None and now < cooldown_dt:
+                self.cooldown_until = effective_cooldown
+                rem = max(0.0, (cooldown_dt - now).total_seconds())
+                raise CircuitBreakerTrippedError(
+                    f"Source circuit breaker is active in persistent state! Cooldown remaining: {rem:.1f}s "
+                    f"until {effective_cooldown}. Cannot issue upstream request for {endpoint}."
+                )
+
+            # 1. Verify active fenced lease ownership + epoch + expiry
+            if not had_local_lease:
+                raise LeaseConflictError(
+                    f"Runner {self.runner_id} lost or does not hold lease ownership (no active lease). "
+                    f"Cannot issue upstream request for {endpoint}."
+                )
+
+            ok, code, parsed = validate_lease_for_operation(
+                state.get("lease"),
+                self.runner_id,
+                expected_epoch=expected_epoch,
+                now=now,
             )
+            if not ok:
+                self.active_lease = None
+                if code == "expired" and parsed:
+                    raise LeaseConflictError(
+                        f"Runner {self.runner_id} lease expired at {parsed.expires_at}. "
+                        f"Cannot issue request for {endpoint}."
+                    )
+                if code == "epoch_mismatch" and parsed:
+                    raise LeaseConflictError(
+                        f"Runner {self.runner_id} lost or does not hold lease ownership "
+                        f"(stale epoch {expected_epoch} vs current {parsed.epoch}). "
+                        f"Cannot issue upstream request for {endpoint}."
+                    )
+                raise LeaseConflictError(
+                    f"Runner {self.runner_id} lost or does not hold lease ownership "
+                    f"(current: {parsed.owner if parsed else 'None'}). "
+                    f"Cannot issue upstream request for {endpoint}."
+                )
 
-        # 1. Authoritative lease verification from remote/authoritative state
-        state = self.load_remote_state() if (self.require_remote or self.token) else self._load_local_state()
-        current_lease = state.get("lease")
-        if not current_lease or current_lease.get("owner") != self.runner_id:
-            self.active_lease = None
-            raise LeaseConflictError(
-                f"Runner {self.runner_id} lost or does not hold lease ownership "
-                f"(current: {current_lease.get('owner') if current_lease else 'None'}). "
-                f"Cannot issue upstream request for {endpoint}."
-            )
-        if now >= datetime.fromisoformat(current_lease["expires_at"]):
-            self.active_lease = None
-            raise LeaseConflictError(
-                f"Runner {self.runner_id} lease expired at {current_lease['expires_at']}. "
-                f"Cannot issue request for {endpoint}."
-            )
-        self.active_lease = current_lease
+            # 2. Check rolling 24h budget against active history
+            active = self._filter_active_history(state.get("history", []), now)
+            if len(active) >= self.daily_limit:
+                raise BudgetExceededError(
+                    f"Rolling 24h upstream budget limit ({self.daily_limit}) reached ({len(active)} used)! "
+                    f"Pre-reservation rejected for {endpoint}."
+                )
 
-        # 2. Check 24h budget against active history
-        active = [r for r in state.get("history", []) if r.get("timestamp", "") >= cutoff]
-        if len(active) >= self.daily_limit:
-            raise BudgetExceededError(
-                f"Rolling 24h upstream budget limit ({self.daily_limit}) reached ({len(active)} used)! "
-                f"Pre-reservation rejected for {endpoint}."
-            )
+            # 3. Append reservation before network socket call
+            entry = {
+                "request_id": uuid.uuid4().hex[:12],
+                "timestamp": now.isoformat(),
+                "endpoint": endpoint,
+                "runner_id": self.runner_id,
+                "status": "RESERVED",
+            }
+            active.append(entry)
+            state["history"] = active
+            return state
 
-        # 3. Append reservation and commit before network socket call
-        entry = {
-            "timestamp": now.isoformat(),
-            "endpoint": endpoint,
-            "runner_id": self.runner_id,
-            "status": "RESERVED",
-        }
-        active.append(entry)
-        state["history"] = active
-        state["snapshot_hashes"] = self.snapshot_hashes
-
-        if self.require_remote or self.token:
-            success = self.save_remote_state(state)
-            if not success:
-                raise RemoteStateError(f"Failed to durably commit request quota reservation for {endpoint}.")
-            self.history = active
-            logger.debug("Quota reserved and committed remotely for %s (%d/%d used)", endpoint, len(active), self.daily_limit)
-        else:
-            self._save_local_state(state)
-            self.history = active
+        final_state, _ = self._cas_update(mutator)
+        self.history = list(final_state.get("history", []))
+        logger.debug(
+            "Quota reserved and committed for %s (%d/%d used)",
+            endpoint,
+            len(self.history),
+            self.daily_limit,
+        )
 
     def record_request(self, endpoint: str) -> None:
         """
@@ -537,11 +766,22 @@ class PersistentCoordinator:
         self.reserve_request(endpoint)
 
     def sync_budget_to_remote(self) -> None:
-        """Flushes recorded requests to remote state."""
-        state = {
-            "history": self.history,
-            "lease": self.active_lease,
-            "cooldown_until": self.cooldown_until,
-            "snapshot_hashes": self.snapshot_hashes,
-        }
-        self.save_remote_state(state)
+        """Safely merges local history, snapshot hashes, and cooldown into remote state via CAS."""
+        local_history = list(self.history)
+        local_hashes = dict(self.snapshot_hashes)
+        local_cooldown = self.cooldown_until
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            now = datetime.now(timezone.utc)
+            merged_history = self._merge_histories(state.get("history", []), local_history, now)
+            if len(merged_history) > self.daily_limit:
+                raise BudgetExceededError(
+                    f"Rolling 24h budget limit ({self.daily_limit}) exceeded during sync "
+                    f"({len(merged_history)} requests recorded)!"
+                )
+            state["history"] = merged_history
+            state["snapshot_hashes"] = {**(state.get("snapshot_hashes") or {}), **local_hashes}
+            state["cooldown_until"] = self._merge_cooldown_until(state.get("cooldown_until"), local_cooldown)
+            return state
+
+        self._cas_update(mutator)
