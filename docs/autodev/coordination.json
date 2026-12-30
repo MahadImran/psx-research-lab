@@ -74,6 +74,12 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M0-01"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T00:54:38Z",
+      "message_id": "owner-autonomous-bridge-20261230T005047Z-0",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -89,7 +95,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T00:54:38Z",
+        "session": "antigravity-20261230T004609Z-9a9b17"
+      },
       "at": "2026-12-30T00:50:47Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-autonomous-bridge-20261230T005047Z-0",
