@@ -1934,6 +1934,13 @@
       "session": "antigravity-overnight-ded055ffc88f4250",
       "status": "REVIEW",
       "task": "M3-04"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T23:06:54Z",
+      "session": "antigravity-overnight-ded055ffc88f4250",
+      "status": "REVIEW",
+      "task": "M3-04"
     }
   ],
   "mailbox": [
@@ -2869,7 +2876,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T23:06:54Z",
+    "main_base": "10ef124e5fa9f95e9e9fcbb16737063233c5a49f",
+    "note": "Integrating independently reviewed M3-04 commit 1a5d2c2 (staging deploy 52858711089 + verify 52858808625 20/20 PASS) to run bounded workflow_dispatch end-to-end collector proof",
+    "reviewed_commit": "1a5d2c23d5e085a183adcebd30634ec34d7f8472",
+    "session": "antigravity-overnight-ded055ffc88f4250",
+    "task": "M3-04"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 7,
@@ -4042,7 +4056,7 @@
       },
       "session": "antigravity-overnight-ded055ffc88f4250",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T23:06:00Z"
+      "updated_at": "2026-12-30T23:06:54Z"
     }
   }
 }
