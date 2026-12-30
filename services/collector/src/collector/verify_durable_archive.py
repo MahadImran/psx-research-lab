@@ -358,7 +358,8 @@ def run_verification(
             )
             raise AssertionError("ArchiveManager must reject raw object overwrite with differing content!")
         except ArchiveCommitError as immutability_err:
-            if "Immutability violation" not in str(immutability_err):
+            err_text = str(immutability_err)
+            if "Immutability violation" not in err_text and "Exact raw SHA-256 mismatch" not in err_text:
                 raise
 
         # 8. Idempotency check on repeated commit of identical bytes
