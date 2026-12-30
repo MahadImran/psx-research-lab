@@ -1850,6 +1850,13 @@
       "platform": "antigravity",
       "revision": 7,
       "session": "antigravity-owner-setup"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2026-12-30T22:44:37Z",
+      "platform": "codex",
+      "revision": 7,
+      "session": "codex-inbox-7f5f5324538241bc"
     }
   ],
   "mailbox": [
@@ -2745,7 +2752,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T22:44:37Z",
+        "session": "codex-inbox-7f5f5324538241bc"
+      },
       "at": "2026-12-30T22:42:51Z",
       "decision_revision": 7,
       "from": "antigravity-owner-setup",
@@ -2767,7 +2777,7 @@
   "policy": {
     "acknowledged": {
       "antigravity": 6,
-      "codex": 6
+      "codex": 7
     },
     "decisions": [
       {
