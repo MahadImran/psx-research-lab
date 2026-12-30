@@ -30,6 +30,14 @@ The owner asked for a deterministic Python process outside Codex and Antigravity
 
 - The installed controls use this supervisor. The earlier local reporting bridge lacks current model, billing and revision checks. Keep its launch paths retired.
 
+## Recovery during an enabled run
+
+True governance notices pause the affected worker at a checkpoint. The supervisor then schedules a bounded, sandboxed inbox pass for that provider when funding and process isolation are verified. It resumes eligible work after reading the actual GitHub receipts. Ordinary backlog mail stays in the normal lead inbox. An explicit Stop All or the chosen deadline takes precedence over inbox and product launches. A shared policy hold stops dispatch until reconciled.
+
+A remote Git read failure pauses dispatch and triggers bounded deterministic retries with backoff. Quota waits use authenticated metadata. A dependency-ready blocked task gets one read-only prerequisite recheck per run or when its verified checkpoint or owner policy revision changes. The lead may use `claim --resume-blocked` only with evidence that the recorded blocker was resolved. Unresolved tasks remain blocked and can record an explicit `blocked --reason`. Dependency or prerequisite waits spend no model allowance on polling. A worker whose exit leaves a claim or merge reservation is reported for verified recovery. The supervisor never takes it over automatically.
+
+Workers start from the verified main commit and receive a standalone repository inside their writable task directory. This keeps coordinator Git writes within scope and preserves suspended task branches for the next lead.
+
 ## Verification and limits
 The supervisor and adapters are tested against simulated processes/quota data and Git state before installation. A hosted environment cannot verify the signed-in CLI binaries, their exact quota payloads, local settings, live macOS permission review or the Mac's actual sleep behavior; the first local start must run/validate these checks. An unavailable CLI, missing permission, unknown quota, unsafe credit setting or existing manual worker is a visible blocker rather than an excuse to spend money or override policy. Do not call this an end-to-end unattended success until an actual local run demonstrates two-provider dispatch, pause, reset/resume, and bounded stop.
 
