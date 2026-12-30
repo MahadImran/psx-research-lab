@@ -448,10 +448,32 @@ def test_verify_durable_archive_exact_raw_eod_intraday_and_reconciliation(tmp_pa
         for i in range(10)
     ]
     stock_rows = [
-        {"symbol": f"SYM{i:03d}", "current": 100.0 + i, "volume": 1000}
+        {
+            "symbol": f"SYM{i:03d}",
+            "ldcp": 99.0 + i,
+            "open": 100.0 + i,
+            "high": 102.0 + i,
+            "low": 98.5 + i,
+            "close": 100.0 + i,
+            "change": 1.0,
+            "percentChange": 1.01,
+            "volume": 1000,
+            "listed": ["KSE100"],
+        }
         for i in range(400)
     ]
-    stock_rows[0] = {"symbol": "OGDC", "current": 136.0, "volume": 2400000}
+    stock_rows[0] = {
+        "symbol": "OGDC",
+        "ldcp": 135.0,
+        "open": 135.0,
+        "high": 137.5,
+        "low": 134.2,
+        "close": 136.0,
+        "change": 1.0,
+        "percentChange": 0.74,
+        "volume": 2400000,
+        "listed": ["KSE100"],
+    }
     snapshot_obj = {"rows": stock_rows}
 
     eod_ogdc = [{"date": "2026-10-30", "open": 135.0, "close": 136.2, "volume": 2450800}]
@@ -499,7 +521,12 @@ def test_verify_durable_archive_exact_raw_eod_intraday_and_reconciliation(tmp_pa
 
     assert result["status"] == "PASSED"
     assert result["archivedFileCount"] == 6
+    assert result["budgetBefore"] == 250
     assert result["budgetSpent"] == 6
+    assert result["indicesSummary"]["validIndices"] == 10
+    assert result["indicesSummary"]["rawSha256"]
+    assert result["snapshotSummary"]["validStocks"] == 400
+    assert result["snapshotSummary"]["rawSha256"]
     assert result["eodSummary"]["OGDC"]["nullableHighLowBars"] == 1
     assert result["eodSummary"]["ENGROH"]["nullableHighLowBars"] == 1
     assert result["intradaySummary"]["OGDC"]["status"] == "ARCHIVED"

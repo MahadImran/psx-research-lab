@@ -27,6 +27,7 @@ from .adapters.psx_dps_adapter import PSXDPSAdapter
 from .archive import ArchiveCommitError, DurableArchiveManager
 from .calendar import MarketCalendar, label_intraday_response
 from .persistent_budget import PersistentCoordinator
+from .pipeline import _build_snapshot_candidate
 from .quarantine import QuarantineAuditor
 from .reconciliation import EODReconciler
 from .session_token import PSXTokenProvider
@@ -159,7 +160,8 @@ def run_verification(
         stock_rows = snapshot_data.get("rows", []) if isinstance(snapshot_data, dict) else []
         if len(stock_rows) < 400:
             raise AssertionError(f"Expected at least 400 equity stocks, got {len(stock_rows)}")
-        audited_snapshot = QuarantineAuditor.deduplicate_and_quarantine(stock_rows, record_type="snapshot")
+        snapshot_candidates = [_build_snapshot_candidate(row) for row in stock_rows]
+        audited_snapshot = QuarantineAuditor.deduplicate_and_quarantine(snapshot_candidates, record_type="snapshot")
         valid_stocks = sum(1 for item in audited_snapshot if not item.get("is_quarantined"))
         if valid_stocks < 350:
             raise AssertionError(f"Expected >= 350 active trading stocks, found {valid_stocks}")
@@ -374,9 +376,30 @@ def run_verification(
             "sessionContext": session_meta,
             "archivedFileCount": len(archived_files),
             "manifestPath": manifest_rel,
+            "indicesSummary": {
+                "totalIndices": len(idx_list),
+                "validIndices": valid_indices,
+                "archivePath": idx_shard["path"],
+                "rawSha256": idx_shard["rawSha256"],
+                "semanticSha256": idx_shard["semanticSha256"],
+                "compressedSha256": idx_shard["compressedSha256"],
+                "uncompressedBytes": idx_shard["uncompressedBytes"],
+                "compressedBytes": idx_shard["compressedBytes"],
+            },
+            "snapshotSummary": {
+                "totalRows": len(stock_rows),
+                "validStocks": valid_stocks,
+                "archivePath": snap_shard["path"],
+                "rawSha256": snap_shard["rawSha256"],
+                "semanticSha256": snap_shard["semanticSha256"],
+                "compressedSha256": snap_shard["compressedSha256"],
+                "uncompressedBytes": snap_shard["uncompressedBytes"],
+                "compressedBytes": snap_shard["compressedBytes"],
+            },
             "eodSummary": eod_summary,
             "intradaySummary": intraday_summary,
             "reconciliationSummary": reconciliation_summary,
+            "budgetBefore": budget_before,
             "budgetSpent": spent,
             "budgetRemaining": budget_after,
         }
