@@ -1668,6 +1668,12 @@
       "at": "2026-12-30T20:17:38Z",
       "message_id": "reliability-followup-20261230201359249-codex",
       "session": "codex-recovery-lead"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T20:17:40Z",
+      "message_id": "backlog-history-priority-20261230201228568-codex",
+      "session": "codex-recovery-lead"
     }
   ],
   "mailbox": [
@@ -2410,7 +2416,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T20:17:40Z",
+        "session": "codex-recovery-lead"
+      },
       "at": "2026-12-30T20:12:28.568Z",
       "from": "codex-conversation-coordinator",
       "id": "backlog-history-priority-20261230201228568-codex",
