@@ -1,80 +1,123 @@
 # PSX Research Lab — Data Contract
 
-**Canonical Market Timezone:** `Asia/Karachi` (PKT: UTC+5)  
-**System Audit Timezone:** `UTC` (ISO 8601)  
-**Data Provenance:** Recorded for every observation (`source`, `fetched_at_utc`, `trading_date`, `payload_sha256`)  
+**Canonical Market Timezone:** `Asia/Karachi` (PKT: UTC+5, no DST)
+**System Audit Timezone:** `UTC` (ISO 8601)
+**Data Provenance:** Recorded for every observation (`source`, `fetched_at_utc`, `source_timestamp`, `trading_date_pkt`, `payload_sha256`)
 **Storage Architecture:** Dual-Repository (Public App / Private Data Archive)
 
 ---
 
 ## 1. Primary Upstream Source: `dps.psx.com.pk` (`psx-dps`)
 
+Vendored adapter pin: `umairsandhu/psx-dps` commit `02001d8b744aeabe284513cd6a9898d7f7189561` (MIT).
+
 ### Authentication & Header Enforcement
-- **Dynamic Session Token:** Extracted dynamically from `https://dps.psx.com.pk/` via `PSXTokenProvider`.
-- **Mandatory Headers:**
-  - `X-Req-Id: <_k token>`
+- **Dynamic Session Token:** Extracted from `https://dps.psx.com.pk/` (`window.__ps._k`) via `PSXTokenProvider` when session token enforcement applies. Every token refresh and upstream probe/retry reserves from the shared 250-request/24h budget.
+- **Request Headers (`psx-dps` transport):**
   - `X-Requested-With: XMLHttpRequest`
   - `Referer: https://dps.psx.com.pk/`
   - `Accept-Encoding: gzip, deflate`
+  - `X-Req-Id: <_k token>` (when provided by `PSXTokenProvider`)
 
-### Empirical Endpoint Verified Shapes
-1. **Whole-Market Board Snapshot:**
-   - Path: `/market-watch`
-   - Scope: ~496 actively trading tickers in a single HTTP call
-   - Payload: Array of `[symbol, current, change, percentChange, volume, high, low]`
-2. **Historical EOD Timeseries:**
-   - Path: `/timeseries/eod/<SYMBOL>`
-   - Scope: 1,240 daily bars (~5 years of trading history) per symbol
-   - Fields: `[trading_date, open, close, volume]`
-   - High/Low Nullability: High/Low are omitted in `/timeseries/eod/` responses and therefore nullable in `daily_bars`. They are never fabricated.
-3. **Intraday Tick Observations:**
-   - Path: `/timeseries/int/<SYMBOL>`
-   - Scope: 2,500+ tick observations per liquid symbol (e.g. `OGDC`, `ENGROH`)
-   - Sequence preservation: monotonic `sequence_id` preserves identical price/volume ticks.
-4. **Market-wide EOD Settlement by Date (EOD Reconciliation):**
-   - Path: `POST /historical` with body `{"date": "YYYY-MM-DD"}`
-   - Scope: 712 symbols for that trading day
-   - Fields: `open`, `high`, `low`, `close`, `change`, `percentChange`, `volume`
-5. **Ticker Aliases & Restructurings:**
-   - `ENGRO` restructured into `ENGROH` and `EFERT`. Requests for `ENGRO` map to `ENGROH`.
+### Endpoint Shapes & Observed Coverage Caveats
+1. **Whole-Market Board Snapshot (`/market-watch`):**
+   - **Format:** Server-rendered **HTML table fragment**, parsed by `TableParser` / `table_records()` into row objects (`dict` records with keys such as `symbol`, `sector`, `listed`, `ldcp`, `open`, `high`, `low`, `current`/`close`, `change`, `percentChange`, `volume`; `Client.snapshot()` coerces numeric fields and wraps rows in `{"captured_at", "session", "rows"}`).
+   - **Scope:** Actively trading subset of listed symbols (e.g., `500` rows observed in M1-01 hosted probe Run `41696589374`; row count varies by session activity).
+   - **Fallback:** If `/market-watch` returns `404`, `PSXDPSAdapter.get_snapshot()` falls back to `/indices/ALLSHR`, which omits `open`, `high`, `low`, and `ldcp` and preserves `None` for unparseable fields (never substituting `0.0`).
+2. **Historical EOD Timeseries (`/timeseries/eod/<SYMBOL>`):**
+   - **Format:** JSON `{"status": 1, "data": [[epoch, close, volume, open], ...]}` normalized by `psx-dps` `eod()` to `[{date, open, close, volume}]`.
+   - **Scope:** Up to ~5 years of daily bars where available (e.g., `1,240` bars for `OGDC` and `1,223` for `ENGRO` observed in M1-01 probe; varies by listing history).
+   - **High/Low Nullability:** `psx-dps` `/timeseries/eod/` responses **lack `high` and `low` fields**. These are stored as `NULL` (`GRADE_B`) in `daily_bars` and are never fabricated.
+3. **Intraday Tick Observations (`/timeseries/int/<SYMBOL>`):**
+   - **Format:** JSON `{"status": 1, "data": [[epoch, price, volume], ...]}` normalized to `[{time, price, volume}]` (e.g., `1,891` ticks observed for `OGDC` in M1-01 off-session probe; no per-tick turnover field).
+   - **Sequence Preservation:** Monotonic `sequenceId` preserves legitimate identical price/volume ticks.
+   - **Off-Session Semantics:** PSX returns current-session ticks while trading is open and **prior-session ticks during off-session** (pre-open, prayer break, post-close, weekends, holidays). Off-session responses MUST be labeled `OFF_SESSION_PRIOR_DATA`, never live active-session data.
+4. **Market-wide EOD Settlement by Date (`POST /historical`):**
+   - **Format:** Request `POST /historical` with form body `{"date": "YYYY-MM-DD"}` returns an **HTML table fragment** parsed via `table_records()`.
+   - **Status:** Exposed by `PSXDPSAdapter.get_historical_date()`; multi-date coverage and settlement parity verification remain deferred to `M1-04`.
+5. **Indices (`/indices`):**
+   - **Format:** HTML table fragment parsed to objects (`18` index rows observed in M1-01 probe). Auxiliary rows may omit or zero `High`/`Low` strings.
+6. **Ticker Aliases & Coverage Gaps:**
+   - `ENGRO` restructured into `ENGROH` and `EFERT`. `TICKER_ALIASES` maps `ENGRO` -> `ENGROH`.
+   - Point-in-time index constituents and delisted historical securities are **not** provided by `psx-dps`. Secondary `psxdata` and historical seed `PSXpert` remain unimplemented/quarantined pending license/provenance audit.
 
 ---
 
-## 2. Daily Bar Contract (`daily_bars`)
+## 2. Market Calendar, Overrides, Timestamp Validity & Session Labeling
+
+Implemented in `services/collector/src/collector/calendar.py` (`MarketCalendar` and module helpers).
+
+### Canonical Karachi Dates (`Asia/Karachi`, UTC+5)
+- `to_pkt(dt, assume_utc=False)`: Converts timezone-aware datetimes to `Asia/Karachi`; rejects naive datetimes (`ValueError`) unless `assume_utc=True` is explicitly passed.
+- `trading_date_pkt(dt=None, assume_utc=False) -> str`: Derives `YYYY-MM-DD` in `Asia/Karachi` (so e.g. `2026-11-02T20:00:00Z` maps to `2026-11-03` PKT).
+
+### Default Market Sessions & Post-Close EOD Settlement Window
+- **Monday – Thursday:**
+  - `PRE_OPEN`: before `09:15` PKT (closed)
+  - `REGULAR_SESSION`: `09:15 – 15:30` PKT (open)
+  - `POST_CLOSE`: after `15:30` PKT (closed; **EOD settlement reconciliation window** runs `15:30 – 18:00` PKT, 150 minutes post-close)
+- **Friday (Split):**
+  - `PRE_OPEN`: before `09:15` PKT (closed)
+  - `FRIDAY_SESSION_1`: `09:15 – 12:00` PKT (open)
+  - `FRIDAY_PRAYER_BREAK`: `12:00 – 14:30` PKT (closed)
+  - `FRIDAY_SESSION_2`: `14:30 – 16:30` PKT (open)
+  - `POST_CLOSE`: after `16:30` PKT (closed; **EOD settlement reconciliation window** runs `16:30 – 19:00` PKT, 150 minutes post-close)
+- **Weekends & Holidays:** `CLOSED_WEEKEND` (Sat–Sun) and `CLOSED_HOLIDAY` (`PSX_HOLIDAYS_2026` plus dynamic overrides).
+
+### Data-Driven Holiday & Ramadan Overrides
+Overrides are loaded dynamically via an explicit `overrides` dictionary or environment variables `PSX_CALENDAR_OVERRIDES_FILE` / `PSX_CALENDAR_OVERRIDES_JSON` (no hardcoded lunar dates):
+- `add_holidays`: List of `YYYY-MM-DD` strings or `{YYYY-MM-DD: reason}` map for lunar/emergency closures.
+- `remove_holidays`: List of `YYYY-MM-DD` strings to remove shifted/tentative base holidays (conflicting add+remove on the same date fails loudly).
+- `ramadan_windows`: List of date ranges (`{"start": "YYYY-MM-DD", "end": "YYYY-MM-DD", ...}` or `["YYYY-MM-DD", "YYYY-MM-DD"]`) with optional `mon_thu`, `friday_session_1`, `friday_session_2`, and `eod_grace_minutes` (default `150`).
+  - Default Ramadan schedule when hours are omitted: Mon–Thu `09:00–13:30` PKT (EOD window `13:30–16:00`), Friday Session 1 `09:00–12:00` PKT, Prayer Break `12:00–14:00` PKT, Session 2 `14:00–15:00` PKT (EOD window `15:00–17:30`).
+- `MarketCalendar.get_session_metadata(...)` exposes `is_ramadan`, `override_applied`, `override_details`, `in_eod_window`, and the active day's schedule.
+
+### UTC Source/Fetch Timestamp Validity (`evaluate_timestamp_validity`)
+Validates `fetched_at_utc`, optional `source_timestamp`, and `now_utc` (default `max_future_skew_seconds=60`, `stale_after_seconds=7200`):
+- `INVALID_TIMESTAMP`: Unparseable, empty, bare date without time, or naive timestamp (when `allow_naive_utc=False`).
+- `FUTURE_TIMESTAMP`: `fetched_at_utc > now_utc + skew` or `source_timestamp > fetched_at_utc + skew` (or `now_utc + skew`).
+- `NO_DATA`: Valid timestamps when `record_count == 0`.
+- `STALE`: Age (`max(fetch_age, source_age)`) exceeds `stale_after_seconds`.
+- `VALID_FRESH`: Valid, non-future timestamps within freshness bounds.
+
+### Off-Session Intraday & Closed/No-Data Labeling (`classify_session_response` / `label_intraday_response`)
+Combines Karachi session state, timestamp validity, and `record_count`:
+- `LIVE_SESSION_DATA`: Market open, `record_count > 0`, and fresh valid timestamps.
+- `OFF_SESSION_PRIOR_DATA`: Market closed (`PRE_OPEN`, `FRIDAY_PRAYER_BREAK`, `POST_CLOSE`, `CLOSED_WEEKEND`, `CLOSED_HOLIDAY`) and `record_count > 0` — explicitly flagged `is_live_session_data = False`, `is_off_session_data = True` as prior/cached session data.
+- `NO_DATA_MARKET_CLOSED`: Market closed and `record_count == 0`.
+- `NO_DATA_MARKET_OPEN`: Market open and `record_count == 0`.
+- `STALE_DATA`: Market open, `record_count > 0`, and age exceeds `stale_after_seconds`.
+- `FUTURE_TIMESTAMP` / `INVALID_TIMESTAMP`: Propagated immediately when timestamp checks fail.
+
+---
+
+## 3. Daily Bar Contract (`daily_bars`)
 - **Identity:** `(source, symbol, trading_date, revision)`
-- **Open / Close / Volume:** Non-negative, finite numbers.
+- **Open / Close / Volume:** Finite, positive prices (`open > 0`, `close > 0`) and finite non-negative `volume >= 0` (booleans, `NaN`, and `±Inf` rejected).
 - **Revisioning:** Revisions increment from `0`. Only the latest accepted revision has `is_active = 1`.
 - **Settlement Discrepancies:** When post-close settlement prices from `POST /historical` adjust preliminary intraday quotes, a new revision (`revision = 1`) is created with an audit trail in `discrepancies`.
 - **Data Quality Grades:**
-  - `GRADE_A`: Complete OHLCV bars satisfying strict geometric invariants.
-  - `GRADE_B`: Valid price bars with nullable High/Low (benchmark indices).
+  - `GRADE_A`: Complete OHLCV bars satisfying strict single- and dual-sided geometric invariants.
+  - `GRADE_B`: Valid price bars with nullable `high`/`low` (e.g., `/timeseries/eod/` or benchmark indices).
   - `GRADE_C`: Volume-only or synthetic baseline records.
   - `QUARANTINE`: Isolated defective records.
 
 ---
 
-## 3. Storage Sustainability & Repository Growth
+## 4. Exact Raw Bytes Archival vs Legacy `.json.gz` Artifacts
 
-### Storage Growth Analysis
-- **Daily Snapshot:** 8 hourly runs/trading day * ~60 KB compressed `.json.gz` = **~480 KB / trading day**.
-- **Daily EOD Datewise Settlement:** 1 file/trading day * ~55 KB compressed = **~55 KB / trading day**.
-- **Daily Manifest:** 1 file/trading day * ~2 KB = **~2 KB / trading day**.
-- **Monthly Volume (22 trading days):** ~11.8 MB / month.
-- **Annual Volume:** **~140 MB / year**.
-
-### Realistic Durability Limits & Lifecycle Management
-- **Annual Growth:** ~140 MB / year of compressed `.json.gz` files.
-- **Git Repository Dynamics:**
-  - **Years 1–3 (< 500 MB):** Direct Git tree operations and API commits perform efficiently. Shallow clones (`fetch-depth: 1`) in GitHub Actions remain under 5 seconds.
-  - **Years 3–5 (500 MB – 1 GB):** Reaches GitHub's soft recommended repository size.
-  - **Mitigation & Retention Strategy:** Annual archive releases (`git bundle` or release tarballs) preserve long-term history while active working repository keeps recent 24-month rolling history.
-- **Recovery Objectives (RPO / RTO):**
-  - **RPO (Recovery Point Objective):** 1 trading day (nightly immutable raw commit).
-  - **RTO (Recovery Time Objective):** < 15 minutes (shallow clone from private GitHub archive + D1 batch schema rehydration).
+- **Legacy Parsed Artifacts (`archive.py` current baseline):** `DurableArchiveManager.stage_locally()` currently writes JSON-serialized parsed payloads (`json.dumps(...)`) as `raw/YYYY/MM/DD/{source}_{endpoint}_{timestamp}_{hash8}.json.gz`. Existing `.json.gz` artifacts are preserved as legacy parsed archives and MUST NOT be relabeled as exact raw upstream wire bytes.
+- **Target Exact Raw Bytes Contract (R-04 / M2-03):** Upstream response body bytes are captured **before parsing** and stored compressed in the private archive repository with:
+  - Separate `raw_sha256` (exact original upstream response bytes) and `compressed_sha256` (gzip bytes).
+  - Safe provenance metadata: `source`, `endpoint`, `fetched_at_utc`, `source_timestamp` (when available), `trading_date_pkt`, HTTP `status_code`, `content_type`, and normalized semantic hash — never embedding session tokens (`_k`) or repository credentials.
+  - Byte-for-byte readback verification before manifest commit.
+- **Storage Projections (Provisional Estimates Pending M3 Measurement):**
+  - Actual daily and annual repository growth depends on collection cadence, active symbol counts, and raw payload sizes; target RPO is 1 trading day (nightly immutable archive commit) and target RTO is < 15 minutes (shallow clone + D1 rehydration, to be empirically measured in M2-10/M3-07).
+  - Mitigation for multi-year growth: annual archive releases (`git bundle` or release tarballs) while keeping a rolling active window in the working tree.
 
 ---
 
-## 4. Cumulative Integrity Manifest Contract (`manifests/YYYY-MM-DD.json`)
+## 5. Cumulative Integrity Manifest Contract (`manifests/YYYY-MM-DD.json`)
 ```json
 {
   "manifestVersion": "1.0.0",
@@ -97,10 +140,10 @@
 
 ---
 
-## 5. Quarantine & Geometry Criteria
+## 6. Quarantine & Geometry Criteria
 A record is quarantined (`is_quarantined = 1`, `quarantine_reason = '...'`, `dataGrade = 'QUARANTINE'`) if:
 1. `close <= 0` or `open <= 0` or `volume < 0`
 2. `high` and `low` are non-null and `high < low`
-3. Geometric candle violation: `high < max(open, close)` or `low > min(open, close)`
-4. Prices contain `NaN` or non-numeric tokens
-5. Missing required symbol or invalid date format
+3. Geometric candle violation (including single-sided `high` or `low`): `high < max(open, close)` or `low > min(open, close)`
+4. Numeric fields contain `NaN`, `±Inf`, booleans, or non-numeric tokens
+5. Missing/invalid symbol or invalid `YYYY-MM-DD` calendar date / ISO-8601 timestamp format
