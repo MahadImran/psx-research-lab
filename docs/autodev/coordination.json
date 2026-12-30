@@ -403,6 +403,13 @@
       "branch": "autodev/m1-05-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M1-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:26:38Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M1-05"
     }
   ],
   "mailbox": [
@@ -849,9 +856,15 @@
     "M1-05": {
       "base_commit": "1a11750099287fcaefce47cd02a16afffd0ed424",
       "branch": "autodev/m1-05-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:26:38Z",
+        "branch": "autodev/m1-05-antigravity-20261230t004609z-9a9b17",
+        "commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
+        "note": "M1-05 offline suite and live hosted probe 52654344935 verified"
+      },
       "claimed_at": "2026-12-30T01:25:10Z",
       "platform": "antigravity",
-      "quota": "39%",
+      "quota": "37%",
       "review": null,
       "scope": {
         "paths": [
@@ -867,7 +880,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:25:10Z"
+      "updated_at": "2026-12-30T01:26:38Z"
     }
   }
 }
