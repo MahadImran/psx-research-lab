@@ -249,6 +249,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M1-01"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T01:08:12Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M1-01"
     }
   ],
   "mailbox": [
@@ -318,7 +325,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T01:08:12Z",
+    "main_base": "d84050e511903767d2463cfbf23a00a8d68e9d48",
+    "note": "Integrating reviewed M1-01 commit 723372164c63bb8e0444428db30cadbbe777fcf4 into main",
+    "reviewed_commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
+    "session": "antigravity-20261230T004609Z-9a9b17",
+    "task": "M1-01"
+  },
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -529,7 +543,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T01:08:08Z"
+      "updated_at": "2026-12-30T01:08:12Z"
     }
   }
 }
