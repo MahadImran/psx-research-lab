@@ -1430,6 +1430,13 @@
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "session": "codex-coordinator-m302-restart",
       "task": "M3-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T15:24:05Z",
+      "session": "codex-coordinator-m302-restart",
+      "status": "IN_PROGRESS",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3082,10 +3089,10 @@
       "base_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "checkpoint": {
-        "at": "2026-12-30T10:00:01Z",
+        "at": "2026-12-30T15:24:05Z",
         "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
-        "commit": "fe767885d32bf77dbfb77a91a9b3942e3f544d18",
-        "note": "M3-02 versioned D1 migrations, SQL-guarded coord API, D1 collector backend, and cutover/rollback helpers implemented, tested (pytest 224, pnpm lint/typecheck/test/build PASS), and independently reviewed PASS (bd9a6df8). Evidence: docs/autodev/evidence/M3-02.md."
+        "commit": "60ae1bac12ee30866b0cf62b27ea1af4b1ba836b",
+        "note": "Both leads acknowledged FR-23 and revision 5. Actions run 52779829122 passed Cloudflare account identity and read access to D1, KV and Workers. Owner dashboard billing evidence recorded. Existing independently reviewed code retained; live scoped writes and controlled cutover remain pending."
       },
       "claimed_at": "2026-12-30T15:23:14Z",
       "last_owner": "antigravity-overnight-01d58144e2814b5d",
@@ -3113,7 +3120,7 @@
       },
       "session": "codex-coordinator-m302-restart",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:23:14Z"
+      "updated_at": "2026-12-30T15:24:05Z"
     }
   }
 }
