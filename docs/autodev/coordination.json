@@ -354,6 +354,13 @@
       "message_id": "6d68e807489849189dcf95bc86927701",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:19:58Z",
+      "branch": "autodev/m1-04-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M1-04"
     }
   ],
   "mailbox": [
@@ -745,6 +752,33 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:14:20Z"
+    },
+    "M1-04": {
+      "base_commit": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
+      "branch": "autodev/m1-04-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T01:19:58Z",
+      "platform": "antigravity",
+      "quota": "51%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/DATA_QUALITY_AUDIT.md",
+          "docs/autodev/checkpoints/M1-04.md",
+          "docs/autodev/evidence/M1-04.md",
+          "services/collector/src/collector/adapters",
+          "services/collector/src/collector/probe.py",
+          "services/collector/src/collector/storage.py",
+          "services/collector/tests/test_historical_verification.py",
+          "services/collector/tests/test_intraday.py"
+        ],
+        "resources": [
+          "adapter-contract",
+          "psx-live"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:19:58Z"
     }
   }
 }
