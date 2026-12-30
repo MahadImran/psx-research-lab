@@ -776,6 +776,14 @@
       "platform": "codex",
       "revision": 1,
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T05:57:39Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 2,
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -1020,6 +1028,24 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:57:37Z",
+      "decision_revision": 1,
+      "from": "codex-owner-policy",
+      "id": "128a228ee2c541c5a8124128e5176b4c",
+      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:57:37Z",
+      "decision_revision": 1,
+      "from": "codex-owner-policy",
+      "id": "82d061d4c3dc4baa91cffa393ccd45d6",
+      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T05:36:53Z",
         "session": "codex-owner-policy"
@@ -1120,20 +1146,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:37Z",
-      "decision_revision": 1,
+      "at": "2026-12-30T05:57:39Z",
+      "decision_revision": 2,
       "from": "codex-owner-policy",
-      "id": "128a228ee2c541c5a8124128e5176b4c",
-      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
+      "id": "ead6f383656d4e7c9e0ad51ef5a1c85a",
+      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
       "to": "codex"
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:37Z",
-      "decision_revision": 1,
+      "at": "2026-12-30T05:57:39Z",
+      "decision_revision": 2,
       "from": "codex-owner-policy",
-      "id": "82d061d4c3dc4baa91cffa393ccd45d6",
-      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
+      "id": "254d98f3fca3487abfba3886ebf9f6dd",
+      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
       "to": "antigravity"
     }
   ],
@@ -1153,10 +1179,20 @@
         "revision": 1,
         "session": "codex-owner-policy",
         "source": "owner-shared-policy-20261230052511039-codex"
+      },
+      {
+        "at": "2026-12-30T05:57:39Z",
+        "hold": false,
+        "note": "Simple work is direct and low effort. Ordinary implementation defaults to medium. Reserve high effort for materially difficult work, security or billing-critical changes, and difficult independent review. Use fresh scoped contexts for complex work, parallelize only when useful, and verify actual model and effort.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 2,
+        "session": "codex-owner-policy",
+        "source": "owner-proportional-effort-20261230054054791-codex"
       }
     ],
     "hold": false,
-    "revision": 1
+    "revision": 2
   },
   "schema": 1,
   "tasks": {
