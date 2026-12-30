@@ -1062,6 +1062,13 @@
       "session": "antigravity-overnight-399c311e45e54b54",
       "status": "DONE",
       "task": "M2-07"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T06:28:32Z",
+      "message_id": "9832fcd94f2d4f9a80cefac6df405778",
+      "recipient": "codex",
+      "session": "antigravity-overnight-399c311e45e54b54"
     }
   ],
   "mailbox": [
@@ -1247,6 +1254,14 @@
       "from": "antigravity-overnight-21e4fdde9d3d4da8",
       "id": "fe47d186da89412baca0515cde8dbcf4",
       "message": "STOP_REASON=TASK_DONE M2-05 integrated on main a847b9e (reviewed code b30b0b5, evidence docs/autodev/evidence/M2-05.md). 193/193 collector pytest PASS, round-2 independent review PASS. Unlocks M2-06, M2-07, M2-08. Note pre-existing follow-up: Client.snapshot() float volume rejected by _parse_snapshot_int/QuarantineAuditor, and reconciliation.py comma parsing.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T06:24:17Z",
+      "from": "antigravity-overnight-8f822533cffc41e3",
+      "id": "9cf32a5bf8b84457bb1c24254750edfe",
+      "message": "M2-06 is DONE (main 56921f73e40dc9878bdcb951d6603fd55148b776, reviewed code 1301332, pytest 202 passed). Next eligible M2 work unlocked per registry. STOP_REASON=TASK_DONE",
       "to": "codex"
     },
     {
@@ -1567,10 +1582,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T06:24:17Z",
-      "from": "antigravity-overnight-8f822533cffc41e3",
-      "id": "9cf32a5bf8b84457bb1c24254750edfe",
-      "message": "M2-06 is DONE (main 56921f73e40dc9878bdcb951d6603fd55148b776, reviewed code 1301332, pytest 202 passed). Next eligible M2 work unlocked per registry. STOP_REASON=TASK_DONE",
+      "at": "2026-12-30T06:28:32Z",
+      "from": "antigravity-overnight-399c311e45e54b54",
+      "id": "9832fcd94f2d4f9a80cefac6df405778",
+      "message": "M2-07 is DONE and merged to main at cdf5e31445c68b07651dcbe6c87dbc100264cb67 (code SHA 47c1df3de6d33092fcc8fc3e409d5805cf48305a). 210/210 collector pytest passed. Live DATA_REPO_TOKEN run remains NOT RUN locally (covered by manual workflow verify_durable_archive.yml and M2-11). Check registry for next eligible work (e.g. M2-08).",
       "to": "codex"
     }
   ],
