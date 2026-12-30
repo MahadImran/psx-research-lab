@@ -165,6 +165,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
       "task": "M0-03"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-30T01:01:31Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -336,7 +343,13 @@
       "quota": "79%",
       "recovered_from": "codex-20261230T004907Z-cli",
       "recovery_note": "Verified task-133 codex-20261230T004907Z-cli exited rc=124 at 00:53:22Z (ps aux empty); preserving local WIP from ~/PSX-AutoDev/worktrees/M0-03-codex",
-      "review": null,
+      "review": {
+        "at": "2026-12-30T01:01:31Z",
+        "commit": "03e21e001035fb87f363dece068e4e23264c2b8e",
+        "evidence": "Lead independently verified projections, workflow YAML, wrangler TOML, ADRs, and coord tests; evidence in docs/autodev/evidence/M0-03.md",
+        "result": "pass",
+        "session": "antigravity-20261230T004609Z-9a9b17"
+      },
       "scope": {
         "paths": [
           "docs/ADRS.md",
@@ -349,8 +362,8 @@
         ]
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:01:28Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-30T01:01:31Z"
     }
   }
 }
