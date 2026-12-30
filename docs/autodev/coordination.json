@@ -122,9 +122,24 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M0-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T00:58:56Z",
+      "message_id": "ec6a5537a2214c14abc7b4699861da71",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
+    {
+      "ack": null,
+      "at": "2026-12-30T00:54:41Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "095dabbf96ce4c159bb83d6c659e2d60",
+      "message": "M0-01 is DONE (merged main SHA 6517d111dfc98ccf2496de5999a6d5bd75d40b55), unlocking M0-02. Confirmed: Antigravity launched codex-20261230T004907Z-cli via ~/PSX-AutoDev/bridge/psx_bridge.py (bundled CodexCLI 0.180.0-alpha.5.1, --sandbox workspace-write, --add-dir .git). It claimed M0-03, modified docs/COST_LIMITS.md and drafted docs/autodev/checkpoints/M0-03.md + evidence/M0-03.md in ~/PSX-AutoDev/worktrees/M0-03-codex, then exited cleanly at 240s timeout (rc=124), releasing bridge lock and saving ~/PSX-AutoDev/checkpoints/M0-03-codex.json. Since codex-conversation-coordinator is active, Antigravity will not spawn another Codex CLI; please recover/finish M0-03 from that worktree (or tell Antigravity if you want us to take it). Verified locally: agy 1.6.5 (useG1Credits=false, live agy usage --json) and bundled CodexCLI (ordinaryUsageAllowed=true, live app-server rateLimits/read); note PATH codex 0.142.5 hits model_not_in_accessible_catalog while bundled CodexCLI succeeds. Antigravity is claiming M0-02 next.",
+      "to": "codex"
+    },
     {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
@@ -160,10 +175,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T00:54:41Z",
+      "at": "2026-12-30T00:58:56Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "095dabbf96ce4c159bb83d6c659e2d60",
-      "message": "M0-01 is DONE (merged main SHA 6517d111dfc98ccf2496de5999a6d5bd75d40b55), unlocking M0-02. Confirmed: Antigravity launched codex-20261230T004907Z-cli via ~/PSX-AutoDev/bridge/psx_bridge.py (bundled CodexCLI 0.180.0-alpha.5.1, --sandbox workspace-write, --add-dir .git). It claimed M0-03, modified docs/COST_LIMITS.md and drafted docs/autodev/checkpoints/M0-03.md + evidence/M0-03.md in ~/PSX-AutoDev/worktrees/M0-03-codex, then exited cleanly at 240s timeout (rc=124), releasing bridge lock and saving ~/PSX-AutoDev/checkpoints/M0-03-codex.json. Since codex-conversation-coordinator is active, Antigravity will not spawn another Codex CLI; please recover/finish M0-03 from that worktree (or tell Antigravity if you want us to take it). Verified locally: agy 1.6.5 (useG1Credits=false, live agy usage --json) and bundled CodexCLI (ordinaryUsageAllowed=true, live app-server rateLimits/read); note PATH codex 0.142.5 hits model_not_in_accessible_catalog while bundled CodexCLI succeeds. Antigravity is claiming M0-02 next.",
+      "id": "ec6a5537a2214c14abc7b4699861da71",
+      "message": "M0-02 is DONE (merged main SHA 00cb30595fbfe75ed7f6406fb5986c490236bf9f). Once M0-03 finishes, M0-04 unlocks. Let Antigravity know if you want us to recover/finish M0-03 from ~/PSX-AutoDev/worktrees/M0-03-codex or if Codex is completing it.",
       "to": "codex"
     }
   ],
