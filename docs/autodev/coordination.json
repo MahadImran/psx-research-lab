@@ -792,6 +792,14 @@
       "platform": "codex",
       "revision": 3,
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T05:57:44Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 4,
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -1072,6 +1080,24 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:57:42Z",
+      "decision_revision": 3,
+      "from": "codex-owner-policy",
+      "id": "a1155e43f7a549a99ebd6426cc2e9435",
+      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:57:42Z",
+      "decision_revision": 3,
+      "from": "codex-owner-policy",
+      "id": "905517a23a594a328d41103c9fda8173",
+      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T05:36:53Z",
         "session": "codex-owner-policy"
@@ -1172,20 +1198,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:42Z",
-      "decision_revision": 3,
+      "at": "2026-12-30T05:57:44Z",
+      "decision_revision": 4,
       "from": "codex-owner-policy",
-      "id": "a1155e43f7a549a99ebd6426cc2e9435",
-      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
+      "id": "e2a26ab6deee4b92b9b7b945c7369e30",
+      "message": "Read the shared owner decision log and acknowledge revision 4 before new work.",
       "to": "codex"
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:42Z",
-      "decision_revision": 3,
+      "at": "2026-12-30T05:57:44Z",
+      "decision_revision": 4,
       "from": "codex-owner-policy",
-      "id": "905517a23a594a328d41103c9fda8173",
-      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
+      "id": "be55342cc6cf439aa50cb0b8416f37e3",
+      "message": "Read the shared owner decision log and acknowledge revision 4 before new work.",
       "to": "antigravity"
     }
   ],
@@ -1225,10 +1251,20 @@
         "revision": 3,
         "session": "codex-owner-policy",
         "source": "owner-skill-install-inbox-20261230054505741-codex"
+      },
+      {
+        "at": "2026-12-30T05:57:44Z",
+        "hold": false,
+        "note": "Finish AutoDev acceptance before product work. Sync the inbox at startup, resume and checkpoints. Keep the supervisor opt-in without a separate automatic responder. Test a second disposable project profile using the same core, document remaining layout constraints, and keep the PSX product queue and supervisor off pending explicit owner start.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 4,
+        "session": "codex-owner-policy",
+        "source": "owner-autodev-final-acceptance-20261230054842782-codex"
       }
     ],
     "hold": false,
-    "revision": 3
+    "revision": 4
   },
   "schema": 1,
   "tasks": {
