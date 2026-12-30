@@ -557,6 +557,13 @@
       "session": "codex-20261230T020135Z-cli",
       "status": "REVIEW",
       "task": "M2-03"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T02:10:13Z",
+      "session": "codex-20261230T020135Z-cli",
+      "status": "DONE",
+      "task": "M2-03"
     }
   ],
   "mailbox": [
@@ -690,14 +697,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T02:09:57Z",
-    "main_base": "1a09a3fa856c70a461680de005c7fae02449333e",
-    "note": "Acquiring merge lock for ff-only M2-03 integration",
-    "reviewed_commit": "3bda55979df888ae0c2c040d1ff6403fb23e2220",
-    "session": "codex-20261230T020135Z-cli",
-    "task": "M2-03"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -1174,6 +1174,10 @@
         "note": "Codex implemented exact raw bytes archival, distinct raw/semantic/compressed SHA-256 hashes, and .raw.gz verification; 151/151 collector pytest pass."
       },
       "claimed_at": "2026-12-30T02:01:52Z",
+      "completed_at": "2026-12-30T02:10:13Z",
+      "completed_by": "codex-20261230T020135Z-cli",
+      "integration_evidence": "M2-03 merged to main (3bda55979df888ae0c2c040d1ff6403fb23e2220); verified 151/151 collector pytest + pnpm lint/typecheck/test (21/21 Vitest) on main.",
+      "merged_commit": "3bda55979df888ae0c2c040d1ff6403fb23e2220",
       "platform": "codex",
       "quota": "93%",
       "review": {
@@ -1199,9 +1203,9 @@
           "archive-contract"
         ]
       },
-      "session": "codex-20261230T020135Z-cli",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T02:09:57Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T02:10:13Z"
     }
   }
 }
