@@ -466,6 +466,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M2-01"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:33:34Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M2-01"
     }
   ],
   "mailbox": [
@@ -575,14 +582,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:33:13Z",
-    "main_base": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
-    "note": "Acquiring merge lock for ff-only M2-01 integration",
-    "reviewed_commit": "d81d37373c479473262402a8dec74330609ee41a",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M2-01"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -973,6 +973,10 @@
         "note": "Implemented fenced lease epochs, operation-specific CAS 409 conflict fixes, and lock-safe atomic storage; 128/128 collector pytest pass."
       },
       "claimed_at": "2026-12-30T01:27:06Z",
+      "completed_at": "2026-12-30T01:33:34Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M2-01 merged to main (d81d3737); verified 128/128 collector pytest + pnpm lint/typecheck/test (21/21 Vitest) on main.",
+      "merged_commit": "d81d37373c479473262402a8dec74330609ee41a",
       "platform": "antigravity",
       "quota": "28%",
       "review": {
@@ -996,9 +1000,9 @@
           "collector-coordination"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:33:13Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:33:34Z"
     }
   }
 }
