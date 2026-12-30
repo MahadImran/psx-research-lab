@@ -752,16 +752,22 @@
     {
       "action": "send",
       "at": "2026-12-30T05:48:42.782Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-autodev-final-acceptance-20261230054842782-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T05:48:42.782Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:49:45Z",
+      "message_id": "owner-autodev-final-acceptance-20261230054842782-codex",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -1086,20 +1092,23 @@
       "to": "antigravity"
     },
     {
-      "id": "owner-autodev-final-acceptance-20261230054842782-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
-      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "ack": {
+        "at": "2026-12-30T05:49:45Z",
+        "session": "codex-owner-policy"
+      },
       "at": "2026-12-30T05:48:42.782Z",
-      "ack": null
+      "from": "codex-conversation-coordinator",
+      "id": "owner-autodev-final-acceptance-20261230054842782-codex",
+      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "to": "codex"
     },
     {
-      "id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
-      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "ack": null,
       "at": "2026-12-30T05:48:42.782Z",
-      "ack": null
+      "from": "codex-conversation-coordinator",
+      "id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
+      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
