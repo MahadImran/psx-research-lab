@@ -25,6 +25,7 @@
       ]
     },
     "M0-02": {
+      "reasoning_effort": "high",
       "title": "Repository/secret/data boundaries; threat model, CI workflow permissions, fixtures, probe reports.",
       "milestone": "M0",
       "depends_on": [
@@ -61,6 +62,7 @@
       ]
     },
     "M0-04": {
+      "reasoning_effort": "high",
       "title": "M0 acceptance and docs.",
       "milestone": "M0",
       "depends_on": [
@@ -160,6 +162,7 @@
       ]
     },
     "M1-05": {
+      "reasoning_effort": "high",
       "title": "M1 gate.",
       "milestone": "M1",
       "depends_on": [
@@ -179,6 +182,7 @@
       ]
     },
     "M2-01": {
+      "reasoning_effort": "high",
       "title": "Remote request reservation and lease; persistent_budget, lease, tests.",
       "milestone": "M2",
       "depends_on": [
@@ -242,6 +246,7 @@
       ]
     },
     "M2-04": {
+      "reasoning_effort": "high",
       "title": "Immutable archive writes and cumulative manifests; archive.py.",
       "milestone": "M2",
       "depends_on": [
@@ -260,6 +265,7 @@
       ]
     },
     "M2-05": {
+      "reasoning_effort": "high",
       "title": "Pipeline transaction, independent dedup and recovery.",
       "milestone": "M2",
       "depends_on": [
@@ -334,6 +340,7 @@
       ]
     },
     "M2-08": {
+      "reasoning_effort": "high",
       "title": "Local ingestion protocol/schema/HMAC; apps/api, shared schemas, collector ingest_client.",
       "milestone": "M2",
       "depends_on": [
@@ -354,6 +361,7 @@
       ]
     },
     "M2-09": {
+      "reasoning_effort": "high",
       "title": "Local atomic staging/activation and read isolation; API schema/routes.",
       "milestone": "M2",
       "depends_on": [
@@ -396,6 +404,7 @@
       ]
     },
     "M2-11": {
+      "reasoning_effort": "high",
       "title": "Hosted acceptance verification, all foundation adversarial checks.",
       "milestone": "M2",
       "depends_on": [
@@ -419,6 +428,7 @@
       ]
     },
     "M2-12": {
+      "reasoning_effort": "high",
       "title": "Foundation gate and independent lead review.",
       "milestone": "M2",
       "depends_on": [
@@ -458,6 +468,7 @@
       ]
     },
     "M3-02": {
+      "reasoning_effort": "high",
       "title": "D1/KV/migrations and shared coordination cutover.",
       "milestone": "M3",
       "depends_on": [
@@ -480,6 +491,7 @@
       ]
     },
     "M3-03": {
+      "reasoning_effort": "high",
       "title": "Cloudflare Access/Worker secrets/auth/deployment.",
       "milestone": "M3",
       "depends_on": [
@@ -571,6 +583,7 @@
       ]
     },
     "M3-07": {
+      "reasoning_effort": "high",
       "title": "Encrypted D1 exports and restore workflow.",
       "milestone": "M3",
       "depends_on": [
@@ -640,6 +653,7 @@
       ]
     },
     "M3-09": {
+      "reasoning_effort": "high",
       "title": "M3 cloud gate.",
       "milestone": "M3",
       "depends_on": [
@@ -879,6 +893,7 @@
       ]
     },
     "M4-13": {
+      "reasoning_effort": "high",
       "title": "M4 gate.",
       "milestone": "M4",
       "depends_on": [
@@ -914,6 +929,7 @@
       ]
     },
     "M5-02": {
+      "reasoning_effort": "high",
       "title": "Atomic quotas & per-user concurrency.",
       "milestone": "M5",
       "depends_on": [
@@ -986,6 +1002,7 @@
       ]
     },
     "M5-06": {
+      "reasoning_effort": "high",
       "title": "Live bounded free Gemini and semantic end-to-end acceptance.",
       "milestone": "M5",
       "depends_on": [
@@ -1027,6 +1044,7 @@
       ]
     },
     "M6-02": {
+      "reasoning_effort": "high",
       "title": "Optional Worker snapshot fallback feasibility.",
       "milestone": "M6",
       "depends_on": [
@@ -1045,6 +1063,7 @@
       ]
     },
     "M6-03": {
+      "reasoning_effort": "high",
       "title": "Disaster recovery/dependency loss/quotas.",
       "milestone": "M6",
       "depends_on": [
@@ -1065,6 +1084,7 @@
       ]
     },
     "M6-04": {
+      "reasoning_effort": "high",
       "title": "Security/passive abuse review and performance/cost evidence.",
       "milestone": "M6",
       "depends_on": [
@@ -1108,6 +1128,7 @@
       ]
     },
     "M6-06": {
+      "reasoning_effort": "high",
       "title": "Final acceptance.",
       "milestone": "M6",
       "depends_on": [

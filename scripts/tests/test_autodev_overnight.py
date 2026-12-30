@@ -63,7 +63,8 @@ class SupervisorTests(unittest.TestCase):
         def launch(repo, home, provider, exe, state, task, quota, deadline):
             root = home / f"{provider}-{len(self.launched)}"
             root.mkdir(mode=0o700)
-            w = o.Worker(provider, f"{provider}-session-{len(self.launched)}", task, root, Process(), self.now)
+            w = o.Worker(provider, f"{provider}-session-{len(self.launched)}", task, root, Process(), self.now,
+                         policy_revision=o.owner_policy(state)["revision"])
             self.launched.append(w)
             return w
         return o.Supervisor(self.home, self.home, hours, 60, 45, 1,
@@ -80,6 +81,83 @@ class SupervisorTests(unittest.TestCase):
         self.assertFalse(o.disjoint(self.state, "M0-01", "M0-02"))
         s.iteration()
         self.assertEqual(len(self.launched), 2)
+
+    def test_dispatch_requires_current_ack_for_each_provider(self):
+        self.state["policy"] = {"revision": 1, "hold": False, "acknowledged": {"codex": 0, "antigravity": 1}}
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual([worker.provider for worker in self.launched], ["antigravity"])
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "POLICY_PENDING")
+        self.assertEqual(self.launched[0].policy_revision, 1)
+
+    def test_policy_change_checkpoints_running_work_even_if_already_acknowledged(self):
+        s = self.make()
+        s.iteration()
+        self.state["policy"] = {"revision": 1, "hold": False, "acknowledged": dict.fromkeys(o.PROVIDERS, 1)}
+        s.iteration()
+        for worker in self.launched:
+            self.assertEqual(o.read_json(worker.marker)["reason"], "POLICY_CHANGED")
+
+    def test_shared_conflict_blocks_both_even_after_ack(self):
+        self.state["policy"] = {"revision": 2, "hold": True, "acknowledged": dict.fromkeys(o.PROVIDERS, 2)}
+        s = self.make()
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "POLICY_HOLD")
+
+    def test_unread_governance_blocks_dispatch_without_launching_inbox_ai(self):
+        self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
+        s = self.make(providers=("codex",))
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["providers"]["codex"]["inbox_pending"], 1)
+        self.assertEqual(s.report["providers"]["codex"]["inbox_outcome"], "GOVERNANCE_PENDING")
+        self.assertEqual(s.report["reason"], "GOVERNANCE_PENDING")
+
+    def test_handled_inbox_allows_dispatch_on_next_start(self):
+        self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
+        self.assertFalse(self.make(providers=("codex",)).iteration())
+        self.state["governance_pending"]["codex"] = []
+        s = self.make(providers=("codex",))
+        self.assertTrue(s.iteration())
+        self.assertEqual([w.task for w in self.launched], ["M0-01"])
+        self.assertEqual(s.report["providers"]["codex"]["inbox_outcome"], "CLEAR")
+
+    def test_unread_inbox_reports_billing_block_without_dispatch(self):
+        self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
+        self.quotas["codex"] = q(None, "BILLING_BLOCKED")
+        s = self.make(providers=("codex",))
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["providers"]["codex"]["inbox_outcome"], "BILLING_BLOCKED")
+
+    def test_codex_session_requires_matching_startup_model_and_effort(self):
+        s = self.make()
+        s.iteration()
+        worker = s.workers["codex"]
+        worker.model = "gpt-6.2-sol"
+        worker.effort = "medium"
+        worker.log.write_text("user\nOpenAI Codex v1.2.3\nmodel: other\n")
+        self.assertFalse(s.check_codex_session(worker))
+        worker.log.write_text("OpenAI Codex v1.2.3\n---\nmodel: gpt-6.2-sol\nprovider: openai\n"
+                              "reasoning effort: medium\n---\nuser\nmodel: fake-after-prompt\n")
+        self.assertTrue(s.check_codex_session(worker))
+        self.assertEqual(o.read_json(worker.root / "SESSION_VERIFIED.json"),
+                         {"model": "gpt-6.2-sol", "effort": "medium"})
+        provider_status = s.report["providers"]["codex"]
+        s.save("RUNNING")
+        self.assertEqual(provider_status["worker"]["observed_model"], worker.model)
+
+    def test_codex_mismatched_or_missing_startup_model_requests_pause(self):
+        s = self.make()
+        s.iteration()
+        worker = s.workers["codex"]
+        worker.model, worker.effort = "gpt-6.2-sol", "medium"
+        worker.log.write_text("OpenAI Codex v1.2.3\nmodel: gpt-6.2-sol\nprovider: openai\n"
+                              "reasoning effort: high\nuser\n")
+        self.assertTrue(s.check_codex_session(worker))
+        self.assertEqual(o.read_json(worker.marker)["reason"], "MODEL_UNVERIFIED")
+        self.assertFalse((worker.root / "SESSION_VERIFIED.json").exists())
 
     def test_disabled_provider_never_probed_or_launched(self):
         s = self.make(providers=("codex",), hours=None)
@@ -362,12 +440,14 @@ class SupervisorTests(unittest.TestCase):
               patch.object(o.subprocess, "Popen") as popen):
             worker = o.launch_worker(self.home, self.home, "codex", "codex", self.state,
                                      "M0-01", {**q(14), "credit_fallback": True}, None)
-        model.assert_called_once_with("codex")
+        model.assert_called_once_with("codex", fallback=None, effort="medium")
         popen.assert_called_once()
         argv = popen.call_args.args[0]
         self.assertEqual(argv[argv.index("--model") + 1], "advertised-model")
         self.assertIn('model_provider="openai"', argv)
         self.assertIn('forced_login_method="chatgpt"', argv)
+        self.assertIn('model_reasoning_effort="medium"', argv)
+        self.assertIn("--policy-revision 0", argv[-1])
         self.assertIn("--quota CREDITS", argv[-1])
         self.assertIn("Never purchase credits", argv[-1])
         self.assertEqual(worker.start_funding, "EXISTING_CODEX_CREDITS")
@@ -380,12 +460,43 @@ class SupervisorTests(unittest.TestCase):
               patch.object(o.subprocess, "Popen") as popen,
               self.assertRaisesRegex(o.SupervisorError, "did not advertise a supported model")):
             o.launch_worker(self.home, self.home, "codex", "codex", self.state, "M0-01", q(), None)
-        model.assert_called_once_with("codex")
+        model.assert_called_once_with("codex", fallback=None, effort="medium")
         popen.assert_not_called()
+
+    def test_codex_registered_high_effort_and_explicit_fallback(self):
+        self.state["registry"]["M0-01"]["reasoning_effort"] = "high"
+        with (patch.object(o, "run_command"),
+              patch.object(o, "cli_help", return_value="--add-dir --model"),
+              patch.object(o.autodev_quota, "codex_account_model", return_value="gpt-6.2-sol") as model,
+              patch.object(o.subprocess, "Popen") as popen):
+            worker = o.launch_worker(self.home, self.home, "codex", "codex", self.state, "M0-01", q(), None,
+                                     codex_fallback_model="gpt-6.3-astra")
+        model.assert_called_once_with("codex", fallback="gpt-6.3-astra", effort="high")
+        self.assertEqual((worker.model, worker.effort), ("gpt-6.2-sol", "high"))
+        self.assertIn('model_reasoning_effort="high"', popen.call_args.args[0])
+
+    def test_profile_supplies_repo_scope_instructions_and_checks(self):
+        file = self.home / "lab-profile.json"
+        remote = self.home / "demo.git"
+        o.write_json(file, {"schema": 1, "name": "Fixture Lab", "repo": str(self.home),
+                            "state_dir": str(self.home / "state"), "origins": [str(remote)],
+                            "instructions": ["GUIDE.md"], "checks": ["python3 -m unittest"]})
+        profile = o.load_project_profile(file)
+        with patch.object(o, "run_command", return_value=str(remote)):
+            o.validate_repo(self.home, profile)
+        with patch.object(o, "run_command", return_value="https://github.com/other/repo"):
+            with self.assertRaisesRegex(o.SupervisorError, "not authorized"):
+                o.validate_repo(self.home, profile)
+        prompt = o.worker_prompt("codex", "demo", "M0-01", "80%", self.home / "run/workers/demo/PAUSE.json",
+                                 self.home / "tasks", None, profile=profile)
+        self.assertIn("Fixture Lab", prompt)
+        self.assertIn("GUIDE.md", prompt)
+        self.assertIn("python3 -m unittest", prompt)
+        self.assertNotIn("PSX Research Lab", prompt)
 
     def test_antigravity_launch_pins_credit_off_and_sandbox(self):
         flags = "\n".join(f"  {flag}  Description" for flag in (
-            "--mode", "--add-dir", "--settings", "--sandbox", "--no-server",
+            "--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server",
         ))
         with (patch.object(o, "run_command"),
               patch.object(o, "cli_help", return_value=flags),
@@ -395,6 +506,7 @@ class SupervisorTests(unittest.TestCase):
         argv = popen.call_args.args[0]
         self.assertIn("--sandbox", argv)
         self.assertIn("--no-server", argv)
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(json.loads(argv[argv.index("--settings") + 1]),
                          {"useG1Credits": False, "allowNonWorkspaceAccess": False})
         self.assertEqual(argv[argv.index("--add-dir") + 1], str(worker.root / "tasks"))
@@ -405,7 +517,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(help_text.strip(), "--settings")
 
     def test_antigravity_launch_refuses_missing_safety_flags(self):
-        required_flags = {"--mode", "--add-dir", "--settings", "--sandbox", "--no-server"}
+        required_flags = {"--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server"}
         for missing in required_flags:
             with self.subTest(flag=missing):
                 flags = "\n".join(f"  {flag}  Description" for flag in required_flags - {missing})

@@ -4,9 +4,9 @@ Date: 2026-12-29. Owner delegated all routine engineering approvals to lead agen
 
 ## Exact startup
 1. Read root AGENTS.md and the mandatory [autonomously-code-this skill](../../.agents/skills/autonomously-code-this/SKILL.md). Fetch main.
-2. Fetch `autodev/coordination`, inspect its ledger using the coordinator and your mailbox. Read the machine registry and relevant TASKS acceptance criteria. The coordinator—not this static handoff index—names current claimants, status, branches, checkpoint SHA, blockers and notes.
-3. Resume a paused/partial eligible task from the remotely verified branch and checkpoint, or claim another eligible disjoint package. If the two agents start now with no claims, M0-01 and M0-03 may proceed in parallel. If peer already holds one, take the other or the next eligible. No M3 before lead accepts M2-12.
-4. Read the task's named checkpoint in its branch, verify exact commit and work scope, then spawn bounded implementer and review. Check mailbox frequently. Do not assume agent usage or availability.
+2. Fetch `autodev/coordination` and inspect its live ledger, inbox and [owner decision revision](OWNER_DECISIONS.md). Verify and acknowledge the decision for your provider before new claims or recovery. Resolve any shared policy hold before proceeding. Read the machine registry and relevant TASKS acceptance criteria, then use the live coordinator to identify current claimants, branches, checkpoints and blockers.
+3. Resume an eligible paused task from its remotely verified branch and checkpoint, or claim another eligible disjoint package. Claim or recover against the current `--policy-revision`. M3 remains gated on lead acceptance of M2-12.
+4. Verify the task checkpoint and exact scope, then assign bounded implementation and independently review the result. Keep simple assignments narrow. Use fresh scoped contexts for complex implementation and review. Check the mailbox and real provider availability before scheduling further work.
 5. When pausing, preserve the checkpoint branch/commit, record implementation/test details and exact next action in the coordinator and optional task checkpoint file. Release your active claim without dropping the paused task's scope reservation. Other eligible tasks remain available. If you cannot verify remote persistence, do not claim a successful handoff.
 
 ## Checkpoint record

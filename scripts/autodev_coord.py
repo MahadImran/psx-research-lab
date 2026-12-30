@@ -24,11 +24,12 @@ STATE_PATH = "docs/autodev/coordination.json"
 REGISTRY_PATH = "docs/autodev/task_registry.json"
 PROTECTED_PATHS = {
     STATE_PATH, REGISTRY_PATH, "AGENTS.md",
-    "docs/autodev/AUTONOMOUS_CODING.md",
+    "docs/autodev/AUTONOMOUS_CODING.md", "docs/autodev/OWNER_DECISIONS.md",
     "scripts/autodev_coord.py", "scripts/tests/test_autodev_coord.py",
     ".agents/skills/autonomously-code-this",
 }
 VERSION = 1
+PLATFORMS = ("codex", "antigravity")
 ACTIVE = {"IN_PROGRESS", "REVIEW"}
 PAUSED = {"PARTIAL", "BLOCKED"}
 STATUSES = {"TODO", "DONE"} | ACTIVE | PAUSED
@@ -92,6 +93,75 @@ def low_quota(text: str) -> bool:
 
 def initial_state() -> dict:
     return {"schema": VERSION, "tasks": {}, "mailbox": [], "merge": None, "history": []}
+
+
+def owner_policy(state: dict) -> dict:
+    # Loaded legacy ledgers without a decision remain readable at revision zero.
+    if "policy" not in state:
+        return {"revision": 0, "hold": False, "acknowledged": dict.fromkeys(PLATFORMS, 0), "decisions": []}
+    return state["policy"]
+
+
+def validate_policy(policy: dict) -> None:
+    if not isinstance(policy, dict):
+        raise CoordError("Invalid owner decision ledger.")
+    revision = policy.get("revision")
+    decisions = policy.get("decisions")
+    acknowledged = policy.get("acknowledged")
+    if (
+        type(revision) is not int or not isinstance(decisions, list) or revision != len(decisions)
+        or type(policy.get("hold")) is not bool or not isinstance(acknowledged, dict)
+        or set(acknowledged) != set(PLATFORMS)
+        or any(type(value) is not int or not 0 <= value <= revision for value in acknowledged.values())
+    ):
+        raise CoordError("Invalid owner policy revision or acknowledgments.")
+    sources = set()
+    hold = False
+    for number, row in enumerate(decisions, start=1):
+        if (
+            not isinstance(row, dict) or type(row.get("revision")) is not int or row["revision"] != number
+            or row.get("platform") not in PLATFORMS or type(row.get("hold")) is not bool
+            or not isinstance(row.get("at"), str)
+        ):
+            raise CoordError("Invalid owner decision record.")
+        resolution = row.get("resolves")
+        if (hold and (type(resolution) is not int or resolution != number - 1 or row["hold"])) or (
+            not hold and resolution is not None
+        ):
+            raise CoordError("Invalid owner policy hold resolution.")
+        source = ident(note(row.get("source")), "decision source")
+        if source in sources:
+            raise CoordError("Duplicate owner decision source.")
+        sources.add(source)
+        ident(row.get("session"), "decision session")
+        note(row.get("note"))
+        hold = row["hold"]
+    if hold != policy["hold"]:
+        raise CoordError("Owner policy hold does not match the latest decision.")
+
+
+def require_current_policy(state: dict, platform: str, revision: int | None) -> int:
+    policy = owner_policy(state)
+    current = policy["revision"]
+    if policy["hold"]:
+        raise CoordError(f"Owner policy revision {current} is on hold. Reconcile the conflict before new work.")
+    if (current or revision is not None) and (type(revision) is not int or revision != current):
+        raise CoordError(f"Read decision-status and supply current --policy-revision {current} before new work.")
+    if current and policy["acknowledged"].get(platform) != current:
+        raise CoordError(f"{platform} must acknowledge owner policy revision {current} before new work.")
+    if pending_governance(state, platform):
+        raise CoordError(f"{platform} must handle its governance inbox before new work.")
+    return current
+
+
+def pending_governance(state: dict, platform: str) -> list[str]:
+    return [
+        message["id"] for message in state["mailbox"]
+        if message["to"] == platform and not message.get("ack")
+        and (message.get("governance") is True or "decision_revision" in message
+             or (message.get("from") == "codex-conversation-coordinator"
+                 and message["id"].startswith(("owner-", "stop-reason-owner-", "supervisor-published-"))))
+    ]
 
 
 def path_prefix(path: str) -> tuple[str, ...]:
@@ -159,6 +229,7 @@ def validate_state(state: dict, registry: dict) -> dict:
         raise CoordError("Invalid merge lock.")
     if "merge" not in state:
         raise CoordError("Missing merge lock field.")
+    validate_policy(owner_policy(state))
     for task_id, row in state["tasks"].items():
         if task_id not in registry or not isinstance(row, dict) or row.get("status") not in STATUSES:
             raise CoordError(f"Unknown task or invalid status in state: {task_id}")
@@ -431,6 +502,63 @@ def event(state: dict, args: argparse.Namespace, **extra) -> None:
     del state["history"][:-300]
 
 
+def add_mailbox_messages(state: dict, *messages: dict) -> None:
+    # Prior acknowledged messages remain in the coordination branch's commits.
+    outstanding = [message for message in state["mailbox"] if not message.get("ack")]
+    recent = [message for message in state["mailbox"] if message.get("ack")][-50:]
+    if len(outstanding) + len(recent) + len(messages) > 300:
+        raise CoordError("Mailbox full; acknowledge outstanding messages before adding more.")
+    state["mailbox"] = outstanding + recent + list(messages)
+
+
+def record_decision(state: dict, args: argparse.Namespace) -> dict:
+    policy = owner_policy(state)
+    source = ident(note(args.source), "decision source")
+    summary = note(args.note)
+    if any(decision["source"] == source for decision in policy["decisions"]):
+        raise CoordError("Owner decision source is already recorded. Read decision-status.")
+    if policy["hold"]:
+        if args.resolves != policy["revision"]:
+            raise CoordError(f"Resolve the current owner policy hold with --resolves {policy['revision']}.")
+    elif args.resolves is not None:
+        raise CoordError("No owner policy hold to resolve.")
+
+    revision = policy["revision"] + 1
+    authored_at = utc()
+    decision = {"revision": revision, "platform": args.platform, "session": args.session,
+                "source": source, "note": summary, "hold": args.hold, "resolves": args.resolves, "at": authored_at}
+    notification = f"Read the shared owner decision log and acknowledge revision {revision} before new work."
+    if args.hold:
+        notification = f"Shared owner policy is on hold at revision {revision}. Reconcile before new work."
+    add_mailbox_messages(state, *(
+        {"id": uuid.uuid4().hex, "from": args.session, "to": provider, "message": notification,
+         "decision_revision": revision, "at": authored_at, "ack": None}
+        for provider in PLATFORMS
+    ))
+    policy["decisions"].append(decision)
+    policy.update(revision=revision, hold=args.hold)
+    state["policy"] = policy
+    event(state, args, revision=revision, platform=args.platform, hold=args.hold)
+    return {"policy": policy}
+
+
+def acknowledge_decision(state: dict, args: argparse.Namespace) -> dict:
+    policy = owner_policy(state)
+    current = policy["revision"]
+    if not current or args.revision != current:
+        raise CoordError("Read decision-status and acknowledge the current recorded owner policy revision.")
+    if policy["acknowledged"][args.platform] == current:
+        raise CoordError("This platform already acknowledged the current owner policy revision.")
+    policy["acknowledged"][args.platform] = current
+    acknowledgment = {"session": args.session, "at": utc()}
+    for message in state["mailbox"]:
+        revision = message.get("decision_revision")
+        if message["to"] == args.platform and not message.get("ack") and type(revision) is int and revision <= current:
+            message["ack"] = acknowledgment
+    event(state, args, revision=current, platform=args.platform)
+    return {"policy": policy}
+
+
 def owned(state: dict, tid: str, session: str) -> dict:
     row = state["tasks"].get(tid)
     if not row or row.get("status") not in ACTIVE or row.get("session") != session:
@@ -439,6 +567,9 @@ def owned(state: dict, tid: str, session: str) -> dict:
 
 
 def claim(state: dict, registry: dict, args: argparse.Namespace, git: Git, base: str) -> dict:
+    if re.match(r"^(?:codex|antigravity)-inbox-", args.session):
+        raise CoordError("Inbox-only sessions cannot claim product tasks.")
+    policy_revision = require_current_policy(state, args.platform, args.policy_revision)
     quota = quota_observation(args.quota, args.platform)
     if low_quota(quota):
         raise CoordError("Do not start work at 25% or less (or observed LOW/EXHAUSTED); hand off instead.")
@@ -477,12 +608,14 @@ def claim(state: dict, registry: dict, args: argparse.Namespace, git: Git, base:
         "updated_at": utc(),
         "scope": task_scope(state, registry, tid),
         "quota": quota,
+        "policy_revision": policy_revision,
         "review": None,
     }
     state["tasks"][tid] = row
     event(state, args, task=tid, branch=branch)
     return {"task": tid, "status": row["status"], "branch": branch, "base_commit": row["base_commit"], "checkpoint": checkpoint,
-            "paths": row["scope"]["paths"], "resources": row["scope"]["resources"], "quota": quota}
+            "paths": row["scope"]["paths"], "resources": row["scope"]["resources"], "quota": quota,
+            "policy_revision": policy_revision}
 
 
 def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, base: str) -> dict:
@@ -493,16 +626,18 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         raise CoordError(f"Unknown task {tid}; consult registry.")
     if command == "claim":
         return claim(state, registry, args, git, base)
+    if command == "decision-record":
+        return record_decision(state, args)
+    if command == "decision-ack":
+        return acknowledge_decision(state, args)
     if command == "send":
         msg = {"id": uuid.uuid4().hex, "from": args.session, "to": ident(args.to, "recipient"),
                "message": note(args.message), "at": utc(), "ack": None}
-        # Limit unacknowledged queue; prior acknowledged messages remain in commits.
-        state["mailbox"] = [m for m in state["mailbox"] if not m.get("ack")] + [
-            m for m in state["mailbox"] if m.get("ack")
-        ][-50:]
-        if len(state["mailbox"]) >= 300:
-            raise CoordError("Mailbox full; acknowledge outstanding messages before adding more.")
-        state["mailbox"].append(msg)
+        if args.governance:
+            if msg["to"] not in PLATFORMS:
+                raise CoordError("Address governance messages to a provider mailbox.")
+            msg["governance"] = True
+        add_mailbox_messages(state, msg)
         event(state, args, message_id=msg["id"], recipient=msg["to"])
         return {"message_id": msg["id"], "to": msg["to"]}
     if command == "ack":
@@ -511,11 +646,16 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
             raise CoordError("Message not found or addressed to a different session/platform.")
         if msg.get("ack"):
             raise CoordError("Message already acknowledged.")
+        if "decision_revision" in msg:
+            raise CoordError("Read decision-status and use decision-ack for a policy notice.")
         msg["ack"] = {"session": args.session, "at": utc()}
         event(state, args, message_id=msg["id"])
         return {"ack": msg["id"]}
     assert tid
     if command == "recover":
+        if re.match(r"^(?:codex|antigravity)-inbox-", args.session):
+            raise CoordError("Inbox-only sessions cannot recover product tasks.")
+        policy_revision = require_current_policy(state, args.platform, args.policy_revision)
         old = ident(args.from_session, "prior session")
         if old == args.session or not args.confirm_stopped:
             raise CoordError("Hard-cutoff recovery requires another session and explicit --confirm-stopped based on actual evidence.")
@@ -555,11 +695,13 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
             if owns_lock:
                 state["merge"] = None
         row.update(session=args.session, platform=args.platform, quota=quota, recovered_from=old,
-                   recovery_note=reason, updated_at=utc())
+                   recovery_note=reason, updated_at=utc(), policy_revision=policy_revision)
         event(state, args, task=tid, status=row["status"], recovered_from=old)
         return {"task": tid, "status": row["status"], "record": row, "merge": state["merge"],
                 "warning": "Prior session stop was asserted, not process-verified. Unpushed work is not recovered."}
     row = owned(state, tid, args.session)
+    if command in {"extend-scope", "review", "merge-lock"}:
+        require_current_policy(state, row["platform"], row.get("policy_revision", 0))
     lock = state["merge"]
     owns_lock = bool(lock and lock.get("task") == tid and lock.get("session") == args.session)
     if command == "extend-scope":
@@ -684,7 +826,8 @@ def status(git: Git) -> dict:
         tasks[tid] = {"title": spec["title"], "status": task_status(state, tid), "blocked_by": reasons, **row}
     return {"initialized": True, "main_commit": base, "coordination_commit": head,
             "eligible": [tid for tid, row in tasks.items() if not row["blocked_by"]],
-            "merge": state["merge"], "tasks": tasks,
+            "merge": state["merge"], "tasks": tasks, "policy": owner_policy(state),
+            "governance_pending": {provider: pending_governance(state, provider) for provider in PLATFORMS},
             "unacknowledged_messages": sum(not m.get("ack") for m in state["mailbox"])}
 
 
@@ -696,6 +839,7 @@ def parser() -> argparse.ArgumentParser:
     commands = p.add_subparsers(dest="command", required=True)
     commands.add_parser("init")
     commands.add_parser("status")
+    commands.add_parser("decision-status", help="Read the shared owner decision log, hold and acknowledgments.")
 
     def session(command: str, *, task: bool = False, required: bool = True) -> argparse.ArgumentParser:
         sub = commands.add_parser(command)
@@ -705,14 +849,16 @@ def parser() -> argparse.ArgumentParser:
         return sub
 
     c = session("claim", task=True, required=False)
-    c.add_argument("--platform", choices=["codex", "antigravity"], required=True)
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
+    c.add_argument("--policy-revision", type=int, help="Current acknowledged owner policy revision.")
     c.add_argument("--quota", default="UNKNOWN")
     c.add_argument("--branch")
     c.add_argument("--resume-blocked", action="store_true")
     c = session("recover", task=True)
     c.add_argument("--from-session", required=True)
     c.add_argument("--confirm-stopped", action="store_true", help="Use only after verifying the old session actually stopped, never based on timeout.")
-    c.add_argument("--platform", choices=["codex", "antigravity"], required=True)
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
+    c.add_argument("--policy-revision", type=int, help="Current acknowledged owner policy revision.")
     c.add_argument("--quota", default="UNKNOWN")
     c.add_argument("--note", required=True, help="Sanitized evidence that old lead stopped and takeover is safe.")
     c = session("extend-scope", task=True)
@@ -742,11 +888,22 @@ def parser() -> argparse.ArgumentParser:
     c = session("send")
     c.add_argument("--to", required=True, help="Recipient session ID or platform.")
     c.add_argument("--message", required=True)
+    c.add_argument("--governance", action="store_true", help="Require this provider to handle the notice before new work.")
     c = session("inbox")
-    c.add_argument("--platform", choices=["codex", "antigravity"], required=True)
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
     c = session("ack")
     c.add_argument("--message-id", required=True)
-    c.add_argument("--platform", choices=["codex", "antigravity"], required=True)
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
+    c = session("decision-record")
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
+    c.add_argument("--source", required=True, help="Opaque reference to the verified owner instruction.")
+    c.add_argument("--note", required=True, help="Sanitized owner decision summary, never private chat text.")
+    hold = c.add_mutually_exclusive_group()
+    hold.add_argument("--hold", action="store_true", help="Block new work on a shared owner policy conflict.")
+    hold.add_argument("--resolves", type=int, help="Resolve the identified current hold with verified owner direction.")
+    c = session("decision-ack")
+    c.add_argument("--platform", choices=PLATFORMS, required=True)
+    c.add_argument("--revision", type=int, required=True, help="Current owner policy revision read and understood.")
     return p
 
 
@@ -758,6 +915,11 @@ def main() -> int:
             result = git.init()
         elif args.command == "status":
             result = status(git)
+        elif args.command == "decision-status":
+            _, _, head, state = git.snapshot()
+            if not head:
+                raise CoordError("Coordination ref not initialized; run init.")
+            result = {"policy": owner_policy(state), "coordination_commit": head}
         elif args.command == "inbox":
             ident(args.session, "session")
             _, _, head, state = git.snapshot()

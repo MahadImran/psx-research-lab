@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "PSX Research Lab",
+  "repo": "~/work/PSX_RESEARCH_LAB",
+  "state_dir": "~/PSX-AutoDev/overnight",
+  "origins": [
+    "https://github.com/MahadImran/psx-research-lab",
+    "git@github.com:MahadImran/psx-research-lab",
+    "ssh://git@github.com/MahadImran/psx-research-lab"
+  ],
+  "instructions": [
+    "AGENTS.md",
+    ".agents/skills/autonomously-code-this/SKILL.md",
+    "docs/autodev/AUTONOMOUS_CODING.md",
+    "docs/autodev/OWNER_DECISIONS.md",
+    "docs/autodev/PLATFORM_BRIDGE.md"
+  ],
+  "checks": [
+    "From services/collector, run pytest for collector work.",
+    "From the repository root, run pnpm lint, pnpm typecheck, pnpm test, and pnpm build for TypeScript work.",
+    "For AutoDev changes, run python3 -m unittest discover -s scripts/tests -p 'test_autodev_*.py'."
+  ]
+}

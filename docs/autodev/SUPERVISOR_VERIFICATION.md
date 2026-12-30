@@ -31,3 +31,15 @@ The remote coordination ledger records M2-03 DONE at 3bda55979df888ae0c2c040d1ff
 ## Remaining verification
 
 Every unattended project run still requires explicit start authorization and verified billing safety. An unexpected provider or process failure can leave a claim reserved pending inspection. The older local `psx_bridge.py` is separate and must stay idle while the supervisor owns a run.
+
+## Owner-policy and reusable-core acceptance
+
+| Check | Evidence |
+| --- | --- |
+| Model, effort and funding | Actual authenticated Codex smoke used GPT-6.2 Sol at medium effort with verified existing-credit backing. Actual Antigravity smoke ran with Google credits disabled. No credit debit was measured. |
+| Efficient skill resolution | The Codex App Server listed the repository skill by path. The skill, governance and worker prompt allow direct simple work and fresh scoped contexts for complex implementation and independent review. User-level skill roots were checked for a duplicate PSX skill. The old local bridge launch paths were retired. |
+| Bidirectional policy synchronization | Disposable Git remotes exercised records published by either provider, per-provider acknowledgments, stale-claim rejection, conflict holds, safe handoff and simultaneous updates. The installed supervisor polls only during authorized runs and leaves unread governance to startup, resume and checkpoint handling. |
+| Reusable profile | A separate disposable Git project loaded a different profile and state directory using the same supervisor. Its own policy hold prevented a model launch. The shared coordinator layout and task ID format still apply. |
+| Prior live behavior | The two-provider fixture verified independent work, continuation and a mailbox Stop All with a handoff. Quota pause and reset-driven relaunch were tested with simulated quotas. A real provider reset and a real PSX product run were outside these drills. |
+
+After installation, check the resolved skill and release hashes, confirm both live billing preflights, and attest the actual local Start/Stop controls and provider mailbox acknowledgments. Keep PSX product dispatch off until explicit owner activation. The first eligible task is determined from the live coordination status.

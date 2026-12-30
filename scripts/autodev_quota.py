@@ -29,6 +29,12 @@ from typing import Any
 
 CODEX_APP = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 CODEX_SUBSCRIPTION_CONFIG = ("-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"')
+CODEX_PREFERRED_MODEL = "gpt-6.2-sol"
+CODEX_EFFORTS = frozenset({"low", "medium", "high"})
+MODEL_SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+AGY_SUBSCRIPTION_CONFIG = (
+    "--no-server", "--settings", '{"useG1Credits":false,"allowNonWorkspaceAccess":false}',
+)
 INCLUDED_DISPATCH_RESERVE = 25
 # Prevent API auth/base-URL overrides in the child environment without changing
 # the user's login or shell configuration. No auth material is inspected.
@@ -146,9 +152,9 @@ def _agy_settings_safe(path: Path | None = None) -> None:
         if not isinstance(data, dict):
             raise ValueError
     except (OSError, ValueError, UnicodeError):
-        raise ProbeError("Antigravity credits setting not verified; set Use AI Credits OFF") from None
+        raise ProbeError("Antigravity credits setting not verified; set Use AI Credits OFF", "BILLING_BLOCKED") from None
     if data.get("useG1Credits", False) is not False:
-        raise ProbeError("Antigravity useG1Credits is enabled or malformed; set Use AI Credits OFF")
+        raise ProbeError("Antigravity useG1Credits is enabled or malformed; set Use AI Credits OFF", "BILLING_BLOCKED")
     # Reject custom model endpoints or alternate API providers when explicitly set.
     if data.get("modelProvider") not in (None, "", "antigravity"):
         raise ProbeError("Antigravity configured alternate model provider", "AUTH_REQUIRED")
@@ -221,8 +227,7 @@ def parse_agy(payload: Any) -> dict:
         return _result(exc.state, exc.reason, windows)
     except (KeyError, TypeError, AttributeError):
         return _result("UNKNOWN", "unrecognized Antigravity quota schema", windows)
-    return _result("OK", "fresh included-allowance quota observation", windows,
-                   "AGY manual overages-off preflight required")
+    return _result("OK", "fresh included-allowance quota observation", windows)
 
 
 def _check_reload(*sources: dict) -> None:
@@ -483,16 +488,21 @@ def _query_agy(executable: str, timeout: float) -> dict:
     if left <= 0:
         raise ProbeError("Antigravity quota probe timed out")
     data = subprocess.run(
-        [executable, "usage", "--json"], stdin=subprocess.DEVNULL,
+        [executable, *AGY_SUBSCRIPTION_CONFIG, "usage", "--json"], stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=safe_env(),
         timeout=left, check=False,
     )
+    if data.returncode == 2:
+        raise ProbeError("Antigravity could not verify usage with AI credits disabled", "BILLING_BLOCKED")
     if data.returncode != 0 or len(data.stdout) > MAX_OUTPUT:
         raise ProbeError("Antigravity read-only usage command failed")
     try:
-        return parse_agy(json.loads(data.stdout))
+        result = parse_agy(json.loads(data.stdout))
     except (ValueError, UnicodeError):
         raise ProbeError("Antigravity usage command emitted malformed JSON") from None
+    if result["state"] == "OK":
+        result["billing_observation"] = "Antigravity no-credits override used for the included-quota query"
+    return result
 
 
 def _read_codex_session(rpc: _RPC) -> tuple[dict, dict]:
@@ -541,39 +551,48 @@ def codex_account_fingerprint(executable: str | None = None, timeout: float = 15
         raise ProbeError("Codex account query failed") from None
 
 
-def _catalog_model(configured: Any, catalog: dict) -> str:
+def _catalog_model(catalog: dict, fallback: str | None, effort: str) -> str:
     models = catalog.get("data")
     if not isinstance(models, list) or not models or catalog.get("nextCursor") is not None:
         raise ProbeError("Codex did not return a complete supported model catalog")
-    advertised: dict[str, bool] = {}
+    advertised: dict[str, dict] = {}
     for row in models:
-        if not isinstance(row, dict) or type(row.get("hidden")) is not bool or type(row.get("isDefault")) is not bool:
+        if not isinstance(row, dict) or type(row.get("hidden")) is not bool:
             raise ProbeError("Codex model catalog metadata is malformed")
         if row["hidden"]:
             continue
         slug = row.get("model")
-        if not isinstance(slug, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", slug) \
-                or slug in advertised:
+        if not isinstance(slug, str) or not MODEL_SLUG.fullmatch(slug) or slug in advertised:
             raise ProbeError("Codex model catalog contains an invalid or ambiguous model identifier")
-        advertised[slug] = row["isDefault"]
-    if isinstance(configured, str) and configured in advertised:
-        return configured
-    defaults = [slug for slug, default in advertised.items() if default]
-    if len(defaults) != 1:
-        raise ProbeError("Codex did not advertise a unique default model for this CLI")
-    return defaults[0]
+        advertised[slug] = row
+    for candidate in (CODEX_PREFERRED_MODEL, fallback):
+        if candidate is None or candidate not in advertised:
+            continue
+        efforts = advertised[candidate].get("supportedReasoningEfforts")
+        if not isinstance(efforts, list) or any(
+            not isinstance(item, dict) or not isinstance(item.get("reasoningEffort"), str) for item in efforts
+        ):
+            raise ProbeError("Codex did not verify reasoning effort for the requested subscription model")
+        if any(item["reasoningEffort"] == effort for item in efforts):
+            return candidate
+    raise ProbeError("Neither GPT-6.2 Sol nor an explicit subscription fallback supports the requested reasoning effort")
 
 
-def codex_account_model(executable: str | None = None, timeout: float = 15.0) -> str:
-    """Select the configured advertised model or the authenticated CLI's advertised default."""
+def codex_account_model(executable: str | None = None, timeout: float = 15.0, *,
+                        fallback: str | None = None, effort: str = "medium") -> str:
+    """Choose GPT-6.2 Sol or an explicit fallback verified with the subscription CLI."""
+    if not isinstance(effort, str) or effort not in CODEX_EFFORTS:
+        raise ProbeError("Codex reasoning effort must be low, medium, or high")
+    if fallback is not None and (not isinstance(fallback, str) or not MODEL_SLUG.fullmatch(fallback)):
+        raise ProbeError("Codex subscription fallback must be a single valid model identifier")
     exe = resolve_cli("codex", executable)
     if exe is None or not _valid_timeout(timeout):
         raise ProbeError("Codex model could not be verified with the selected CLI")
     try:
         with closing(_RPC(exe, timeout)) as rpc:
-            config, _ = _read_codex_session(rpc)
+            _read_codex_session(rpc)
             catalog = rpc.request("model/list", 3, {"includeHidden": False, "limit": 128})
-            return _catalog_model(config.get("model"), catalog)
+            return _catalog_model(catalog, fallback, effort)
     except (OSError, ValueError, OverflowError):
         raise ProbeError("Codex model catalog query failed") from None
 
