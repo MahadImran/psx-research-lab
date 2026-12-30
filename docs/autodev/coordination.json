@@ -820,6 +820,12 @@
       "at": "2026-12-30T05:59:16Z",
       "message_id": "stop-reason-owner-20261230T043703Z-0",
       "session": "antigravity-inbox-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:59:19Z",
+      "message_id": "supervisor-published-antigravity-20261230T044542Z",
+      "session": "antigravity-inbox-owner-policy"
     }
   ],
   "mailbox": [
@@ -955,7 +961,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:19Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T04:45:42Z",
       "from": "codex-conversation-coordinator",
       "id": "supervisor-published-antigravity-20261230T044542Z",
