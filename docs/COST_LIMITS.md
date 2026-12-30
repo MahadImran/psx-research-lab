@@ -2,11 +2,11 @@
 
 The product runs in the cloud for $0 recurring infrastructure and API spend. Use standard GitHub-hosted Linux runners, Cloudflare Workers and Zero Trust Free, the private GitHub archive, and Healthchecks.io Hobbyist. Gemini is limited to a verified unbilled Free project in M5. Paid runners, Workers Paid, R2, paid storage or API fallback, and owner-hosted production hardware are outside this design. Local development is allowed.
 
-## Foundation posture
+## Foundation & M3-01 posture
 
-At the M0-03 baseline, the GitHub collector and backup schedule entries are commented out. Collector, backup, probe, and durable archive verification have only `workflow_dispatch` triggers. The backup job is an export scaffold. CI is separate, with main-branch push, pull request, and manual triggers. Each job uses `ubuntu-latest` and a five-minute timeout. [GitHub workflow definitions](../.github/workflows)
+M2-12 foundation acceptance is complete (`08f6cb1`). GitHub collector and backup schedule entries remain commented out; collector, backup, probe, and durable archive verification have only `workflow_dispatch` triggers. The backup job remains an export scaffold until M3-07. CI is separate, with main-branch push, pull request, and manual triggers, using `ubuntu-latest` and a five-minute timeout. [GitHub workflow definitions](../.github/workflows)
 
-The Wrangler file has placeholder D1 and KV bindings and a configured hourly trigger at minute 45 that could be installed by a deployment. Keep deployment off through foundation acceptance. Before any first M3 deployment, clear that trigger from the effective deploy configuration and verify in the provider that no project trigger is active. Check the private deployment prerequisites in M3-01, Access in M3-03, watchdog in M3-06, and collection and backup scheduling readiness in M3-07/M3-08. Source configuration alone cannot verify cloud deployment, scheduling, plans, or spending controls. [Wrangler configuration](../apps/api/wrangler.toml) [Task gates](autodev/TASKS.md)
+In M3-01 (`FR-22`), `apps/api/wrangler.toml` was hardened pre-deploy with `workers_dev = false` and `triggers.crons = []` (clearing the previous `"45 * * * *"` trigger) while keeping placeholder D1 and KV bindings. Re-verify published provider limits (checked below against `docs.github.com` and `developers.cloudflare.com` on `2026-12-30 UTC`) and keep deployment off until M3-02/M3-03 prerequisites and owner-only billing protections (`FR-23`) are confirmed. Re-enable the watchdog cron only in M3-06, and collection/backup schedules only in M3-07/M3-08. Source configuration alone cannot verify cloud deployment, scheduling, plans, or spending controls. [Wrangler configuration](../apps/api/wrangler.toml) [Task gates](autodev/TASKS.md)
 
 ## GitHub Actions and archive
 
