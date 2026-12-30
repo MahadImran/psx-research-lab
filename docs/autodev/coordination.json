@@ -529,6 +529,13 @@
       "message_id": "09135823d29c40509705fa955d7daac2",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T02:01:52Z",
+      "branch": "autodev/m2-03-codex-20261230t020135z",
+      "session": "codex-20261230T020135Z-cli",
+      "task": "M2-03"
     }
   ],
   "mailbox": [
@@ -1128,6 +1135,33 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:39:48Z"
+    },
+    "M2-03": {
+      "base_commit": "1a09a3fa856c70a461680de005c7fae02449333e",
+      "branch": "autodev/m2-03-codex-20261230t020135z",
+      "claimed_at": "2026-12-30T02:01:52Z",
+      "platform": "codex",
+      "quota": "100%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/DATA_CONTRACT.md",
+          "docs/autodev/checkpoints/M2-03.md",
+          "docs/autodev/evidence/M2-03.md",
+          "services/collector/src/collector/adapters",
+          "services/collector/src/collector/archive.py",
+          "services/collector/src/collector/vendor/psx_dps/transport.py",
+          "services/collector/tests/test_adapters.py",
+          "services/collector/tests/test_archive.py"
+        ],
+        "resources": [
+          "adapter-contract",
+          "archive-contract"
+        ]
+      },
+      "session": "codex-20261230T020135Z-cli",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T02:01:52Z"
     }
   }
 }
