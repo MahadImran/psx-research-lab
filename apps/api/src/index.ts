@@ -13,6 +13,17 @@ import {
   verifyHmacSignature,
   verifyAndRecordNonce,
 } from './middleware/auth';
+import {
+  MAX_COORD_BODY_BYTES,
+  acquireLeaseD1,
+  executeCutoverActionD1,
+  readCoordSnapshot,
+  recordCooldownD1,
+  releaseLeaseD1,
+  renewLeaseD1,
+  reserveRequestD1,
+  updateHashesAndCyclesD1,
+} from './coordination';
 
 const CONTENT_LENGTH_REGEX = /^\d+$/;
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
@@ -1368,6 +1379,187 @@ app.post('/v1/admin/ingest', async (c) => {
     }
     return c.json({ error: 'Persistence Error', reason: 'Unexpected ingestion persistence error' }, 500);
   }
+});
+
+// Shared D1 Single-Authority Coordination Routes (M3-02)
+// Protected by the exact same Access + HMAC v2 + durable replay nonce auth stack as /v1/admin/ingest.
+async function authenticateAdminCoordRequest(
+  c: any
+): Promise<
+  | { ok: true; db: D1Database; body: Record<string, unknown> }
+  | { ok: false; response: Response }
+> {
+  const accessClientId = c.env?.CLOUDFLARE_CLIENT_ID || c.env?.CF_ACCESS_CLIENT_ID;
+  const accessClientSecret = c.env?.CLOUDFLARE_CLIENT_SECRET || c.env?.CF_ACCESS_CLIENT_SECRET;
+  const accessCheck = await verifyCloudflareAccess(c.req.raw, {
+    accessClientId,
+    accessClientSecret,
+    requireAccess: true,
+  });
+  if (!accessCheck.valid) {
+    return { ok: false, response: c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403) };
+  }
+
+  const hmacSecret = c.env?.INGEST_HMAC_SECRET;
+  if (!hmacSecret || hmacSecret.length < INGEST_HMAC_MIN_SECRET_LENGTH) {
+    return {
+      ok: false,
+      response: c.json(
+        { error: 'Server Configuration Error', reason: 'INGEST_HMAC_SECRET is not configured securely on server (fail closed)' },
+        500
+      ),
+    };
+  }
+
+  if (!c.env?.DB) {
+    return {
+      ok: false,
+      response: c.json(
+        { error: 'Server Configuration Error', reason: 'D1 Database binding required for coordination (fail closed)' },
+        500
+      ),
+    };
+  }
+
+  const requestUrl = new URL(c.req.url);
+  if (requestUrl.search !== '') {
+    return {
+      ok: false,
+      response: c.json({ error: 'Bad Request', reason: 'Query parameters are not permitted on coordination endpoints' }, 400),
+    };
+  }
+
+  if (!isJsonContentType(c.req.header('Content-Type') || null)) {
+    return {
+      ok: false,
+      response: c.json({ error: 'Unsupported Media Type', reason: 'Content-Type must be application/json' }, 415),
+    };
+  }
+
+  const bodyResult = await readBodyWithByteLimit(c.req.raw, MAX_COORD_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return {
+      ok: false,
+      response: c.json(
+        { error: bodyResult.status === 413 ? 'Payload Too Large' : 'Bad Request', reason: bodyResult.reason },
+        bodyResult.status
+      ),
+    };
+  }
+  if (bodyResult.bytes.byteLength === 0) {
+    return { ok: false, response: c.json({ error: 'Bad Request', reason: 'Empty request body' }, 400) };
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const hmacCheck = await verifyHmacSignature({
+    method: c.req.method,
+    path: requestUrl.pathname,
+    rawBody: bodyResult.bytes,
+    signatureHeader: c.req.header('X-Ingest-Signature') || null,
+    timestampHeader: c.req.header('X-Ingest-Timestamp') || null,
+    nonceHeader: c.req.header('X-Ingest-Nonce') || null,
+    bodySha256Header: c.req.header('X-Ingest-Body-SHA256') || null,
+    secret: hmacSecret,
+    nowSec,
+  });
+  if (!hmacCheck.valid || hmacCheck.timestampSec === undefined) {
+    return { ok: false, response: c.json({ error: 'Unauthorized', reason: hmacCheck.reason }, 401) };
+  }
+
+  const nonceHeader = c.req.header('X-Ingest-Nonce')!;
+  const nonceCheck = await verifyAndRecordNonce(nonceHeader, hmacCheck.timestampSec, c.env?.KV, c.env.DB, nowSec);
+  if (!nonceCheck.valid) {
+    if (nonceCheck.isServerError) {
+      return { ok: false, response: c.json({ error: 'Service Unavailable', reason: nonceCheck.reason }, 503) };
+    }
+    return { ok: false, response: c.json({ error: 'Unauthorized', reason: nonceCheck.reason }, 401) };
+  }
+
+  let parsedText: string;
+  try {
+    parsedText = UTF8_DECODER.decode(bodyResult.bytes);
+  } catch {
+    return { ok: false, response: c.json({ error: 'Bad Request', reason: 'Request body must be valid UTF-8' }, 400) };
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(parsedText);
+  } catch {
+    return { ok: false, response: c.json({ error: 'Malformed JSON', reason: 'Request body is not valid JSON' }, 400) };
+  }
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+    return { ok: false, response: c.json({ error: 'Invalid Payload', reason: 'Coordination payload must be a JSON object' }, 400) };
+  }
+
+  const bodyObj = json as Record<string, unknown>;
+  if (bodyObj.timestamp !== hmacCheck.timestampSec || bodyObj.nonce !== nonceHeader) {
+    return {
+      ok: false,
+      response: c.json(
+        { error: 'Unauthorized', reason: 'Signed HMAC header timestamp/nonce does not match payload envelope' },
+        401
+      ),
+    };
+  }
+
+  return { ok: true, db: c.env.DB, body: bodyObj };
+}
+
+app.post('/v1/admin/coord/state', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await readCoordSnapshot(auth.db);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/lease/acquire', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await acquireLeaseD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/lease/renew', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await renewLeaseD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/lease/release', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await releaseLeaseD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/budget/reserve', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await reserveRequestD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/cooldown', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await recordCooldownD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/hashes', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await updateHashesAndCyclesD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
+});
+
+app.post('/v1/admin/coord/cutover', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const result = await executeCutoverActionD1(auth.db, auth.body);
+  return c.json(result.body, result.status as any);
 });
 
 export default app;

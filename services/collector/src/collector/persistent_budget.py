@@ -10,6 +10,8 @@ from contextlib import contextmanager
 import copy
 from datetime import datetime, timezone, timedelta
 import fcntl
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -17,6 +19,7 @@ import tempfile
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -31,6 +34,138 @@ from .lease import (
 )
 
 logger = logging.getLogger(__name__)
+
+VALID_COORDINATION_BACKENDS = ("github", "d1")
+COORD_HMAC_MIN_SECRET_LENGTH = 32
+MAX_COORD_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Prevent forwarding Access credentials or signed bodies across HTTP redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"Redirect blocked ({code})",
+            headers,
+            fp,
+        )
+
+
+def _is_allowed_coord_url(url: str) -> bool:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return False
+    if parsed.scheme == "https" and parsed.netloc:
+        return True
+    if parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1"):
+        return True
+    return False
+
+
+def build_cutover_payload(
+    state: Dict[str, Any],
+    cutover_id: str,
+    source_sha: str,
+    *,
+    now: Optional[datetime] = None,
+    allow_merge: bool = False,
+    note: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Build a validated D1 cutover import payload from legacy GitHub budget_and_lease.json state.
+    Preserves exact active 24h request history, monotonic lease_epoch, active lease, cooldown_until,
+    snapshot_hashes, semantic_hashes, and pending_cycles without resetting budget counters.
+    """
+    if not isinstance(cutover_id, str) or not cutover_id.strip():
+        raise ValueError("cutover_id must be a non-empty string")
+    if not isinstance(source_sha, str) or not source_sha.strip():
+        raise ValueError("source_sha must be a non-empty string")
+    if not isinstance(state, dict):
+        raise ValueError("state must be a dict")
+
+    now_utc = now or datetime.now(timezone.utc)
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    active_history = PersistentCoordinator._filter_active_history(list(state.get("history") or []), now_utc)
+
+    raw_epoch = state.get("lease_epoch", 0) or 0
+    try:
+        lease_epoch = max(0, int(raw_epoch))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid lease_epoch in state: {raw_epoch!r}") from exc
+
+    lease_data = state.get("lease")
+    if lease_data is not None:
+        parsed_lease = FencedLease.from_dict(lease_data)
+        if parsed_lease is not None:
+            lease_epoch = max(lease_epoch, parsed_lease.epoch)
+            lease_data = None if parsed_lease.is_expired(now=now_utc) else parsed_lease.to_dict()
+        else:
+            lease_data = None
+
+    payload: Dict[str, Any] = {
+        "action": "import",
+        "cutoverId": cutover_id.strip(),
+        "sourceSha": source_sha.strip(),
+        "allowMerge": bool(allow_merge),
+        "state": {
+            "history": active_history,
+            "lease": lease_data,
+            "lease_epoch": lease_epoch,
+            "cooldown_until": state.get("cooldown_until"),
+            "cooldown_reason": state.get("cooldown_reason"),
+            "circuit_breaker_tripped": bool(state.get("circuit_breaker_tripped", False)),
+            "snapshot_hashes": dict(state.get("snapshot_hashes") or {}),
+            "semantic_hashes": dict(state.get("semantic_hashes") or {}),
+            "pending_cycles": copy.deepcopy(state.get("pending_cycles") or {}),
+        },
+    }
+    if note:
+        payload["note"] = str(note)[:512]
+    return payload
+
+
+def export_rollback_state(d1_snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Convert a D1 coordination state snapshot (or rollback exportState) back into the legacy
+    GitHub budget_and_lease.json format without losing 24h history, epoch, cooldown, or hashes.
+    """
+    if not isinstance(d1_snapshot, dict):
+        raise ValueError("d1_snapshot must be a dict")
+    if "exportState" in d1_snapshot and isinstance(d1_snapshot["exportState"], dict):
+        source = d1_snapshot["exportState"]
+    else:
+        source = d1_snapshot
+
+    lease = source.get("lease")
+    raw_epoch = source.get("leaseEpoch", source.get("lease_epoch", 0)) or 0
+    try:
+        lease_epoch = max(0, int(raw_epoch))
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid leaseEpoch in D1 snapshot: {raw_epoch!r}") from exc
+    if isinstance(lease, dict):
+        parsed = FencedLease.from_dict(lease)
+        if parsed is not None:
+            lease_epoch = max(lease_epoch, parsed.epoch)
+            lease = parsed.to_dict()
+        else:
+            lease = None
+
+    return {
+        "history": copy.deepcopy(list(source.get("history") or [])),
+        "lease": lease,
+        "lease_epoch": lease_epoch,
+        "cooldown_until": source.get("cooldownUntilUtc", source.get("cooldown_until")),
+        "cooldown_reason": source.get("cooldownReason", source.get("cooldown_reason")),
+        "circuit_breaker_tripped": bool(
+            source.get("circuitBreakerTripped", source.get("circuit_breaker_tripped", False))
+        ),
+        "snapshot_hashes": dict(source.get("snapshotHashes", source.get("snapshot_hashes")) or {}),
+        "semantic_hashes": dict(source.get("semanticHashes", source.get("semantic_hashes")) or {}),
+        "pending_cycles": copy.deepcopy(source.get("pendingCycles", source.get("pending_cycles")) or {}),
+    }
 
 
 class BudgetExceededError(Exception):
@@ -57,7 +192,42 @@ class PersistentCoordinator:
         lease_ttl_seconds: int = 300,
         local_state_file: Optional[str] = None,
         require_remote: Optional[bool] = None,
+        *,
+        backend: Optional[str] = None,
+        api_url: Optional[str] = None,
+        hmac_secret: Optional[str] = None,
+        client_id: Optional[str] = None,
+        client_secret: Optional[str] = None,
+        timeout_seconds: float = 15.0,
+        d1_transport: Optional[Callable[[str, Dict[str, str], bytes, float], Tuple[int, str]]] = None,
     ):
+        selected_backend = (backend or os.environ.get("PSX_COORDINATION_BACKEND") or "github").strip().lower()
+        if selected_backend not in VALID_COORDINATION_BACKENDS:
+            raise ValueError(
+                f"Unsupported coordination backend {selected_backend!r}; expected one of {VALID_COORDINATION_BACKENDS}"
+            )
+        self.backend = selected_backend
+        self.api_url = (
+            api_url
+            or os.environ.get("D1_COORD_BASE_URL", "")
+            or os.environ.get("API_BASE_URL", "")
+            or os.environ.get("INGEST_API_URL", "")
+        ).rstrip("/")
+        self.hmac_secret = hmac_secret or os.environ.get("INGEST_HMAC_SECRET", "")
+        self.client_id = (
+            client_id
+            or os.environ.get("CLOUDFLARE_CLIENT_ID")
+            or os.environ.get("CF_ACCESS_CLIENT_ID", "")
+        )
+        self.client_secret = (
+            client_secret
+            or os.environ.get("CLOUDFLARE_CLIENT_SECRET")
+            or os.environ.get("CF_ACCESS_CLIENT_SECRET", "")
+        )
+        self.timeout_seconds = timeout_seconds
+        self._d1_transport = d1_transport
+        self.authority_mode: Optional[str] = None
+
         self.repo_name = repo_name
         self.token = token or os.environ.get("DATA_REPO_TOKEN")
         self.daily_limit = daily_limit
@@ -83,8 +253,103 @@ class PersistentCoordinator:
         self.cooldown_until: Optional[str] = None
         self.lease_manager = CollectorLease(ttl_seconds=lease_ttl_seconds)
 
+    def _is_d1_mode(self) -> bool:
+        return self.backend == "d1"
+
     def _is_remote_mode(self) -> bool:
-        return bool(self.token or self.require_remote)
+        return self._is_d1_mode() or bool(self.token or self.require_remote)
+
+    def _d1_post(
+        self,
+        path: str,
+        payload: Dict[str, Any],
+        *,
+        timestamp: Optional[int] = None,
+        nonce: Optional[str] = None,
+    ) -> Tuple[int, Dict[str, Any]]:
+        """
+        Execute a signed HMAC v2 + Cloudflare Access POST against D1 coordination API.
+        Strict single-authority rule: fails closed on missing config, redirects, or errors.
+        Never falls back to GitHub or local state.
+        """
+        if not self.api_url or not _is_allowed_coord_url(self.api_url):
+            raise RemoteStateError("D1 coordination requires a valid https API base URL (fail closed).")
+        if not self.client_id or not self.client_secret:
+            raise RemoteStateError("D1 coordination requires Cloudflare Access service token credentials (fail closed).")
+        if not self.hmac_secret or len(self.hmac_secret) < COORD_HMAC_MIN_SECRET_LENGTH:
+            raise RemoteStateError("D1 coordination requires INGEST_HMAC_SECRET (>= 32 chars; fail closed).")
+
+        req_ts = int(time.time()) if timestamp is None else int(timestamp)
+        req_nonce = uuid.uuid4().hex if nonce is None else str(nonce)
+        envelope = dict(payload)
+        envelope["timestamp"] = req_ts
+        envelope["nonce"] = req_nonce
+
+        body_bytes = json.dumps(envelope, sort_keys=True, allow_nan=False).encode("utf-8")
+        body_sha256 = hashlib.sha256(body_bytes).hexdigest()
+        canonical = f"POST\n{path}\n{req_ts}\n{req_nonce}\n{body_sha256}".encode("utf-8")
+        signature = hmac.new(self.hmac_secret.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
+
+        headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "User-Agent": "PSXResearchLabCollector/1.0",
+            "CF-Access-Client-Id": self.client_id,
+            "CF-Access-Client-Secret": self.client_secret,
+            "X-Ingest-Signature": signature,
+            "X-Ingest-Timestamp": str(req_ts),
+            "X-Ingest-Nonce": req_nonce,
+            "X-Ingest-Body-SHA256": body_sha256,
+        }
+        target_url = f"{self.api_url}{path}"
+
+        try:
+            if self._d1_transport is not None:
+                status_code, resp_text = self._d1_transport(target_url, headers, body_bytes, self.timeout_seconds)
+            else:
+                opener = urllib.request.build_opener(_NoRedirectHandler())
+                req = urllib.request.Request(target_url, data=body_bytes, headers=headers, method="POST")
+                try:
+                    with opener.open(req, timeout=self.timeout_seconds) as resp:
+                        raw = resp.read(MAX_COORD_RESPONSE_BYTES + 1)
+                        if len(raw) > MAX_COORD_RESPONSE_BYTES:
+                            raise RemoteStateError("D1 coordination response exceeded size limit.")
+                        status_code = resp.status
+                        resp_text = raw.decode("utf-8")
+                except urllib.error.HTTPError as e:
+                    status_code = e.code
+                    resp_text = e.read(MAX_COORD_RESPONSE_BYTES).decode("utf-8", errors="ignore")
+        except RemoteStateError:
+            raise
+        except Exception as e:
+            raise RemoteStateError(f"D1 coordination request to {path} failed: {e}") from e
+
+        try:
+            data = json.loads(resp_text) if resp_text else {}
+        except Exception as e:
+            raise RemoteStateError(f"D1 coordination returned malformed JSON (HTTP {status_code}): {e}") from e
+        if not isinstance(data, dict):
+            raise RemoteStateError(f"D1 coordination returned non-object JSON (HTTP {status_code}).")
+        return status_code, data
+
+    def _sync_from_d1_snapshot(self, data: Dict[str, Any], *, preserve_epoch_guard: bool = False) -> Dict[str, Any]:
+        self.authority_mode = data.get("authorityMode")
+        normalized = export_rollback_state(data)
+        self._sync_cached_fields(normalized, preserve_epoch_guard=preserve_epoch_guard)
+        return normalized
+
+    @staticmethod
+    def _raise_for_d1_error(status_code: int, data: Dict[str, Any], context: str) -> None:
+        err = str(data.get("error") or "")
+        reason = str(data.get("reason") or err or f"HTTP {status_code}")
+        if err == "BUDGET_EXCEEDED":
+            raise BudgetExceededError(f"{context}: {reason}")
+        if err == "COOLDOWN_ACTIVE":
+            raise CircuitBreakerTrippedError(f"{context}: {reason}")
+        if err == "LEASE_CONFLICT":
+            raise LeaseConflictError(f"{context}: {reason}")
+        if err in ("AUTHORITY_NOT_ACTIVE", "REQUEST_ID_CONFLICT"):
+            raise RemoteStateError(f"{context}: {reason}")
+        raise RemoteStateError(f"{context} failed (HTTP {status_code}): {reason}")
 
     @staticmethod
     def _default_state() -> Dict[str, Any]:
@@ -212,9 +477,15 @@ class PersistentCoordinator:
 
     def load_remote_state(self) -> Dict[str, Any]:
         """
-        Fetch persistent state from private data repo.
+        Fetch persistent state from the single configured authority (D1 or private GitHub repo).
         Fails closed if remote state cannot be verified or fetched when remote mode is enabled.
         """
+        if self._is_d1_mode():
+            status_code, data = self._d1_post("/v1/admin/coord/state", {})
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 state read")
+            return self._sync_from_d1_snapshot(data, preserve_epoch_guard=True)
+
         if not self.token:
             if self.require_remote:
                 raise RemoteStateError("Production environment requires DATA_REPO_TOKEN for persistent coordination.")
@@ -474,6 +745,12 @@ class PersistentCoordinator:
     def record_snapshot_hash(self, source: str, trading_date: str, sha256_hash: str) -> None:
         """Durably records the snapshot SHA-256 without clobbering lease, epoch, cooldown, or history."""
         key = f"{source}:{trading_date}"
+        if self._is_d1_mode():
+            status_code, data = self._d1_post("/v1/admin/coord/hashes", {"snapshotHashes": {key: sha256_hash}})
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 snapshot hash update")
+            self.snapshot_hashes[key] = sha256_hash
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             hashes = dict(state.get("snapshot_hashes") or {})
@@ -529,6 +806,12 @@ class PersistentCoordinator:
             if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
                 raise ValueError(f"Invalid semantic dedup entry: {k!r} -> {v!r}")
             validated[k] = v
+        if self._is_d1_mode():
+            status_code, data = self._d1_post("/v1/admin/coord/hashes", {"semanticHashes": validated})
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 semantic hash update")
+            self.semantic_hashes.update(validated)
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             hashes = dict(state.get("semantic_hashes") or {})
@@ -548,6 +831,15 @@ class PersistentCoordinator:
             raise ValueError(f"cycle_id must be a non-empty string, got {cycle_id!r}")
         if not isinstance(entry, dict):
             raise ValueError("pending cycle entry must be a dict")
+        if self._is_d1_mode():
+            status_code, data = self._d1_post(
+                "/v1/admin/coord/hashes",
+                {"upsertPendingCycles": {cycle_id: copy.deepcopy(entry)}},
+            )
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 pending cycle upsert")
+            self.pending_cycles[cycle_id] = copy.deepcopy(entry)
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             pending = copy.deepcopy(state.get("pending_cycles") or {})
@@ -575,6 +867,23 @@ class PersistentCoordinator:
             if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
                 raise ValueError(f"Invalid semantic dedup entry: {k!r} -> {v!r}")
             validated[k] = v
+        if self._is_d1_mode():
+            body: Dict[str, Any] = {}
+            if validated:
+                body["semanticHashes"] = validated
+            if next_pending_entry is not None:
+                body["upsertPendingCycles"] = {cycle_id: copy.deepcopy(next_pending_entry)}
+            else:
+                body["clearPendingCycles"] = [cycle_id]
+            status_code, data = self._d1_post("/v1/admin/coord/hashes", body)
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 manifest dedup commit")
+            self.semantic_hashes.update(validated)
+            if next_pending_entry is not None:
+                self.pending_cycles[cycle_id] = copy.deepcopy(next_pending_entry)
+            else:
+                self.pending_cycles.pop(cycle_id, None)
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             hashes = dict(state.get("semantic_hashes") or {})
@@ -594,6 +903,12 @@ class PersistentCoordinator:
     def clear_pending_cycle(self, cycle_id: str) -> None:
         """Remove a pending cycle entry via CAS once recovery/ingestion succeeds."""
         if not isinstance(cycle_id, str) or not cycle_id.strip():
+            return
+        if self._is_d1_mode():
+            status_code, data = self._d1_post("/v1/admin/coord/hashes", {"clearPendingCycles": [cycle_id]})
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 clear pending cycle")
+            self.pending_cycles.pop(cycle_id, None)
             return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Optional[Dict[str, Any]]:
@@ -621,6 +936,24 @@ class PersistentCoordinator:
         if not self.active_lease:
             raise LeaseConflictError(f"Cannot renew lease: lease not held by {self.runner_id}")
         expected_epoch = self.active_lease.get("epoch")
+        if self._is_d1_mode():
+            status_code, data = self._d1_post(
+                "/v1/admin/coord/lease/renew",
+                {
+                    "runnerId": self.runner_id,
+                    "expectedEpoch": int(expected_epoch or 0),
+                    "extensionSeconds": int(extension_seconds),
+                },
+            )
+            if status_code != 200:
+                self.active_lease = None
+                self._raise_for_d1_error(status_code, data, "D1 lease renewal")
+            self.active_lease = data.get("lease")
+            self.remote_lease = self.active_lease
+            self.lease_epoch = max(self.lease_epoch, int(data.get("leaseEpoch", 0) or 0))
+            expires_at = self.active_lease.get("expires_at") if isinstance(self.active_lease, dict) else "unknown"
+            logger.info("D1 lease renewed for runner %s until %s", self.runner_id, expires_at)
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
@@ -657,9 +990,32 @@ class PersistentCoordinator:
 
     def acquire_lease_and_sync(self) -> None:
         """
-        Acquires single-collector fenced lease with monotonic epoch, commits it via CAS,
+        Acquires single-collector fenced lease with monotonic epoch, commits it via CAS/D1,
         and purges expired requests (>24h). Fails closed on conflict or remote error.
         """
+        if self._is_d1_mode():
+            status_code, data = self._d1_post(
+                "/v1/admin/coord/lease/acquire",
+                {
+                    "runnerId": self.runner_id,
+                    "ttlSeconds": int(self.lease_ttl_seconds),
+                },
+            )
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 lease acquisition")
+            self._sync_from_d1_snapshot(data)
+            self.lease_manager.acquire(
+                runner_id=self.runner_id,
+                epoch=self.lease_epoch,
+                now=parse_utc_timestamp(self.active_lease.get("acquired_at")) if self.active_lease else None,
+            )
+            logger.info(
+                "D1 lease acquired successfully for runner %s (epoch=%d) until %s",
+                self.runner_id,
+                self.lease_epoch,
+                self.active_lease["expires_at"] if self.active_lease else "unknown",
+            )
+            return
         def mutator(state: Dict[str, Any], attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
             allowed, denial_reason = can_acquire_lease(state.get("lease"), self.runner_id, now=now)
@@ -711,6 +1067,27 @@ class PersistentCoordinator:
         Returns True if this runner's lease was cleared, False otherwise.
         """
         expected_epoch = self.active_lease.get("epoch") if self.active_lease else None
+        if self._is_d1_mode():
+            if expected_epoch is None:
+                self.active_lease = None
+                self.lease_manager.release()
+                return False
+            payload: Dict[str, Any] = {
+                "runnerId": self.runner_id,
+                "expectedEpoch": int(expected_epoch),
+            }
+            try:
+                status_code, data = self._d1_post("/v1/admin/coord/lease/release", payload)
+                if status_code != 200:
+                    logger.warning("D1 lease release returned HTTP %d: %s", status_code, data.get("reason"))
+                    return False
+                return bool(data.get("released", False))
+            except Exception as e:
+                logger.warning("Error releasing D1 lease: %s", e)
+                return False
+            finally:
+                self.active_lease = None
+                self.lease_manager.release()
         local_history_snapshot = list(self.history)
         result = {"released": False}
 
@@ -794,11 +1171,36 @@ class PersistentCoordinator:
             return 0.0
         return max(0.0, (cooldown_dt - now).total_seconds())
 
-    def record_cooldown(self, cooldown_seconds: int, reason: Optional[str] = None) -> None:
+    def record_cooldown(
+        self,
+        cooldown_seconds: int,
+        reason: Optional[str] = None,
+        *,
+        trip_circuit_breaker: bool = False,
+    ) -> None:
         """
-        Persists cross-runner cooldown via CAS using max(existing, new) so concurrent
+        Persists cross-runner cooldown via CAS/D1 using max(existing, new) so concurrent
         writers never shorten an active cooldown or clobber lease/history/hashes.
         """
+        if self._is_d1_mode():
+            status_code, data = self._d1_post(
+                "/v1/admin/coord/cooldown",
+                {
+                    "cooldownSeconds": max(1, int(cooldown_seconds)),
+                    "reason": reason,
+                    "tripCircuitBreaker": bool(trip_circuit_breaker),
+                },
+            )
+            if status_code != 200:
+                self._raise_for_d1_error(status_code, data, "D1 cooldown update")
+            self.cooldown_until = data.get("cooldownUntilUtc")
+            logger.warning(
+                "Upstream source entered D1 cooldown until %s (duration %ds, reason: %s)",
+                self.cooldown_until,
+                cooldown_seconds,
+                reason,
+            )
+            return
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
             new_cooldown_dt = now + timedelta(seconds=max(1, cooldown_seconds))
@@ -823,11 +1225,44 @@ class PersistentCoordinator:
         """
         had_local_lease = self.active_lease is not None
         expected_epoch = self.active_lease.get("epoch") if self.active_lease else None
+        if self._is_d1_mode():
+            if not had_local_lease:
+                raise LeaseConflictError(
+                    f"Runner {self.runner_id} lost or does not hold lease ownership (no active lease). "
+                    f"Cannot issue upstream request for {endpoint}."
+                )
+            path = "/v1/admin/coord/budget/reserve"
+            payload = {
+                "runnerId": self.runner_id,
+                "expectedEpoch": int(expected_epoch or 0),
+                "endpoint": endpoint,
+                "requestId": uuid.uuid4().hex[:12],
+            }
+            status_code, data = self._d1_post(path, payload)
+            retry_delay = data.get("retryAfterMs")
+            if (
+                status_code == 429
+                and data.get("error") == "RATE_LIMITED"
+                and type(retry_delay) is int
+                and 0 < retry_delay <= 1000
+            ):
+                time.sleep(retry_delay / 1000)
+                status_code, data = self._d1_post(path, payload)
+            if status_code != 200:
+                if data.get("error") == "LEASE_CONFLICT":
+                    self.active_lease = None
+                self._raise_for_d1_error(status_code, data, f"D1 budget reservation for {endpoint}")
+            entry = data.get("entry")
+            if isinstance(entry, dict):
+                self.history.append(entry)
+            return
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
 
-            # 0. Check circuit breaker cooldown on authoritative state
+            # Honor a latched breaker restored from D1 even after its timed cooldown expires.
+            if state.get("circuit_breaker_tripped"):
+                raise CircuitBreakerTrippedError("Source circuit breaker is latched in persistent state")
             effective_cooldown = self._merge_cooldown_until(state.get("cooldown_until"), self.cooldown_until)
             cooldown_dt = parse_utc_timestamp(effective_cooldown)
             if cooldown_dt is not None and now < cooldown_dt:
@@ -907,7 +1342,21 @@ class PersistentCoordinator:
         self.reserve_request(endpoint)
 
     def sync_budget_to_remote(self) -> None:
-        """Safely merges local history, snapshot hashes, and cooldown into remote state via CAS."""
+        """Safely merges local history, snapshot hashes, and cooldown into remote state via CAS (or refreshes D1)."""
+        if self._is_d1_mode():
+            # In D1 mode every request reservation commits transactionally before network I/O;
+            # never overwrite authoritative D1 request history from local memory.
+            if self.snapshot_hashes or self.semantic_hashes:
+                body: Dict[str, Any] = {}
+                if self.snapshot_hashes:
+                    body["snapshotHashes"] = dict(self.snapshot_hashes)
+                if self.semantic_hashes:
+                    body["semanticHashes"] = dict(self.semantic_hashes)
+                status_code, data = self._d1_post("/v1/admin/coord/hashes", body)
+                if status_code != 200:
+                    self._raise_for_d1_error(status_code, data, "D1 hash sync")
+            self.load_remote_state()
+            return
         local_history = list(self.history)
         local_hashes = dict(self.snapshot_hashes)
         local_semantic_hashes = dict(self.semantic_hashes)
