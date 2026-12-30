@@ -501,6 +501,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M2-02"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T01:39:24Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M2-02"
     }
   ],
   "mailbox": [
@@ -618,7 +625,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T01:39:24Z",
+    "main_base": "d81d37373c479473262402a8dec74330609ee41a",
+    "note": "Acquiring merge lock for ff-only M2-02 integration",
+    "reviewed_commit": "1a09a3fa856c70a461680de005c7fae02449333e",
+    "session": "antigravity-20261230T004609Z-9a9b17",
+    "task": "M2-02"
+  },
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -1079,7 +1093,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T01:39:20Z"
+      "updated_at": "2026-12-30T01:39:24Z"
     }
   }
 }
