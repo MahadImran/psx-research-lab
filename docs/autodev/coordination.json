@@ -508,6 +508,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M2-02"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:39:48Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M2-02"
     }
   ],
   "mailbox": [
@@ -625,14 +632,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:39:24Z",
-    "main_base": "d81d37373c479473262402a8dec74330609ee41a",
-    "note": "Acquiring merge lock for ff-only M2-02 integration",
-    "reviewed_commit": "1a09a3fa856c70a461680de005c7fae02449333e",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M2-02"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -1064,6 +1064,10 @@
         "note": "Hardened cooldown, token provider, vendor transport preflight/429 propagation, and probe cooldown handling; 137/137 collector pytest pass."
       },
       "claimed_at": "2026-12-30T01:34:17Z",
+      "completed_at": "2026-12-30T01:39:48Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M2-02 merged to main (1a09a3f); verified 137/137 collector pytest + pnpm lint/typecheck/test (21/21 Vitest) on main.",
+      "merged_commit": "1a09a3fa856c70a461680de005c7fae02449333e",
       "platform": "antigravity",
       "quota": "19%",
       "review": {
@@ -1091,9 +1095,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:39:24Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:39:48Z"
     }
   }
 }
