@@ -1083,6 +1083,13 @@
       "session": "antigravity-overnight-4d09763ea4e9432f",
       "status": "IN_PROGRESS",
       "task": "M2-08"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-30T06:37:42Z",
+      "session": "antigravity-overnight-4d09763ea4e9432f",
+      "status": "REVIEW",
+      "task": "M2-08"
     }
   ],
   "mailbox": [
@@ -2355,7 +2362,13 @@
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "59%",
-      "review": null,
+      "review": {
+        "at": "2026-12-30T06:37:42Z",
+        "commit": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
+        "evidence": "Independent read-only subagent 58532ffa re-review PASS; code SHA e5f5fbe83a3d9b3c9804301d4dfd843b24fa6622; pnpm lint/typecheck/test/build PASS (31/31); collector pytest 212/212 + test_ingest_client 4/4 PASS; evidence docs/autodev/evidence/M2-08.md",
+        "result": "pass",
+        "session": "antigravity-overnight-4d09763ea4e9432f"
+      },
       "scope": {
         "paths": [
           "apps/api",
@@ -2372,8 +2385,8 @@
         ]
       },
       "session": "antigravity-overnight-4d09763ea4e9432f",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:37:39Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-30T06:37:42Z"
     }
   }
 }
