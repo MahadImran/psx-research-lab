@@ -1,16 +1,22 @@
+from datetime import datetime, timezone
+import gzip
+import hashlib
 import json
 import os
 import subprocess
 import sys
 from unittest.mock import MagicMock, patch
+import zlib
 
 import pytest
 
 # Ensure collector package is on sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
+from collector.adapters.base import UpstreamResponse
 from collector.adapters.fixture_adapter import FixtureAdapter
 from collector.adapters.psx_dps_adapter import PSXDPSAdapter
+from collector.archive import DurableArchiveManager
 from collector.budget import RequestBudgetManager
 from collector.cooldown import CooldownManager
 from collector.probe import run_bounded_probe
@@ -62,6 +68,151 @@ def test_fixture_adapter_eod(tmp_path):
         assert "open" in bar
         assert "close" in bar
         assert "volume" in bar
+
+
+def test_fixture_adapter_hashes_file_bytes_before_filtering(tmp_path):
+    budget, cooldown = _make_isolated_managers(tmp_path)
+    raw = (
+        b'[\r\n  { "volume" : 50, "tradingDate" : "2026-11-02", "symbol" : "TEST" },\r\n'
+        b'  { "volume" : 60, "tradingDate" : "2026-11-03", "symbol" : "TEST" }\r\n]\r\n'
+    )
+    (tmp_path / "eod_bars.json").write_bytes(raw)
+    adapter = FixtureAdapter(str(tmp_path), budget, cooldown)
+
+    response = adapter.get_historical_date("2026-11-02")
+
+    expected_rows = [{"tradingDate": "2026-11-02", "symbol": "TEST", "volume": 50}]
+    assert response.data == expected_rows
+    assert response.raw_bytes == raw
+    assert response.raw_sha256 == hashlib.sha256(raw).hexdigest()
+    canonical = json.dumps(expected_rows, sort_keys=True).encode("utf-8")
+    assert response.semantic_sha256 == hashlib.sha256(canonical).hexdigest()
+    assert response.raw_sha256 != response.semantic_sha256
+
+
+@pytest.mark.parametrize(
+    ("fault", "filename", "status"),
+    [("429", "error_429.json", 429), ("503", "error_503.json", 503), ("malformed", "malformed.json", 200)],
+)
+def test_fixture_adapter_preserves_fault_payload_bytes(tmp_path, fault, filename, status):
+    budget, cooldown = _make_isolated_managers(tmp_path)
+    raw = b'{ "observations" : [] }\r\n'
+    (tmp_path / filename).write_bytes(raw)
+    adapter = FixtureAdapter(str(tmp_path), budget, cooldown)
+    setattr(adapter, f"simulate_{fault}", True)
+
+    response = adapter.get_snapshot()
+
+    assert response.status_code == status
+    assert response.raw_bytes == raw
+    assert response.raw_sha256 == hashlib.sha256(raw).hexdigest()
+    assert response.semantic_sha256 == hashlib.sha256(b'{"observations": []}').hexdigest()
+
+
+def test_upstream_response_preserves_legacy_positional_fields():
+    response = UpstreamResponse("fixture", "symbols", [], "digest", 0, 0.0, True, 200, None, 1)
+    assert response.upstream_requests_delta == 1
+    assert response.raw_bytes is None
+    assert response.semantic_sha256 is None
+
+
+def _stub_psx_http(adapter, monkeypatch, responses):
+    transport = adapter.client.transport
+    http_responses = []
+    for raw, encoding, content_type in responses:
+        encoded = {"gzip": gzip.compress, "deflate": zlib.compress}.get(encoding)
+        body = encoded(raw) if encoded else raw
+        headers = {"Content-Encoding": encoding, "Content-Type": content_type}
+        response = MagicMock(status=200, will_close=False)
+        response.read.return_value = body
+        response.getheader.side_effect = headers.get
+        http_responses.append(response)
+
+    connection = MagicMock()
+    connection.getresponse.side_effect = http_responses
+    monkeypatch.setattr(transport, "_node", "192.0.2.1")
+    monkeypatch.setattr(transport, "_open", MagicMock(return_value=connection))
+    monkeypatch.setattr(adapter.token_provider, "get_token", MagicMock(return_value=None))
+    return connection
+
+
+@pytest.mark.parametrize(
+    ("adapter_method", "encoding", "content_type", "body", "expected_data"),
+    [
+        (
+            "get_indices", "gzip", "text/html; charset=iso-8859-1",
+            b"<table>\r\n<tr><th>Index</th><th>Current</th></tr>\r\n"
+            b"<tr><td>T\xe9ST</td><td>123.4</td></tr></table>\r\n",
+            [{"Index": "T\ufffdST", "Current": "123.4"}],
+        ),
+        (
+            "get_symbols", "deflate", "application/json",
+            b'[\r\n { "symbol": "TEST", "name" : "Test & Co", "isDebt" : false }\r\n]\n',
+            [{"isDebt": False, "name": "Test & Co", "symbol": "TEST"}],
+        ),
+    ],
+)
+def test_psx_adapter_stages_exact_decoded_http_body(
+    tmp_path, monkeypatch, adapter_method, encoding, content_type, body, expected_data,
+):
+    budget, cooldown = _make_isolated_managers(tmp_path)
+    adapter = PSXDPSAdapter(str(tmp_path / "dps_cache"), budget, cooldown, min_interval_seconds=0)
+    connection = _stub_psx_http(adapter, monkeypatch, [(body, encoding, content_type)])
+    archive = DurableArchiveManager(local_archive_dir=str(tmp_path / "archive"), require_remote=False)
+    metadata = {}
+
+    response = getattr(adapter, adapter_method)()
+    path, compressed, digest, size = archive.stage_locally(
+        response.source, response.endpoint, "2026-11-02", response.data,
+        raw_bytes=response.raw_bytes, semantic_sha256=response.semantic_sha256, metadata=metadata,
+    )
+
+    assert response.data == expected_data
+    assert response.raw_bytes == body
+    assert response.headers == {"Content-Type": content_type}
+    assert gzip.decompress(compressed) == body
+    assert size == len(body)
+    assert (tmp_path / "archive" / path).read_bytes() == compressed
+    assert digest == response.raw_sha256 == hashlib.sha256(body).hexdigest()
+    canonical = json.dumps(expected_data, sort_keys=True).encode("utf-8")
+    assert response.semantic_sha256 == hashlib.sha256(canonical).hexdigest()
+    assert metadata == {
+        "raw_sha256": digest,
+        "semantic_sha256": response.semantic_sha256,
+        "compressed_sha256": hashlib.sha256(compressed).hexdigest(),
+    }
+    assert len(set(metadata.values())) == 3
+
+    cached = getattr(adapter, adapter_method)()
+    assert cached.is_cached is True
+    assert cached.raw_bytes is None
+    assert cached.semantic_sha256 == response.semantic_sha256
+    assert cached.raw_sha256 == cached.semantic_sha256
+    connection.request.assert_called_once()
+
+
+def test_psx_snapshot_semantic_hash_excludes_local_capture_fields(tmp_path, monkeypatch):
+    budget, cooldown = _make_isolated_managers(tmp_path)
+    adapter = PSXDPSAdapter(str(tmp_path / "dps_cache"), budget, cooldown, min_interval_seconds=0)
+    table = b"<table><tr><th>symbol</th><th>close</th></tr><tr><td>TEST</td><td>12</td></tr></table>"
+    _stub_psx_http(adapter, monkeypatch, [(table, None, "text/html"), (table + b"\r\n", None, "text/html")])
+    monkeypatch.setattr(adapter.client, "_live_ttl", lambda *_args: 0)
+    local_clock = iter([datetime(2026, 11, 2, 10, minute, tzinfo=timezone.utc) for minute in (0, 1)])
+    monkeypatch.setattr("collector.vendor.psx_dps.client.market.now_pkt", lambda: next(local_clock))
+
+    first = adapter.get_snapshot()
+    second = adapter.get_snapshot()
+    assert first.data["captured_at"] != second.data["captured_at"]
+    assert first.data["rows"] == second.data["rows"]
+    assert first.raw_sha256 != second.raw_sha256
+    assert first.semantic_sha256 == second.semantic_sha256
+
+    # A mocked client can return parsed data without ever calling the transport.
+    monkeypatch.setattr(adapter.client, "snapshot", lambda: first.data)
+    mocked = adapter.get_snapshot()
+    assert mocked.raw_bytes is None
+    assert mocked.raw_sha256 == adapter.compute_sha256(first.data)
+    assert mocked.semantic_sha256 == first.semantic_sha256
 
 
 def test_adapter_capabilities_inventory(tmp_path):

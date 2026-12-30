@@ -159,6 +159,11 @@ class PSXDPSAdapter(PSXSourceAdapter):
         })
         return capabilities
 
+    def _clear_transport_response(self):
+        transport_obj = getattr(self.client, "transport", None)
+        if isinstance(transport_obj, transport.Transport):
+            transport_obj.clear_response_body()
+
     def _execute_bounded_call(self, endpoint_name: str, call_fn) -> UpstreamResponse:
         # 1. Circuit breaker preflight
         self.cooldown_manager.check_preflight()
@@ -171,10 +176,18 @@ class PSXDPSAdapter(PSXSourceAdapter):
         if not isinstance(before_requests, int) or isinstance(before_requests, bool):
             before_requests = 0
 
+        self._clear_transport_response()
         start_time = time.time()
         try:
             data = call_fn()
             duration_ms = (time.time() - start_time) * 1000
+            response_body = getattr(transport_obj, "last_response_body", None)
+            raw_bytes = None
+            headers = None
+            if isinstance(response_body, transport.ResponseBody):
+                raw_bytes = response_body.raw_bytes
+                if response_body.content_type:
+                    headers = {"Content-Type": response_body.content_type}
 
             after_requests = getattr(transport_obj, "requests_made", before_requests)
             if isinstance(after_requests, int) and not isinstance(after_requests, bool):
@@ -194,16 +207,23 @@ class PSXDPSAdapter(PSXSourceAdapter):
             else:
                 count = 1
 
+            # The snapshot wrapper adds a local capture time and session on every parse.
+            semantic_data = data
+            if endpoint_name == "snapshot" and isinstance(data, dict):
+                semantic_data = data.get("rows", data)
             return UpstreamResponse(
                 source=self.source_name,
                 endpoint=endpoint_name,
                 data=data,
-                raw_sha256=self.compute_sha256(data),
+                raw_sha256=self.compute_sha256(raw_bytes if raw_bytes is not None else data),
                 record_count=count,
                 duration_ms=duration_ms,
                 is_cached=is_cached,
                 status_code=200,
+                headers=headers,
                 upstream_requests_delta=upstream_requests_delta,
+                raw_bytes=raw_bytes,
+                semantic_sha256=self.compute_sha256(semantic_data),
             )
 
         except (NoData, UnknownSymbol):
@@ -236,6 +256,7 @@ class PSXDPSAdapter(PSXSourceAdapter):
             try:
                 return self.client.symbols()
             except UpstreamError:
+                self._clear_transport_response()
                 constituents = self.client.index_constituents("ALLSHR")
                 return [
                     {
@@ -255,6 +276,7 @@ class PSXDPSAdapter(PSXSourceAdapter):
             try:
                 return self.client.snapshot()
             except UpstreamError:
+                self._clear_transport_response()
                 constituents = self.client.index_constituents("ALLSHR")
                 rows = []
                 for c in constituents:

@@ -5,7 +5,7 @@ Enforces typed output, raw payload hashing, and uniform error semantics.
 
 from abc import ABC, abstractmethod
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 import hashlib
 import json
@@ -13,6 +13,11 @@ import json
 
 @dataclass
 class UpstreamResponse:
+    """Parsed response with exact body bytes when the source made them available.
+
+    With no raw_bytes, raw_sha256 may hold a legacy parsed-data digest.
+    """
+
     source: str
     endpoint: str
     data: Any
@@ -23,6 +28,8 @@ class UpstreamResponse:
     status_code: int = 200
     headers: Optional[Dict[str, str]] = None
     upstream_requests_delta: int = 0
+    raw_bytes: Optional[bytes] = field(default=None, repr=False)
+    semantic_sha256: Optional[str] = None
 
 
 class PSXSourceAdapter(ABC):

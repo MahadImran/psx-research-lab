@@ -9,7 +9,7 @@ import json
 import os
 import tempfile
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from .base import PSXSourceAdapter, UpstreamResponse
 from ..budget import RequestBudgetManager
 from ..cooldown import CooldownManager, CircuitBreakerTrippedError
@@ -108,12 +108,13 @@ class FixtureAdapter(PSXSourceAdapter):
         })
         return capabilities
 
-    def _read_fixture(self, filename: str) -> Any:
+    def _read_fixture(self, filename: str) -> Tuple[Any, bytes]:
         path = os.path.join(self.fixtures_dir, filename)
         if not os.path.exists(path):
             raise FileNotFoundError(f"Fixture file not found: {path}")
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
+        with open(path, "rb") as f:
+            raw_bytes = f.read()
+        return json.loads(raw_bytes.decode("utf-8")), raw_bytes
 
     def _execute_mock_call(self, endpoint: str, filename: str, filter_fn=None) -> UpstreamResponse:
         # 1. Preflight check circuit breaker cooldown
@@ -127,66 +128,43 @@ class FixtureAdapter(PSXSourceAdapter):
             time.sleep(self.simulate_delay_ms / 1000.0)
 
         # 3. Fault injection checks
+        status_code = 200
+        headers = None
         if self.simulate_429:
             self.cooldown_manager.record_error(status_code=429, retry_after=300, reason="Rate limit simulated")
-            data = self._read_fixture("error_429.json")
-            duration = (time.time() - start_time) * 1000
-            return UpstreamResponse(
-                source=self.source_name,
-                endpoint=endpoint,
-                data=data,
-                raw_sha256=self.compute_sha256(data),
-                record_count=0,
-                duration_ms=duration,
-                status_code=429,
-                headers={"Retry-After": "300"},
-            )
-
-        if self.simulate_503:
+            filename = "error_429.json"
+            status_code = 429
+            headers = {"Retry-After": "300"}
+        elif self.simulate_503:
             self.cooldown_manager.record_error(status_code=503, retry_after=120, reason="Service unavailable simulated")
-            data = self._read_fixture("error_503.json")
-            duration = (time.time() - start_time) * 1000
-            return UpstreamResponse(
-                source=self.source_name,
-                endpoint=endpoint,
-                data=data,
-                raw_sha256=self.compute_sha256(data),
-                record_count=0,
-                duration_ms=duration,
-                status_code=503,
-            )
+            filename = "error_503.json"
+            status_code = 503
+        elif self.simulate_malformed:
+            filename = "malformed.json"
 
-        if self.simulate_malformed:
-            data = self._read_fixture("malformed.json")
-            duration = (time.time() - start_time) * 1000
-            return UpstreamResponse(
-                source=self.source_name,
-                endpoint=endpoint,
-                data=data,
-                raw_sha256=self.compute_sha256(data),
-                record_count=len(data.get("observations", [])),
-                duration_ms=duration,
-                status_code=200,
-            )
-
-        # Normal successful read
-        data = self._read_fixture(filename)
-        if filter_fn is not None:
-            data = filter_fn(data)
-            if not data:
-                raise NoData(f"{endpoint}: no rows in offline fixture")
-        self.cooldown_manager.record_success()
+        data, raw_bytes = self._read_fixture(filename)
+        if status_code == 200 and not self.simulate_malformed:
+            if filter_fn is not None:
+                data = filter_fn(data)
+                if not data:
+                    raise NoData(f"{endpoint}: no rows in offline fixture")
+            self.cooldown_manager.record_success()
         duration = (time.time() - start_time) * 1000
 
-        count = len(data) if isinstance(data, list) else len(data.get("observations", []))
+        count = 0
+        if status_code == 200:
+            count = len(data) if isinstance(data, list) else len(data.get("observations", []))
         return UpstreamResponse(
             source=self.source_name,
             endpoint=endpoint,
             data=data,
-            raw_sha256=self.compute_sha256(data),
+            raw_sha256=self.compute_sha256(raw_bytes),
             record_count=count,
             duration_ms=duration,
-            status_code=200,
+            status_code=status_code,
+            headers=headers,
+            raw_bytes=raw_bytes,
+            semantic_sha256=self.compute_sha256(data),
         )
 
     def get_symbols(self) -> UpstreamResponse:

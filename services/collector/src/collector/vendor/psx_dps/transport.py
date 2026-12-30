@@ -24,6 +24,7 @@ import ssl
 import tempfile
 import threading
 import time
+from typing import NamedTuple, Optional
 import zlib
 
 from .cache import Cache
@@ -50,6 +51,11 @@ PROBE_PATH = os.environ.get("PSX_PROBE_PATH", "/indices")
 # Addresses observed serving data, tried when the rotating A record hides one.
 SEED_NODES = ["52.128.23.16", "52.128.23.6"]
 NODE_TTL = 6 * 3600
+
+
+class ResponseBody(NamedTuple):
+    raw_bytes: bytes
+    content_type: Optional[str]
 
 
 class Transport:
@@ -80,8 +86,17 @@ class Transport:
         self._node = None
         self._conn = None
         self._lock = threading.RLock()
+        self._response_state = threading.local()
         self.requests_made = 0
         self.bytes_downloaded = 0
+
+    @property
+    def last_response_body(self) -> Optional[ResponseBody]:
+        """Exact bytes from this thread's latest successful uncached request, if available."""
+        return getattr(self._response_state, "body", None)
+
+    def clear_response_body(self):
+        self._response_state.body = None
 
     # -- node bookkeeping ------------------------------------------------
 
@@ -339,20 +354,23 @@ class Transport:
             return None
 
     @staticmethod
-    def _decode(resp, raw):
-        """Inflate the body if PSX compressed it."""
+    def _decode_content(resp, raw):
+        """Remove HTTP content encoding before any charset decoding."""
         encoding = (resp.getheader("Content-Encoding") or "").lower()
         try:
             if "gzip" in encoding:
                 raw = gzip.decompress(raw)
             elif "deflate" in encoding:
-                raw = zlib.decompress(raw, -zlib.MAX_WBITS)
+                try:
+                    raw = zlib.decompress(raw)
+                except zlib.error:
+                    raw = zlib.decompress(raw, -zlib.MAX_WBITS)
         except (OSError, zlib.error):
             pass  # not actually compressed; fall through to the raw bytes
-        return raw.decode("utf-8", "replace")
+        return raw
 
     def _raw(self, ip, method, path, body, timeout=None, reuse=True):
-        """One HTTP round trip. Returns (status, text, retry_after)."""
+        """One HTTP round trip. Returns (status, response_body, retry_after)."""
         self._check_cooldown_preflight()
         timeout = timeout or self.timeout
         headers = {
@@ -385,8 +403,9 @@ class Transport:
             try:
                 conn.request(method, path, body=payload, headers=headers)
                 resp = conn.getresponse()
-                return (resp.status, self._decode(resp, resp.read()),
-                        self._retry_after(resp))
+                raw_bytes = self._decode_content(resp, resp.read())
+                response_body = ResponseBody(raw_bytes, resp.getheader("Content-Type"))
+                return resp.status, response_body, self._retry_after(resp)
             finally:
                 conn.close()
 
@@ -396,7 +415,7 @@ class Transport:
             try:
                 self._conn.request(method, path, body=payload, headers=headers)
                 resp = self._conn.getresponse()
-                text = self._decode(resp, resp.read())
+                raw_bytes = self._decode_content(resp, resp.read())
             except (http.client.HTTPException, OSError):
                 # A kept-alive socket the server has since dropped: one clean
                 # retry on a fresh connection before treating it as an error.
@@ -404,15 +423,17 @@ class Transport:
                 self._conn = self._open(ip, timeout)
                 self._conn.request(method, path, body=payload, headers=headers)
                 resp = self._conn.getresponse()
-                text = self._decode(resp, resp.read())
+                raw_bytes = self._decode_content(resp, resp.read())
             if resp.will_close:
                 self._close()
-            return resp.status, text, self._retry_after(resp)
+            response_body = ResponseBody(raw_bytes, resp.getheader("Content-Type"))
+            return resp.status, response_body, self._retry_after(resp)
 
     # -- public API --------------------------------------------------------
 
     def request(self, path, body=None, ttl=0, force_refresh=False):
         """Fetch `path`, honouring the cache, throttle, retries and node pool."""
+        self.clear_response_body()
         method = "POST" if body is not None else "GET"
         if not force_refresh:
             cached = self.cache.get(method, path, body, ttl)
@@ -432,7 +453,8 @@ class Transport:
                 time.sleep(delay)
             self.throttle.acquire()
             try:
-                status, text, retry_after = self._raw(node, method, path, body)
+                status, response_body, retry_after = self._raw(node, method, path, body)
+                text = response_body.raw_bytes.decode("utf-8", "replace")
                 self.requests_made += 1
                 self.bytes_downloaded += len(text)
             except (OSError, ssl.SSLError, http.client.HTTPException) as exc:
@@ -453,6 +475,7 @@ class Transport:
                     self.cooldown_manager.record_success()
                 if ttl > 0:
                     self.cache.set(method, path, body, text)
+                self._response_state.body = response_body
                 return text
 
             if status == 404 and not reprobed:

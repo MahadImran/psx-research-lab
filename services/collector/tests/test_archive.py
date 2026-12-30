@@ -2,6 +2,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 import base64
 import gzip
+import hashlib
 import json
 import urllib.error
 import os
@@ -39,6 +40,94 @@ def test_archive_manager_stages_sharded_gzip(tmp_path):
 
     # 3. Compression efficiency: gzip size < uncompressed size
     assert len(comp_bytes) < uncomp_len
+
+
+def test_stage_exact_empty_body_and_preserve_legacy_four_argument_call(tmp_path):
+    mgr = DurableArchiveManager(local_archive_dir=str(tmp_path), require_remote=False)
+    data = {"observations": []}
+    metadata = {}
+    staged = mgr.stage_locally("fixture", "test", "2026-11-02", data, raw_bytes=b"", metadata=metadata)
+    rel_path, compressed, raw_sha256, size = staged
+
+    assert rel_path.endswith(f"_{raw_sha256}.raw.gz")
+    assert gzip.decompress(compressed) == b""
+    assert size == 0
+    assert mgr.stage_locally("fixture", "test", "2026-11-02", data, raw_bytes=b"") == staged
+    assert mgr.read_remote_file(rel_path) == (compressed, "local-sha")
+    assert metadata == {
+        "raw_sha256": hashlib.sha256(b"").hexdigest(),
+        "semantic_sha256": hashlib.sha256(b'{"observations": []}').hexdigest(),
+        "compressed_sha256": hashlib.sha256(compressed).hexdigest(),
+    }
+
+    legacy_path, legacy_gzip, legacy_sha256, legacy_size = mgr.stage_locally("fixture", "test", "2026-11-02", data)
+    assert legacy_path.endswith(".json.gz")
+    legacy_bytes = b'{\n  "observations": []\n}'
+    assert gzip.decompress(legacy_gzip) == legacy_bytes
+    assert legacy_sha256 == hashlib.sha256(legacy_bytes).hexdigest()
+    assert legacy_size == len(legacy_bytes)
+    mgr.stage_locally("fixture", "test", "2026-11-02", data, metadata=metadata)
+    assert metadata["raw_sha256"] is None
+    assert metadata["compressed_sha256"] == hashlib.sha256(legacy_gzip).hexdigest()
+
+    (tmp_path / rel_path).write_bytes(b"")
+    with pytest.raises(ArchiveCommitError, match="Invalid gzip"):
+        mgr.read_remote_file(rel_path)
+
+
+@pytest.mark.parametrize("damage", [None, "invalid-gzip", "wrong-raw-content", "changed-gzip-header"])
+def test_exact_raw_archive_remote_readback_checks_body_and_gzip(tmp_path, damage):
+    mgr = DurableArchiveManager(token="fake-token", repo_name="test/repo", local_archive_dir=str(tmp_path))
+    body = b"  <p>synthetic \xe9</p>\r\n"
+    path, gzip_bytes, _, _ = mgr.stage_locally("fixture", "rows", "2026-11-02", None, raw_bytes=body)
+    readback = gzip_bytes
+    if damage == "invalid-gzip":
+        readback = gzip_bytes[:-2]
+    elif damage == "wrong-raw-content":
+        readback = gzip.compress(body + b" ", mtime=0)
+    elif damage == "changed-gzip-header":
+        readback = gzip.compress(body, mtime=1)
+
+    precheck = urllib.error.HTTPError("url", 404, "Not Found", {}, None)
+    put = MagicMock(status=201)
+    put.__enter__.return_value = put
+    get = MagicMock(status=200)
+    get.__enter__.return_value = get
+    get.read.return_value = json.dumps({
+        "sha": "blob-sha",
+        "content": base64.encodebytes(readback).decode("ascii"),
+    }).encode("utf-8")
+
+    with patch("urllib.request.urlopen", side_effect=[precheck, put, get, get]) as urlopen:
+        if damage is None:
+            assert mgr.commit_file_to_archive(path, gzip_bytes, "synthetic test")
+            archived, blob_sha = mgr.read_remote_file(path)
+            assert archived == gzip_bytes
+            assert gzip.decompress(archived) == body
+            assert blob_sha == "blob-sha"
+        else:
+            expected_errors = {
+                "invalid-gzip": "Invalid gzip",
+                "wrong-raw-content": "Exact raw SHA-256 mismatch",
+                "changed-gzip-header": "Readback verification hash mismatch",
+            }
+            with pytest.raises(ArchiveCommitError, match=expected_errors[damage]):
+                mgr.commit_file_to_archive(path, gzip_bytes, "synthetic test")
+
+        request = urlopen.call_args_list[1].args[0]
+        assert request.get_method() == "PUT"
+        assert base64.b64decode(json.loads(request.data)["content"]) == gzip_bytes
+
+
+def test_exact_raw_archive_rejects_wrong_body_before_upload(tmp_path):
+    mgr = DurableArchiveManager(token="fake-token", repo_name="test/repo", local_archive_dir=str(tmp_path))
+    path, _, _, _ = mgr.stage_locally("fixture", "rows", "2026-11-02", None, raw_bytes=b"original")
+    changed = gzip.compress(b"substitute", mtime=0)
+
+    with patch("urllib.request.urlopen") as urlopen:
+        with pytest.raises(ArchiveCommitError, match="Exact raw SHA-256 mismatch"):
+            mgr.commit_file_to_archive(path, changed, "synthetic test")
+    urlopen.assert_not_called()
 
 
 def test_archive_manager_fails_closed_in_production_without_token():

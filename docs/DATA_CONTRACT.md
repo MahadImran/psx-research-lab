@@ -104,13 +104,16 @@ Combines Karachi session state, timestamp validity, and `record_count`:
 
 ---
 
-## 4. Exact Raw Bytes Archival vs Legacy `.json.gz` Artifacts
+## 4. Exact Raw Bytes Archival
 
-- **Legacy Parsed Artifacts (`archive.py` current baseline):** `DurableArchiveManager.stage_locally()` currently writes JSON-serialized parsed payloads (`json.dumps(...)`) as `raw/YYYY/MM/DD/{source}_{endpoint}_{timestamp}_{hash8}.json.gz`. Existing `.json.gz` artifacts are preserved as legacy parsed archives and MUST NOT be relabeled as exact raw upstream wire bytes.
-- **Target Exact Raw Bytes Contract (R-04 / M2-03):** Upstream response body bytes are captured **before parsing** and stored compressed in the private archive repository with:
-  - Separate `raw_sha256` (exact original upstream response bytes) and `compressed_sha256` (gzip bytes).
-  - Safe provenance metadata: `source`, `endpoint`, `fetched_at_utc`, `source_timestamp` (when available), `trading_date_pkt`, HTTP `status_code`, `content_type`, and normalized semantic hash — never embedding session tokens (`_k`) or repository credentials.
-  - Byte-for-byte readback verification before manifest commit.
+- **Capture boundary.** The DPS transport retains the successful HTTP body after HTTP framing and supported content encodings (`gzip`, `deflate`) are removed, before UTF-8 decoding or parsing. The adapter exposes those bytes in `UpstreamResponse.raw_bytes` and the HTTP content type when available. Offline fixtures expose exact file bytes before filtering. Text-only cache hits and parsed-only mocks leave `raw_bytes` unset. Their `raw_sha256` field retains its legacy parsed-data digest for compatibility. Exact-byte consumers check `raw_bytes is not None` before using that field as a source-body digest.
+- **Staged objects.** Call `DurableArchiveManager.stage_locally(..., raw_bytes=response.raw_bytes, semantic_sha256=response.semantic_sha256, metadata=metadata)` to stage an exact response and collect the digest fields below in a caller-provided dictionary. Exact objects use `raw/YYYY/MM/DD/{source}_{endpoint}_{raw_sha256}.raw.gz`. Decompressing the object yields the input byte sequence, including its whitespace, newlines and original character bytes. Repeated staging of the same body for the same source, endpoint and date uses the same path. Readback verifies the uncompressed digest against the exact object's path and compares the returned gzip bytes with the bytes submitted for commit. The GitHub blob SHA serves as the Contents API version identifier.
+- **Digests for each observation.**
+  - `raw_sha256` hashes the exact pre-parser body bytes. For legacy staging the metadata value is `null`.
+  - `semantic_sha256` hashes the UTF-8 encoding of the normalized adapter data as sorted-key JSON. Array order is preserved. PSX snapshots hash their rows so the locally generated capture time and session are excluded. This digest identifies adapter output before downstream validation.
+  - `compressed_sha256` hashes the gzip file bytes stored in the private archive.
+- **Provenance.** The private archive manifest should record the digests alongside `source`, `endpoint`, `fetched_at_utc`, `source_timestamp` when available, `trading_date_pkt`, HTTP `status_code` and `content_type` when available. Archive market-data responses through authorized private storage. Session-token responses, request headers and credentials stay outside the archive. Parse failures continue through the source error or quarantine path.
+- **Legacy compatibility.** Four-argument staging calls still serialize parsed data to `raw/YYYY/MM/DD/{source}_{endpoint}_{timestamp}_{hash8}.json.gz`. Their returned digest covers the serialized JSON. Existing `.json.gz` artifacts and the pipeline's current staging calls use this legacy format. Exact-body publication and persistence of the per-observation hashes require the caller to pass the captured bytes and record the resulting metadata.
 - **Storage Projections (Provisional Estimates Pending M3 Measurement):**
   - Actual daily and annual repository growth depends on collection cadence, active symbol counts, and raw payload sizes; target RPO is 1 trading day (nightly immutable archive commit) and target RTO is < 15 minutes (shallow clone + D1 rehydration, to be empirically measured in M2-10/M3-07).
   - Mitigation for multi-year growth: annual archive releases (`git bundle` or release tarballs) while keeping a rolling active window in the working tree.

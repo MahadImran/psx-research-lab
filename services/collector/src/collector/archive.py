@@ -1,6 +1,6 @@
 """
 Durable Market Data Archival Engine.
-Persists immutable compressed responses (.json.gz) and integrity manifests
+Persists immutable compressed responses and integrity manifests
 into the private GitHub archive repository (MahadImran/psx-research-data).
 Includes automatic readback verification and idempotent recovery.
 Fails closed: never accepts ephemeral local storage as proof of durable archive in CI/production.
@@ -13,10 +13,14 @@ import hashlib
 import json
 import logging
 import os
+import tempfile
 import time
 import urllib.request
 import urllib.error
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
+
+from .adapters.base import PSXSourceAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -66,31 +70,71 @@ class DurableArchiveManager:
         source: str,
         endpoint: str,
         trading_date: str,
-        data: Any
+        data: Any,
+        *,
+        raw_bytes: Optional[bytes] = None,
+        semantic_sha256: Optional[str] = None,
+        metadata: Optional[Dict[str, Optional[str]]] = None,
     ) -> Tuple[str, bytes, str, int]:
+        """Stage gzip and return (path, gzip bytes, uncompressed SHA-256, uncompressed size).
+
+        Exact bodies use content-addressed .raw.gz paths. Without source bytes,
+        keep the legacy parsed JSON format and report no raw digest in metadata.
+        Pass a metadata dict to collect the three digests for the caller's manifest.
         """
-        Gzips payload and prepares relative path:
-        raw/YYYY/MM/DD/{source}_{endpoint}_{timestamp}_{hash8}.json.gz
-        Returns: (relative_path, compressed_bytes, sha256_hash, uncompressed_bytes_count)
-        """
-        raw_json = json.dumps(data, indent=2, sort_keys=True, default=str).encode("utf-8")
-        sha256_hash = self.compute_sha256(raw_json)
-        compressed = gzip.compress(raw_json, compresslevel=9)
+        if raw_bytes is None:
+            payload = json.dumps(data, indent=2, sort_keys=True, default=str).encode("utf-8")
+        else:
+            payload = raw_bytes
+        sha256_hash = self.compute_sha256(payload)
+        compressed = gzip.compress(payload, compresslevel=9, mtime=0)
 
         parts = trading_date.split("-")
         year, month, day = (parts[0], parts[1], parts[2]) if len(parts) == 3 else ("2026", "11", "02")
-        timestamp_slug = datetime.now(timezone.utc).strftime("%H%M%SZ")
         safe_endpoint = endpoint.replace("/", "_")
-        filename = f"{source}_{safe_endpoint}_{timestamp_slug}_{sha256_hash[:8]}.json.gz"
+        if raw_bytes is None:
+            timestamp_slug = datetime.now(timezone.utc).strftime("%H%M%SZ")
+            filename = f"{source}_{safe_endpoint}_{timestamp_slug}_{sha256_hash[:8]}.json.gz"
+        else:
+            filename = f"{source}_{safe_endpoint}_{sha256_hash}.raw.gz"
         rel_path = f"raw/{year}/{month}/{day}/{filename}"
 
-        # Write to local staging
+        # Publish the staged file atomically for local readers and retries.
         full_local = os.path.join(self.local_archive_dir, rel_path)
-        os.makedirs(os.path.dirname(full_local), exist_ok=True)
-        with open(full_local, "wb") as f:
-            f.write(compressed)
+        directory = os.path.dirname(full_local)
+        os.makedirs(directory, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as staged:
+            try:
+                staged.write(compressed)
+                staged.close()
+                os.replace(staged.name, full_local)
+            finally:
+                if os.path.exists(staged.name):
+                    os.unlink(staged.name)
 
-        return rel_path, compressed, sha256_hash, len(raw_json)
+        if metadata is not None:
+            if semantic_sha256 is None:
+                semantic_sha256 = PSXSourceAdapter.compute_sha256(data)
+            metadata.update(
+                raw_sha256=sha256_hash if raw_bytes is not None else None,
+                semantic_sha256=semantic_sha256,
+                compressed_sha256=self.compute_sha256(compressed),
+            )
+
+        return rel_path, compressed, sha256_hash, len(payload)
+
+    def _verify_exact_raw(self, rel_path: str, compressed: bytes) -> None:
+        if not rel_path.startswith("raw/") or not rel_path.endswith(".raw.gz"):
+            return
+        expected_sha256 = rel_path.removesuffix(".raw.gz").rsplit("_", 1)[-1]
+        try:
+            if not compressed:
+                raise EOFError("missing gzip member")
+            raw_bytes = gzip.decompress(compressed)
+        except (OSError, EOFError, zlib.error) as e:
+            raise ArchiveCommitError(f"Invalid gzip for exact raw archive object {rel_path}") from e
+        if self.compute_sha256(raw_bytes) != expected_sha256:
+            raise ArchiveCommitError(f"Exact raw SHA-256 mismatch for {rel_path}")
 
     def read_remote_file(
         self,
@@ -109,7 +153,9 @@ class DurableArchiveManager:
             full_local = os.path.join(self.local_archive_dir, rel_path)
             if os.path.exists(full_local):
                 with open(full_local, "rb") as f:
-                    return f.read(), "local-sha"
+                    content_bytes = f.read()
+                self._verify_exact_raw(rel_path, content_bytes)
+                return content_bytes, "local-sha"
             return None, None
 
         url = f"https://api.github.com/repos/{self.repo_name}/contents/{rel_path}"
@@ -123,8 +169,7 @@ class DurableArchiveManager:
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     file_sha = data.get("sha")
-                    raw_bytes = base64.b64decode(data.get("content", ""))
-                    return raw_bytes, file_sha
+                    content_bytes = base64.b64decode(data.get("content", ""))
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     if attempt < retries:
@@ -137,6 +182,9 @@ class DurableArchiveManager:
                     time.sleep(retry_delay)
                     continue
                 raise ArchiveCommitError(f"Network error reading back {rel_path}: {e}")
+            else:
+                self._verify_exact_raw(rel_path, content_bytes)
+                return content_bytes, file_sha
         return None, None
 
     def commit_file_to_archive(self, rel_path: str, content_bytes: bytes, commit_message: str) -> bool:
@@ -145,6 +193,7 @@ class DurableArchiveManager:
         Handles idempotent updates if the file already exists.
         Fails closed in CI/production if credentials are missing or commit/readback fails.
         """
+        self._verify_exact_raw(rel_path, content_bytes)
         if not self.token:
             if self.require_remote:
                 raise ArchiveCredentialsError(
