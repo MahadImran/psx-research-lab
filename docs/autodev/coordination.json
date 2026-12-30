@@ -1814,6 +1814,13 @@
       "at": "2026-12-30T20:55:18Z",
       "message_id": "98ccf4cc41d849fc86020805aa6f0598",
       "session": "antigravity-overnight-aa3cd6015deb45ef"
+    },
+    {
+      "action": "extend-scope",
+      "at": "2026-12-30T20:55:34Z",
+      "session": "antigravity-overnight-aa3cd6015deb45ef",
+      "status": "IN_PROGRESS",
+      "task": "M3-03"
     }
   ],
   "mailbox": [
@@ -3782,6 +3789,8 @@
       "review": null,
       "scope": {
         "paths": [
+          ".github/workflows/m3-03-access-deploy.yml",
+          "apps/api/ops",
           "apps/api/src/__tests__",
           "apps/api/src/index.ts",
           "apps/api/src/middleware",
@@ -3793,13 +3802,15 @@
         ],
         "resources": [
           "api-contract",
+          "ci-workflows",
           "cloud-provision",
           "security-boundary"
         ]
       },
+      "scope_rationale": "M3-03 requires scoped Cloudflare Access/zone/Worker read-only probe, private staging deployment by API lookup (keeping D1/KV IDs out of public repo), and live positive/negative auth verification via GitHub Actions.",
       "session": "antigravity-overnight-aa3cd6015deb45ef",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T20:54:40Z"
+      "updated_at": "2026-12-30T20:55:34Z"
     }
   }
 }
