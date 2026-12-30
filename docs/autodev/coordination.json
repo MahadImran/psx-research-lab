@@ -1385,6 +1385,12 @@
       "platform": "codex",
       "revision": 5,
       "session": "codex-coordinator-m302-restart"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:20:01Z",
+      "message_id": "owner-fr23-evidence-20261230151105670-codex",
+      "session": "codex-coordinator-m302-restart"
     }
   ],
   "mailbox": [
@@ -1645,7 +1651,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:20:01Z",
+        "session": "codex-coordinator-m302-restart"
+      },
       "at": "2026-12-30T15:11:05.670Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-fr23-evidence-20261230151105670-codex",
