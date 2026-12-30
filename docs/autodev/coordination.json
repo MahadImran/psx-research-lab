@@ -1265,6 +1265,13 @@
       "session": "antigravity-overnight-33f71793d31c40f3",
       "status": "REVIEW",
       "task": "M2-12"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T09:43:44Z",
+      "session": "antigravity-overnight-33f71793d31c40f3",
+      "status": "REVIEW",
+      "task": "M2-12"
     }
   ],
   "mailbox": [
@@ -1817,7 +1824,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T09:43:44Z",
+    "main_base": "d591cf78873bcc2334b13773299cade40b1b569e",
+    "note": "Ready for fast-forward integration of reviewed M2-12 foundation gate",
+    "reviewed_commit": "08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77",
+    "session": "antigravity-overnight-33f71793d31c40f3",
+    "task": "M2-12"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2771,7 +2785,7 @@
       },
       "session": "antigravity-overnight-33f71793d31c40f3",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T09:43:41Z"
+      "updated_at": "2026-12-30T09:43:44Z"
     }
   }
 }
