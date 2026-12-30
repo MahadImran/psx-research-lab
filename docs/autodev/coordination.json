@@ -214,6 +214,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M0-04"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:03:25Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M0-04"
     }
   ],
   "mailbox": [
@@ -275,14 +282,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:03:21Z",
-    "main_base": "03e21e001035fb87f363dece068e4e23264c2b8e",
-    "note": "Integrating M0-04 gate commit d84050e511903767d2463cfbf23a00a8d68e9d48 into main",
-    "reviewed_commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M0-04"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -428,6 +428,10 @@
         "note": "M0-04 offline CI and doc reconciliation verified"
       },
       "claimed_at": "2026-12-30T01:01:54Z",
+      "completed_at": "2026-12-30T01:03:25Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M0 Gate DONE; M1 unlocked; evidence in docs/autodev/evidence/M0-04.md",
+      "merged_commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
       "platform": "antigravity",
       "quota": "76%",
       "review": {
@@ -448,9 +452,9 @@
           "foundation-gate"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:03:21Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:03:25Z"
     }
   }
 }
