@@ -1514,6 +1514,13 @@
       "message_id": "24c370a306604acbb7635578e8054268",
       "recipient": "codex",
       "session": "codex-coordinator-m302-routing"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T15:34:33Z",
+      "session": "codex-overnight-2fcc1e0db8ea4e9b",
+      "status": "IN_PROGRESS",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3231,10 +3238,10 @@
       "base_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "checkpoint": {
-        "at": "2026-12-30T15:24:05Z",
+        "at": "2026-12-30T15:34:33Z",
         "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
-        "commit": "60ae1bac12ee30866b0cf62b27ea1af4b1ba836b",
-        "note": "Both leads acknowledged FR-23 and revision 5. Actions run 52779829122 passed Cloudflare account identity and read access to D1, KV and Workers. Owner dashboard billing evidence recorded. Existing independently reviewed code retained; live scoped writes and controlled cutover remain pending."
+        "commit": "03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43",
+        "note": "Verified safe WIP under supervisor governance pause. Baseline collector pytest 224 pass, disposable SQLite migrations pass. Draft storage workflow and cutover fixes require regressions and independent review. No live writes, collector toggles or workflow dispatch. See task checkpoint."
       },
       "claimed_at": "2026-12-30T15:29:10Z",
       "last_owner": "codex-coordinator-m302-restart",
@@ -3264,7 +3271,7 @@
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
       "session": "codex-overnight-2fcc1e0db8ea4e9b",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:30:41Z"
+      "updated_at": "2026-12-30T15:34:33Z"
     }
   }
 }
