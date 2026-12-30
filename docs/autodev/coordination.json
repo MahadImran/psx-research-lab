@@ -193,6 +193,13 @@
       "branch": "autodev/m0-04-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M0-04"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:03:14Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M0-04"
     }
   ],
   "mailbox": [
@@ -393,9 +400,15 @@
     "M0-04": {
       "base_commit": "03e21e001035fb87f363dece068e4e23264c2b8e",
       "branch": "autodev/m0-04-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:03:14Z",
+        "branch": "autodev/m0-04-antigravity-20261230t004609z-9a9b17",
+        "commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
+        "note": "M0-04 offline CI and doc reconciliation verified"
+      },
       "claimed_at": "2026-12-30T01:01:54Z",
       "platform": "antigravity",
-      "quota": "79%",
+      "quota": "76%",
       "review": null,
       "scope": {
         "paths": [
@@ -410,7 +423,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:01:54Z"
+      "updated_at": "2026-12-30T01:03:14Z"
     }
   }
 }
