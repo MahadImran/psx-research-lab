@@ -1314,6 +1314,13 @@
       "session": "antigravity-overnight-ec188c9466f84234",
       "status": "REVIEW",
       "task": "M3-01"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T09:47:48Z",
+      "session": "antigravity-overnight-ec188c9466f84234",
+      "status": "DONE",
+      "task": "M3-01"
     }
   ],
   "mailbox": [
@@ -1874,14 +1881,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T09:47:30Z",
-    "main_base": "08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77",
-    "note": "M3-01 reviewed PASS; ready for fast-forward integration",
-    "reviewed_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
-    "session": "antigravity-overnight-ec188c9466f84234",
-    "task": "M3-01"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2851,6 +2851,10 @@
         "note": "M3-01 wrangler pre-deploy hardening (workers_dev=false, crons=[]), 2026 Free-tier limits check, prerequisites matrix, phased rollout/rollback plan; verified (doctor.sh, tomllib, diff --check)"
       },
       "claimed_at": "2026-12-30T09:45:28Z",
+      "completed_at": "2026-12-30T09:47:48Z",
+      "completed_by": "antigravity-overnight-ec188c9466f84234",
+      "integration_evidence": "M3-01 fast-forwarded to main dccebd8397a44557e54462afc117c441d5471f3d; review 0448d035 PASS; FR-22 source-config guard resolved; M3-02 next (requires owner CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, FR-23 billing confirmations before live provisioning); evidence docs/autodev/evidence/M3-01.md",
+      "merged_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "55%",
@@ -2875,9 +2879,9 @@
           "cost-policy"
         ]
       },
-      "session": "antigravity-overnight-ec188c9466f84234",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T09:47:30Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T09:47:48Z"
     }
   }
 }
