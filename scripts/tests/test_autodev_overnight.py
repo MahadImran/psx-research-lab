@@ -232,6 +232,34 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(s.iteration())
         self.assertEqual(self.launched[-1].task, "M0-01")
 
+    def test_blocked_recheck_failure_reports_actual_worker_failure(self):
+        task = "M0-01"
+        self.state["eligible"] = []
+        self.state["blocked_ready"] = [task]
+        self.state["tasks"][task] = {"status": "BLOCKED", "blocker_reason": "OWNER_ACTION_REQUIRED"}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        worker = self.launched[-1]
+        worker.log.write_text("permission denied\n")
+        worker.process.code = 1
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "PERMISSION_DENIED")
+        self.assertEqual(s.report["providers"]["codex"]["last_stop_reason"], "PERMISSION_DENIED")
+
+    def test_transient_setup_read_does_not_consume_inbox_attempt(self):
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
+        s = self.make(providers=("codex",))
+        launch = s.launcher
+        def unavailable(*_):
+            raise o.CoordinationUnavailable("fixture")
+        s.launcher = unavailable
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.report["reason"], "WAITING_FOR_COORDINATION")
+        self.assertEqual(s.inbox_attempts, {})
+        s.launcher = launch
+        self.assertTrue(s.iteration())
+        self.assertIsNone(self.launched[-1].task)
+
     def test_blocked_task_recheck_requires_changed_evidence_or_new_run(self):
         task = "M0-01"
         self.state["eligible"] = []
