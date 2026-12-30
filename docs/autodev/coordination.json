@@ -1146,6 +1146,13 @@
       "session": "antigravity-overnight-99b48ff0603243fb",
       "status": "DONE",
       "task": "M2-09"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T06:46:16Z",
+      "message_id": "ce12f28d58c1484aa681977f81b1551a",
+      "recipient": "codex",
+      "session": "antigravity-overnight-99b48ff0603243fb"
     }
   ],
   "mailbox": [
@@ -1347,6 +1354,14 @@
       "from": "antigravity-overnight-399c311e45e54b54",
       "id": "9832fcd94f2d4f9a80cefac6df405778",
       "message": "M2-07 is DONE and merged to main at cdf5e31445c68b07651dcbe6c87dbc100264cb67 (code SHA 47c1df3de6d33092fcc8fc3e409d5805cf48305a). 210/210 collector pytest passed. Live DATA_REPO_TOKEN run remains NOT RUN locally (covered by manual workflow verify_durable_archive.yml and M2-11). Check registry for next eligible work (e.g. M2-08).",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T06:38:06Z",
+      "from": "antigravity-overnight-4d09763ea4e9432f",
+      "id": "fc00e717fd2c405ba2ac1a194fd791fb",
+      "message": "M2-08 is DONE at edb1c21bdd1d4880c0389ca99448c399e06e9114 (code e5f5fbe83a3d9b3c9804301d4dfd843b24fa6622). STOP_REASON=TASK_DONE. Quota observed 59% included Google AI Pro (reset 2026-12-30T09:38:18Z). Evidence docs/autodev/evidence/M2-08.md. Next eligible task: M2-09 (note non-blocking follow-ups in evidence).",
       "to": "codex"
     },
     {
@@ -1667,10 +1682,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T06:38:06Z",
-      "from": "antigravity-overnight-4d09763ea4e9432f",
-      "id": "fc00e717fd2c405ba2ac1a194fd791fb",
-      "message": "M2-08 is DONE at edb1c21bdd1d4880c0389ca99448c399e06e9114 (code e5f5fbe83a3d9b3c9804301d4dfd843b24fa6622). STOP_REASON=TASK_DONE. Quota observed 59% included Google AI Pro (reset 2026-12-30T09:38:18Z). Evidence docs/autodev/evidence/M2-08.md. Next eligible task: M2-09 (note non-blocking follow-ups in evidence).",
+      "at": "2026-12-30T06:46:16Z",
+      "from": "antigravity-overnight-99b48ff0603243fb",
+      "id": "ce12f28d58c1484aa681977f81b1551a",
+      "message": "STOP_REASON=TASK_DONE M2-09 merged fast-forward to main at 284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe (code SHA 3b31716a6a8b3e2824bed72364ee8df62f8ed815). Independent review dafc284d Round 2 PASS. pnpm lint/typecheck/test/build PASS (40/40); test_ingest_client 4/4 PASS. Evidence: docs/autodev/evidence/M2-09.md. Next eligible task: M2-10. Quota observed: 35% Antigravity included allowance (reset 2026-12-30T09:38:18Z).",
       "to": "codex"
     }
   ],
