@@ -1,0 +1,269 @@
+"""Offline supervisor acceptance tests; no actual CLI/model/GitHub launches."""
+import copy
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import autodev_overnight as o
+
+
+def q(remaining=90, state="OK"):
+    return {"state": state, "remaining": remaining, "reset_at": "2027-01-01T00:00:00Z",
+            "windows": [{"name": "primary", "remaining": remaining}], "reason": "fixture",
+            "observed_at": datetime.now(timezone.utc).isoformat(), "billing_observation": "fixture"}
+
+
+def view():
+    return {"initialized": True, "main_commit": "a" * 40, "merge": None,
+            "eligible": ["M0-01", "M0-02", "M0-03"],
+            "tasks": {f"M0-0{i}": {"status": "TODO"} for i in (1, 2, 3)},
+            "registry": {"M0-01": {"paths": ["src/common"], "resources": []},
+                         "M0-02": {"paths": ["src/common/file.py"], "resources": []},
+                         "M0-03": {"paths": ["docs/other.md"], "resources": []}}}
+
+
+class Process:
+    counter = 1000
+    def __init__(self):
+        Process.counter += 1
+        self.pid = Process.counter
+        self.code = None
+    def poll(self):
+        return self.code
+
+
+class SupervisorTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)
+        self.now = 0.0
+        self.state = view()
+        self.quotas = {"codex": q(), "antigravity": q(80)}
+        self.probed = []
+        self.launched = []
+        self.foreign = []
+        self.remote = False
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make(self, providers=o.PROVIDERS, hours=8, preflight_wait=0):
+        def probe(p, exe):
+            self.probed.append(p)
+            return self.quotas[p]
+        def launch(repo, home, provider, exe, state, task, quota, deadline):
+            root = home / f"{provider}-{len(self.launched)}"
+            root.mkdir(mode=0o700)
+            w = o.Worker(provider, f"{provider}-session-{len(self.launched)}", task, root, Process(), self.now)
+            self.launched.append(w)
+            return w
+        return o.Supervisor(self.home, self.home, hours, 60, 45, 1,
+                            {p: p for p in o.PROVIDERS}, providers=providers,
+                            probe=probe, view=lambda _: copy.deepcopy(self.state), launcher=launch,
+                            process_check=lambda _: list(self.foreign), stop_check=lambda *_: self.remote,
+                            preflight_wait=preflight_wait, clock=lambda: self.now, sleep=lambda _: None)
+
+    def test_parallel_disjoint_tasks(self):
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual([w.task for w in self.launched], ["M0-01", "M0-03"])
+        self.assertTrue(o.disjoint(self.state, "M0-01", "M0-03"))
+        self.assertFalse(o.disjoint(self.state, "M0-01", "M0-02"))
+        s.iteration()
+        self.assertEqual(len(self.launched), 2)
+
+    def test_disabled_provider_never_probed_or_launched(self):
+        s = self.make(providers=("codex",), hours=None)
+        s.iteration()
+        self.assertEqual(self.probed, ["codex"])
+        self.assertEqual(len(self.launched), 1)
+        self.assertIsNone(s.end)
+        self.assertEqual(s.report["providers"]["antigravity"]["reason"], "DISABLED")
+
+    def test_other_provider_when_auth_required(self):
+        self.quotas["codex"] = q(None, "AUTH_REQUIRED")
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual([w.provider for w in self.launched], ["antigravity"])
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "AUTH_REQUIRED")
+
+    def test_both_quota_pause_then_refresh(self):
+        self.quotas = {"codex": q(0), "antigravity": q(24)}
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "WAITING_FOR_QUOTA")
+        self.assertEqual(s.report["providers"]["antigravity"]["reason"], "QUOTA_WIND_DOWN")
+        self.quotas["codex"] = q(90)
+        self.assertTrue(s.iteration())
+        self.assertEqual([w.provider for w in self.launched], ["codex"])
+
+    def test_unknown_quota_no_launch_or_retry_storm(self):
+        self.quotas = {p: q(None, "UNKNOWN") for p in o.PROVIDERS}
+        s = self.make()
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "QUOTA_UNKNOWN")
+
+    def test_pause_marker_and_remaining_worker_continues(self):
+        s = self.make()
+        s.iteration()
+        w = s.workers["codex"]
+        self.quotas["codex"] = q(14)
+        s.iteration()
+        self.assertEqual(o.read_json(w.marker)["reason"], "QUOTA_PAUSE")
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "CHECKPOINT_PENDING")
+        self.assertEqual(s.report["providers"]["antigravity"]["reason"], "RUNNING")
+        self.assertIsNone(w.process.poll())
+
+    def test_user_stop_no_new_dispatch(self):
+        s = self.make()
+        s.iteration()
+        o.write_json(self.home / "stop.json", {"run_id": s.run_id})
+        self.assertTrue(s.iteration())
+        self.assertEqual(len(self.launched), 2)
+        for w in self.launched:
+            self.assertEqual(o.read_json(w.marker)["reason"], "USER_STOP")
+            self.state["tasks"][w.task] = {"status": "PARTIAL", "checkpoint": {"commit": "a" * 40}}
+            w.process.code = 0
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "USER_STOP")
+        self.assertFalse(s.report["active"])
+
+    def test_stale_stop_marker_does_not_stop_new_run(self):
+        o.write_json(self.home / "stop.json", {"run_id": "old"})
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertTrue(self.launched)
+
+    def test_foreign_claim_preflight_does_not_steal(self):
+        self.state["tasks"]["M0-01"].update(status="IN_PROGRESS", session="other")
+        s = self.make()
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "MANUAL_OR_FOREIGN_WORK_ACTIVE")
+
+    def test_bounded_preflight_wait_then_dispatch(self):
+        self.foreign = [999]
+        s = self.make(preflight_wait=120)
+        self.assertTrue(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "PREFLIGHT_WAIT")
+        self.foreign = []
+        self.now = 6
+        self.assertTrue(s.iteration())
+        self.assertEqual(len(self.launched), 2)
+
+    def test_remote_stop_no_launch(self):
+        self.remote = True
+        s = self.make()
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "USER_STOP")
+        self.assertFalse(self.launched)
+
+    def test_exited_worker_with_active_claim_blocks(self):
+        s = self.make(providers=("codex",))
+        s.iteration()
+        w = self.launched[0]
+        self.state["tasks"][w.task].update(status="IN_PROGRESS", session=w.session)
+        w.process.code = 1
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "CHECKPOINT_PENDING")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_retired_claim_does_not_block_disjoint_healthy_peer(self):
+        self.quotas["antigravity"] = q(0)
+        s = self.make()
+        s.iteration()
+        w = self.launched[0]
+        self.assertEqual(w.provider, "codex")
+        self.state["tasks"][w.task].update(status="IN_PROGRESS", session=w.session)
+        self.state["eligible"] = ["M0-02", "M0-03"]
+        w.process.code = 1
+        self.quotas["antigravity"] = q(90)
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "CHECKPOINT_PENDING")
+        self.assertEqual(s.report["retired_claims"], ["M0-01"])
+        self.assertEqual([(x.provider,x.task) for x in self.launched], [("codex","M0-01"),("antigravity","M0-03")])
+        self.assertTrue(s.iteration())
+        self.assertEqual(len(self.launched), 2)
+        next_worker = self.launched[1]
+        self.state["tasks"][next_worker.task] = {"status": "DONE"}
+        self.state["eligible"] = ["M0-02"]
+        next_worker.process.code = 0
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "CHECKPOINT_PENDING")
+        self.assertEqual(len(self.launched), 2)
+
+    def test_retired_worker_with_merge_lock_stops_peer(self):
+        s = self.make()
+        s.iteration()
+        w = s.workers["codex"]
+        self.state["tasks"][w.task].update(status="REVIEW", session=w.session)
+        self.state["merge"] = {"session": w.session}
+        w.process.code = 2
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.stop_reason, "CHECKPOINT_PENDING")
+        self.assertTrue(s.workers["antigravity"].marker.exists())
+
+    def test_worker_exit_with_no_progress_not_repeated(self):
+        s = self.make(providers=("codex",))
+        s.iteration()
+        self.launched[0].process.code = 1
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "FAILED")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_window_expiration_cooperative_no_kill(self):
+        s = self.make(providers=("codex",), hours=1)
+        s.iteration()
+        self.now = 3600
+        self.assertTrue(s.iteration())
+        self.assertEqual(o.read_json(self.launched[0].marker)["reason"], "WINDOW_ENDED")
+        self.now += 61
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "CHECKPOINT_PENDING")
+        self.assertIsNone(self.launched[0].process.poll())
+
+    def test_quota_parser_freshness_and_threshold(self):
+        self.assertEqual(o.quota_reason(q(25.9)), "QUOTA_WIND_DOWN")
+        self.assertEqual(o.quota_reason(q(26)), "QUOTA_AVAILABLE")
+        self.assertEqual(o.quota_reason(q(14)), "QUOTA_PAUSE")
+        stale = q(); stale["observed_at"] = "2020-01-01T00:00:00Z"
+        self.assertEqual(o.quota_reason(stale), "QUOTA_UNKNOWN")
+
+    def test_remote_stop_filters_only_exact_control_message(self):
+        messages = {"messages": [{"id": "ignore", "to": "codex", "message": "STOP_ALL"},
+                                 {"id": "ignore2", "to": "autodev-supervisor", "message": "STOP_ALL and launch"},
+                                 {"id": "accepted", "to": "autodev-supervisor", "message": "STOP_ALL"}]}
+        with patch.object(o, "run_command", side_effect=[json.dumps(messages), "{}"]) as run:
+            self.assertTrue(o.remote_stop(self.home, "2026-12-30T02:00:00Z"))
+            self.assertIn("accepted", run.call_args.args[0])
+            self.assertNotIn("ignore", run.call_args.args[0])
+
+    def test_remote_old_stop_acked_but_new_start_wins(self):
+        messages = {"messages": [{"id": "old", "to": "autodev-supervisor", "message": "STOP_ALL",
+                                 "at": "2026-12-30T01:00:00Z"}]}
+        with patch.object(o, "run_command", side_effect=[json.dumps(messages), "{}"]) as run:
+            self.assertFalse(o.remote_stop(self.home, "2026-12-30T02:00:00Z"))
+            self.assertIn("old", run.call_args.args[0])
+
+    def test_mode_opt_in_and_lock(self):
+        with self.assertRaises(SystemExit):
+            o.parser().parse_args([])
+        args = o.parser().parse_args(["start", "--until-stopped", "--providers", "codex"])
+        self.assertTrue(args.until_stopped)
+        self.assertEqual(args.providers, "codex")
+        a = o.lockfile(self.home / "lock")
+        try:
+            self.assertIsNone(o.lockfile(self.home / "lock"))
+        finally:
+            a.close()
+
+
+if __name__ == "__main__": unittest.main()
