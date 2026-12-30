@@ -8,6 +8,8 @@ All files in `data/fixtures/` are **synthetic test fixtures only**, created stri
 - `intraday_ticks.json`
 - `symbols.json`
 - `malformed.json`
+- `malformed_comprehensive.json`
+- `partial_coverage.json`
 - `error_429.json`
 - `error_503.json`
 

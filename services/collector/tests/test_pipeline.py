@@ -370,3 +370,162 @@ def test_pipeline_handles_nodata_in_eod_reconciliation(tmp_path):
         # Should gracefully finish and commit the snapshot manifest rather than crashing
         assert res["status"] in ("FULLY_SUCCESSFUL_CYCLE", "ARCHIVE_COMMITTED_INGEST_PENDING")
         assert any("snapshot" in f for f in res["archivedFiles"])
+
+
+def test_pipeline_quarantines_malformed_and_duplicate_snapshot_and_parses_psx_dps_indices(tmp_path):
+    archive_dir = str(tmp_path / "archive")
+    state_file = str(tmp_path / "state.json")
+
+    mock_coordinator = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=250, require_remote=False)
+    mock_archive = DurableArchiveManager(token=None, local_archive_dir=archive_dir, require_remote=False)
+    mock_hc = HealthchecksNotifier(ping_url="https://hc-ping.com/test-uuid")
+
+    mock_adapter = MagicMock()
+    mock_adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="snapshot",
+        data={
+            "rows": [
+                {"symbol": "OGDC", "current": "136.50", "change": "1.20", "percentChange": "0.88%", "high": "137.00", "low": "135.00", "volume": "50,000"},
+                {"symbol": "OGDC", "current": 137.0, "change": 1.7, "percentChange": 1.25, "volume": 51000},  # duplicate symbol
+                {"symbol": "NAN_SYM", "current": float("nan"), "change": 0.0, "percentChange": 0.0, "volume": 100},
+                {"symbol": "INF_SYM", "current": float("inf"), "change": 0.0, "percentChange": 0.0, "volume": 100},
+                {"symbol": "BOOL_SYM", "current": True, "change": 0.0, "percentChange": 0.0, "volume": 100},
+                {"symbol": "NA_SYM", "current": "N/A", "change": "--", "volume": ""},
+                {"symbol": "BAD_GEOM", "current": 150.0, "high": 145.0, "low": 140.0, "volume": 100},
+                {"symbol": "NEG_VOL", "current": 150.0, "volume": -10},
+            ]
+        },
+        raw_sha256="c" * 64,
+        record_count=8,
+        duration_ms=25.0,
+        status_code=200,
+    )
+    mock_adapter.get_indices.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="indices",
+        data=[
+            {"Index": "KSE100", "Current": "166,409.25", "High": "167,100.50", "Low": "165,800.00", "Change": "350.25", "% Change": "0.21%"},
+            {"Index": "KMIALLSHR", "Current": "82,150.10", "High": None, "Low": None, "Change": "-120.00", "% Change": "-0.15%"},
+            {"Index": "KSE100", "Current": "166,410.00", "Change": "351.00", "% Change": "0.21%"},  # duplicate code
+            {"Index": "BADIDX", "Current": "N/A", "Change": "0.0", "% Change": "0.0%"},
+        ],
+        raw_sha256="d" * 64,
+        record_count=4,
+        duration_ms=20.0,
+        status_code=200,
+    )
+
+    mock_ingest = MagicMock()
+    mock_ingest.api_url = "https://api.psxresearchlab.com"
+    mock_ingest.send_ingestion.return_value = (True, 200, {"status": "ACCEPTED"})
+
+    pipeline = CollectorPipeline(
+        adapter=mock_adapter,
+        coordinator=mock_coordinator,
+        archive_manager=mock_archive,
+        healthchecks=mock_hc,
+        ingest_client=mock_ingest,
+    )
+
+    with patch.object(mock_hc, "ping_success") as mock_success:
+        res = pipeline.run(force=True, dry_run=False)
+
+    assert res["status"] == "FULLY_SUCCESSFUL_CYCLE"
+    assert res["snapshotSymbolsCount"] == 1
+    assert res["quarantinedSnapshotCount"] == 7
+    assert res["indicesCount"] == 2
+    assert res["quarantinedIndicesCount"] == 2
+    mock_success.assert_called_once()
+
+    sent_payload = mock_ingest.send_ingestion.call_args[0][0]
+    assert len(sent_payload["snapshot"]["observations"]) == 1
+    assert sent_payload["snapshot"]["observations"][0]["symbol"] == "OGDC"
+    assert sent_payload["snapshot"]["observations"][0]["current"] == 136.5
+    assert sent_payload["snapshot"]["observations"][0]["volume"] == 50000
+
+    assert len(sent_payload["indices"]) == 2
+    assert sent_payload["indices"][0]["code"] == "KSE100"
+    assert sent_payload["indices"][0]["current"] == 166409.25
+    assert sent_payload["indices"][0]["changePercent"] == 0.21
+    assert sent_payload["indices"][1]["code"] == "KMIALLSHR"
+    assert sent_payload["indices"][1]["current"] == 82150.10
+
+
+def test_pipeline_fails_closed_when_all_snapshot_rows_quarantined(tmp_path):
+    archive_dir = str(tmp_path / "archive")
+    state_file = str(tmp_path / "state.json")
+
+    mock_coordinator = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=250, require_remote=False)
+    mock_archive = MagicMock()
+    mock_hc = HealthchecksNotifier(ping_url="https://hc-ping.com/test-uuid")
+    mock_ingest = MagicMock()
+    mock_ingest.api_url = "https://api.psxresearchlab.com"
+
+    mock_adapter = MagicMock()
+    mock_adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="snapshot",
+        data={
+            "rows": [
+                {"symbol": "BAD1", "current": "N/A", "volume": ""},
+                {"symbol": "BAD2", "current": -5.0, "volume": 100},
+                {"symbol": "BAD3", "current": float("nan"), "volume": 100},
+            ]
+        },
+        raw_sha256="e" * 64,
+        record_count=3,
+        duration_ms=15.0,
+        status_code=200,
+    )
+
+    pipeline = CollectorPipeline(
+        adapter=mock_adapter,
+        coordinator=mock_coordinator,
+        archive_manager=mock_archive,
+        healthchecks=mock_hc,
+        ingest_client=mock_ingest,
+    )
+
+    with patch.object(mock_hc, "ping_fail") as mock_fail, \
+         patch.object(mock_hc, "ping_success") as mock_success:
+        res = pipeline.run(force=True, dry_run=False)
+
+    assert res["status"] == "ALL_ROWS_QUARANTINED"
+    assert res["snapshotSymbolsCount"] == 0
+    assert res["quarantinedSnapshotCount"] == 3
+    mock_fail.assert_called_once()
+    mock_success.assert_not_called()
+    mock_archive.commit_file_to_archive.assert_not_called()
+    mock_ingest.send_ingestion.assert_not_called()
+
+
+def test_pipeline_fails_closed_when_snapshot_payload_is_malformed_structure(tmp_path):
+    state_file = str(tmp_path / "state.json")
+    mock_coordinator = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=250, require_remote=False)
+    mock_hc = HealthchecksNotifier(ping_url="https://hc-ping.com/test-uuid")
+
+    mock_adapter = MagicMock()
+    mock_adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="snapshot",
+        data={"rows": "not-a-list"},
+        raw_sha256="f" * 64,
+        record_count=0,
+        duration_ms=10.0,
+        status_code=200,
+    )
+
+    pipeline = CollectorPipeline(
+        adapter=mock_adapter,
+        coordinator=mock_coordinator,
+        healthchecks=mock_hc,
+    )
+
+    with patch.object(mock_hc, "ping_fail") as mock_fail, \
+         patch.object(mock_hc, "ping_success") as mock_success:
+        res = pipeline.run(force=True, dry_run=True)
+
+    assert res["status"] == "SOURCE_MALFORMED"
+    mock_fail.assert_called_once()
+    mock_success.assert_not_called()

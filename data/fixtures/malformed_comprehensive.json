@@ -1,0 +1,122 @@
+{
+  "description": "Synthetic golden malformed fixture covering nonpositive prices, negative volume, invalid OHLC geometry, invalid dates/timestamps, unparseable strings, and duplicate keys.",
+  "daily_bars": [
+    {
+      "symbol": "OGDC",
+      "tradingDate": "2026-02-30",
+      "open": 135.0,
+      "high": 137.0,
+      "low": 134.0,
+      "close": 136.0,
+      "volume": 1000
+    },
+    {
+      "symbol": "ENGROH",
+      "tradingDate": "2026-10-30",
+      "open": 0.0,
+      "high": 286.0,
+      "low": 280.0,
+      "close": 285.0,
+      "volume": 500
+    },
+    {
+      "symbol": "SYS",
+      "tradingDate": "2026-10-30",
+      "open": 450.0,
+      "high": 445.0,
+      "low": null,
+      "close": 452.0,
+      "volume": 200
+    },
+    {
+      "symbol": "HUBC",
+      "tradingDate": "2026-10-30",
+      "open": 120.0,
+      "high": null,
+      "low": 121.0,
+      "close": 122.0,
+      "volume": 300
+    },
+    {
+      "symbol": "LUCK",
+      "tradingDate": "2026-10-30",
+      "open": 800.0,
+      "high": 810.0,
+      "low": 795.0,
+      "close": 805.0,
+      "volume": -10,
+      "fetchedAtUtc": "not-a-timestamp"
+    }
+  ],
+  "snapshot_rows": [
+    {
+      "symbol": "BAD_CURR",
+      "current": "N/A",
+      "change": "0.0",
+      "percentChange": "0.0",
+      "volume": "1,000"
+    },
+    {
+      "symbol": "BAD_ZERO",
+      "current": 0.0,
+      "change": 0.0,
+      "percentChange": 0.0,
+      "volume": 100
+    },
+    {
+      "symbol": "BAD_GEOM",
+      "current": 150.0,
+      "high": 148.0,
+      "low": 145.0,
+      "change": 1.0,
+      "percentChange": 0.67,
+      "volume": 250
+    },
+    {
+      "symbol": "BAD_VOL",
+      "current": 150.0,
+      "change": 1.0,
+      "percentChange": 0.67,
+      "volume": -5
+    }
+  ],
+  "indices": [
+    {
+      "Index": "KSE100",
+      "Current": "NaN",
+      "Change": "10.0",
+      "% Change": "0.1%",
+      "High": "167,000.00",
+      "Low": "165,000.00"
+    },
+    {
+      "Index": "KSE30",
+      "Current": "26,500.00",
+      "High": "26,400.00",
+      "Low": "26,100.00",
+      "Change": "50.00",
+      "% Change": "0.19%"
+    },
+    {
+      "code": "ALLSHR",
+      "current": 55000.0,
+      "volume": -100
+    }
+  ],
+  "intraday_ticks": [
+    {
+      "symbol": "OGDC",
+      "sequenceId": -1,
+      "timestampUtc": "2026-10-30T04:15:30Z",
+      "price": 135.0,
+      "volume": 500
+    },
+    {
+      "symbol": "OGDC",
+      "sequenceId": 1,
+      "timestampUtc": "not-iso",
+      "price": 0.0,
+      "volume": 500
+    }
+  ]
+}

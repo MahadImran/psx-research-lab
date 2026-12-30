@@ -1,0 +1,91 @@
+{
+  "description": "Synthetic golden partial-coverage fixture: nullable GRADE_B daily bars, comma-formatted psx-dps indices with omitted High/Low, mixed valid+malformed snapshot batch, and repeated-price intraday ticks.",
+  "daily_bars": [
+    {
+      "symbol": "OGDC",
+      "tradingDate": "2026-10-30",
+      "open": 135.0,
+      "high": null,
+      "low": null,
+      "close": 136.2,
+      "volume": 2450800,
+      "fetchedAtUtc": "2026-10-30T16:00:00Z"
+    },
+    {
+      "symbol": "ENGROH",
+      "tradingDate": "2026-10-30",
+      "open": 285.0,
+      "high": 290.0,
+      "low": null,
+      "close": 288.0,
+      "volume": 420000,
+      "fetchedAtUtc": "2026-10-30T16:00:00Z"
+    }
+  ],
+  "snapshot_rows": [
+    {
+      "symbol": "OGDC",
+      "current": "136.20",
+      "change": "1.40",
+      "percentChange": "1.04%",
+      "high": "137.50",
+      "low": "134.80",
+      "volume": "2,450,800"
+    },
+    {
+      "symbol": "OGDC",
+      "current": "136.25",
+      "change": "1.45",
+      "percentChange": "1.08%",
+      "volume": "2,451,000"
+    },
+    {
+      "symbol": "BROKEN",
+      "current": "N/A",
+      "change": "--",
+      "volume": ""
+    }
+  ],
+  "indices": [
+    {
+      "Index": "KSE100",
+      "Current": "166,409.25",
+      "High": "167,100.50",
+      "Low": "165,800.00",
+      "Change": "350.25",
+      "% Change": "0.21%"
+    },
+    {
+      "Index": "KMIALLSHR",
+      "Current": "82,150.10",
+      "High": null,
+      "Low": null,
+      "Change": "-120.00",
+      "% Change": "-0.15%"
+    },
+    {
+      "Index": "KSE100",
+      "Current": "166,410.00",
+      "High": "167,100.50",
+      "Low": "165,800.00",
+      "Change": "351.00",
+      "% Change": "0.21%"
+    }
+  ],
+  "intraday_ticks": [
+    {
+      "symbol": "OGDC",
+      "sequenceId": 0,
+      "timestampUtc": "2026-10-30T04:15:30Z",
+      "price": 135.5,
+      "volume": 500
+    },
+    {
+      "symbol": "OGDC",
+      "sequenceId": 1,
+      "timestampUtc": "2026-10-30T04:15:30Z",
+      "price": 135.5,
+      "volume": 500
+    }
+  ]
+}
