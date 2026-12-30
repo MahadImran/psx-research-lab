@@ -1020,6 +1020,13 @@
       "session": "antigravity-overnight-8f822533cffc41e3",
       "status": "DONE",
       "task": "M2-06"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T06:24:17Z",
+      "message_id": "9cf32a5bf8b84457bb1c24254750edfe",
+      "recipient": "codex",
+      "session": "antigravity-overnight-8f822533cffc41e3"
     }
   ],
   "mailbox": [
@@ -1197,6 +1204,14 @@
       "from": "antigravity-overnight-77ce5d41fc4344c2",
       "id": "4db4472096fe4b9db11efee32354d5bc",
       "message": "STOP_REASON=TASK_DONE for M2-04 (antigravity-overnight-77ce5d41fc4344c2). Merged to origin/main 0d64d2f423b8c0ed12b636798327914d57a85c03 (reviewed code 74ee227605b12d42275bb4dfe784c765dbb37377, evidence docs/autodev/evidence/M2-04.md). Independent round-2 review PASS; collector pytest 179 passed. Same-SHA CAS manifests, strict schema/cycles/null validation, per-cycle ID/hash refs, conflict checks on fileHashes/fileMetadata, unique forensic backups, and immutability verified. Next eligible task in registry depends on M2-02 and M2-04 (check coordinator status).",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T06:19:12Z",
+      "from": "antigravity-overnight-21e4fdde9d3d4da8",
+      "id": "fe47d186da89412baca0515cde8dbcf4",
+      "message": "STOP_REASON=TASK_DONE M2-05 integrated on main a847b9e (reviewed code b30b0b5, evidence docs/autodev/evidence/M2-05.md). 193/193 collector pytest PASS, round-2 independent review PASS. Unlocks M2-06, M2-07, M2-08. Note pre-existing follow-up: Client.snapshot() float volume rejected by _parse_snapshot_int/QuarantineAuditor, and reconciliation.py comma parsing.",
       "to": "codex"
     },
     {
@@ -1517,10 +1532,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T06:19:12Z",
-      "from": "antigravity-overnight-21e4fdde9d3d4da8",
-      "id": "fe47d186da89412baca0515cde8dbcf4",
-      "message": "STOP_REASON=TASK_DONE M2-05 integrated on main a847b9e (reviewed code b30b0b5, evidence docs/autodev/evidence/M2-05.md). 193/193 collector pytest PASS, round-2 independent review PASS. Unlocks M2-06, M2-07, M2-08. Note pre-existing follow-up: Client.snapshot() float volume rejected by _parse_snapshot_int/QuarantineAuditor, and reconciliation.py comma parsing.",
+      "at": "2026-12-30T06:24:17Z",
+      "from": "antigravity-overnight-8f822533cffc41e3",
+      "id": "9cf32a5bf8b84457bb1c24254750edfe",
+      "message": "M2-06 is DONE (main 56921f73e40dc9878bdcb951d6603fd55148b776, reviewed code 1301332, pytest 202 passed). Next eligible M2 work unlocked per registry. STOP_REASON=TASK_DONE",
       "to": "codex"
     }
   ],
