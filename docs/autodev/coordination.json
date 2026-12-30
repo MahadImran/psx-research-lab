@@ -200,6 +200,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
       "task": "M0-04"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-30T01:03:17Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M0-04"
     }
   ],
   "mailbox": [
@@ -409,7 +416,13 @@
       "claimed_at": "2026-12-30T01:01:54Z",
       "platform": "antigravity",
       "quota": "76%",
-      "review": null,
+      "review": {
+        "at": "2026-12-30T01:03:17Z",
+        "commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
+        "evidence": "M0 Gate ACCEPTED: full offline CI (21 TS, 75 Python, 9 coord tests), doctor, build, probe, and M0-01..M0-03 verified",
+        "result": "pass",
+        "session": "antigravity-20261230T004609Z-9a9b17"
+      },
       "scope": {
         "paths": [
           "docs/M0_ACCEPTANCE.md",
@@ -422,8 +435,8 @@
         ]
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:03:14Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-30T01:03:17Z"
     }
   }
 }
