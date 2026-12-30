@@ -1521,6 +1521,13 @@
       "session": "codex-overnight-2fcc1e0db8ea4e9b",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "pause",
+      "at": "2026-12-30T15:34:47Z",
+      "session": "codex-overnight-2fcc1e0db8ea4e9b",
+      "status": "PARTIAL",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3244,11 +3251,11 @@
         "note": "Verified safe WIP under supervisor governance pause. Baseline collector pytest 224 pass, disposable SQLite migrations pass. Draft storage workflow and cutover fixes require regressions and independent review. No live writes, collector toggles or workflow dispatch. See task checkpoint."
       },
       "claimed_at": "2026-12-30T15:29:10Z",
-      "last_owner": "codex-coordinator-m302-restart",
-      "pause_note": "Original missing-secret blocker resolved. Release manual claim for explicitly authorized both-provider supervisor to resume verified checkpoint 60ae1ba. Provision and apply migrations on Free D1/KV through bounded authorized Actions, then verify cutover and rollback. Keep all collection disabled through the transition.",
+      "last_owner": "codex-overnight-2fcc1e0db8ea4e9b",
+      "pause_note": "STOP_REASON=TASK_BLOCKED. Supervisor requested GOVERNANCE_PENDING at 15:33:10Z. Verified WIP 03e6ffd, no active cloud operation. Task scope stays reserved. Resume after current governance routing; review and test before hosted state changes.",
       "platform": "codex",
       "policy_revision": 5,
-      "quota": "75%",
+      "quota": "45%",
       "review": null,
       "scope": {
         "paths": [
@@ -3269,9 +3276,9 @@
         ]
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
-      "session": "codex-overnight-2fcc1e0db8ea4e9b",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:34:33Z"
+      "session": null,
+      "status": "PARTIAL",
+      "updated_at": "2026-12-30T15:34:47Z"
     }
   }
 }
