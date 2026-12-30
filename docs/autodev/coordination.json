@@ -1620,48 +1620,54 @@
     {
       "action": "withdraw",
       "at": "2026-12-30T20:12:28.568Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-early-history-20261230154435153-codex",
-      "recipient": "codex",
       "reason": "Sender correction: ordinary product priority was mistakenly given reserved governance ID prefix; reissued without changing acknowledged owner policy.",
-      "replacement_message_id": "backlog-history-priority-20261230201228568-codex"
+      "recipient": "codex",
+      "replacement_message_id": "backlog-history-priority-20261230201228568-codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T20:12:28.568Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "backlog-history-priority-20261230201228568-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "withdraw",
       "at": "2026-12-30T20:12:28.568Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-early-history-20261230154435153-antigravity",
-      "recipient": "antigravity",
       "reason": "Sender correction: ordinary product priority was mistakenly given reserved governance ID prefix; reissued without changing acknowledged owner policy.",
-      "replacement_message_id": "backlog-history-priority-20261230201228568-antigravity"
+      "recipient": "antigravity",
+      "replacement_message_id": "backlog-history-priority-20261230201228568-antigravity",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T20:12:28.568Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "backlog-history-priority-20261230201228568-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T20:13:59.249Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "reliability-followup-20261230201359249-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T20:13:59.249Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "reliability-followup-20261230201359249-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T20:17:38Z",
+      "message_id": "reliability-followup-20261230201359249-codex",
+      "session": "codex-recovery-lead"
     }
   ],
   "mailbox": [
@@ -2404,36 +2410,39 @@
       "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T20:12:28.568Z",
+      "from": "codex-conversation-coordinator",
       "id": "backlog-history-priority-20261230201228568-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
       "message": "Owner product priority: maximize historical coverage early and let deterministic cloud collection/backfill continue while the remaining app is built, without burning AI quota merely for scraping. Verified existing private 2026-12-30 manifest/raw EOD sample date ranges (metadata only): OGDC 1,238 and ENGROH 1,221 records, both 2021-12-30..2026-12-29. Current per-symbol endpoint appears ~5y rolling; don't claim older coverage or full OHLC. In M3-05, inventory actual earliest/latest dates and gaps, evaluate PSX official historical-by-date and daily downloads with bounded permitted probes and provenance/rights checks for possible older/full OHLC coverage, no unlicensed redistribution/paid sources. Prefer efficient bulk routes where verified; prioritize oldest expiring data/intraday loss and no duplicate fetches. Once M3-02 single authority cutover, M3-03 protections and M3-04 end-to-end publication gates are verified, prioritize M3-05 history backfill before optional work. Consider safe disjoint archive-only preparatory planning if it cannot conflict; do not launch unapproved collection during cutover or bypass required scheduling gates. Make backfill resumable/idempotent via deterministic jobs, same fenced lease/cooldown/250 actual requests rolling 24h, measured free-tier/storage budgets and current live/EOD reserve, with bounded batches, checkpointed coverage and no AI model needed for each run. Enable ongoing backfill as early as technically accepted within M3-08 gates, then keep it running in parallel with frontend/backtesting work. Report actual coverage and limitations; keep raw data private. This is a prioritization of existing M3 work, not permission to exceed caps/reorder unsafe dependencies.",
-      "at": "2026-12-30T20:12:28.568Z",
-      "ack": null
+      "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T20:12:28.568Z",
+      "from": "codex-conversation-coordinator",
       "id": "backlog-history-priority-20261230201228568-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
       "message": "Owner product priority: maximize historical coverage early and let deterministic cloud collection/backfill continue while the remaining app is built, without burning AI quota merely for scraping. Verified existing private 2026-12-30 manifest/raw EOD sample date ranges (metadata only): OGDC 1,238 and ENGROH 1,221 records, both 2021-12-30..2026-12-29. Current per-symbol endpoint appears ~5y rolling; don't claim older coverage or full OHLC. In M3-05, inventory actual earliest/latest dates and gaps, evaluate PSX official historical-by-date and daily downloads with bounded permitted probes and provenance/rights checks for possible older/full OHLC coverage, no unlicensed redistribution/paid sources. Prefer efficient bulk routes where verified; prioritize oldest expiring data/intraday loss and no duplicate fetches. Once M3-02 single authority cutover, M3-03 protections and M3-04 end-to-end publication gates are verified, prioritize M3-05 history backfill before optional work. Consider safe disjoint archive-only preparatory planning if it cannot conflict; do not launch unapproved collection during cutover or bypass required scheduling gates. Make backfill resumable/idempotent via deterministic jobs, same fenced lease/cooldown/250 actual requests rolling 24h, measured free-tier/storage budgets and current live/EOD reserve, with bounded batches, checkpointed coverage and no AI model needed for each run. Enable ongoing backfill as early as technically accepted within M3-08 gates, then keep it running in parallel with frontend/backtesting work. Report actual coverage and limitations; keep raw data private. This is a prioritization of existing M3 work, not permission to exceed caps/reorder unsafe dependencies.",
-      "at": "2026-12-30T20:12:28.568Z",
-      "ack": null
+      "to": "antigravity"
     },
     {
+      "ack": {
+        "at": "2026-12-30T20:17:38Z",
+        "session": "codex-recovery-lead"
+      },
+      "at": "2026-12-30T20:13:59.249Z",
+      "from": "codex-conversation-coordinator",
       "id": "reliability-followup-20261230201359249-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
       "message": "Non-blocking AutoDev reliability follow-up: owner is frustrated by repeated manual intervention. Root cause verified: supervisor stops on ordinary governance inbox pending rather than launching a bounded inbox-only pass; current history-priority notices were corrected by sender, policy revision 5 is still acknowledged, M3-02 is PARTIAL at ceb2921. On next local lead activation, finish a focused recovery fix (one direct workstream, not a redesign): explicit user stop/deadline always wins; routine backlog messages never interrupt running work; while an opt-in run is active, true governance notices checkpoint affected workers, use bounded authenticated included-or-authorized-credit inbox-only sessions to read/ack/apply safe policy, then resume eligible WIP automatically, with actual evidence and no fake ack. Re-evaluate blocked prerequisite tasks only when evidence changes or on explicit restart, not endless retries; distinguish missing-owner access, transient/recoverable errors, quota waits, genuine safety holds, task dependencies and completion. Keep supervisor alive for recoverable waits inside opt-in, with bounded retries/backoff, no AI polling, no duplicate claims, no billing/permission bypass. Escalate only genuinely owner-only missing access, payment, rights, or unsafe irreversible action; precise stop reasons and handoffs. Implement/test/install/restart through the existing local coordinator at a safe point, not inside product scope, and do not repeat completed tests unnecessarily. Preserve M3-02 checkpoint and finish product work. No new blocking governance notice or activation implied by this message.",
-      "at": "2026-12-30T20:13:59.249Z",
-      "ack": null
+      "to": "codex"
     },
     {
-      "id": "reliability-followup-20261230201359249-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
-      "message": "Non-blocking AutoDev reliability follow-up: owner is frustrated by repeated manual intervention. Root cause verified: supervisor stops on ordinary governance inbox pending rather than launching a bounded inbox-only pass; current history-priority notices were corrected by sender, policy revision 5 is still acknowledged, M3-02 is PARTIAL at ceb2921. On next local lead activation, finish a focused recovery fix (one direct workstream, not a redesign): explicit user stop/deadline always wins; routine backlog messages never interrupt running work; while an opt-in run is active, true governance notices checkpoint affected workers, use bounded authenticated included-or-authorized-credit inbox-only sessions to read/ack/apply safe policy, then resume eligible WIP automatically, with actual evidence and no fake ack. Re-evaluate blocked prerequisite tasks only when evidence changes or on explicit restart, not endless retries; distinguish missing-owner access, transient/recoverable errors, quota waits, genuine safety holds, task dependencies and completion. Keep supervisor alive for recoverable waits inside opt-in, with bounded retries/backoff, no AI polling, no duplicate claims, no billing/permission bypass. Escalate only genuinely owner-only missing access, payment, rights, or unsafe irreversible action; precise stop reasons and handoffs. Implement/test/install/restart through the existing local coordinator at a safe point, not inside product scope, and do not repeat completed tests unnecessarily. Preserve M3-02 checkpoint and finish product work. No new blocking governance notice or activation implied by this message.",
+      "ack": null,
       "at": "2026-12-30T20:13:59.249Z",
-      "ack": null
+      "from": "codex-conversation-coordinator",
+      "id": "reliability-followup-20261230201359249-antigravity",
+      "message": "Non-blocking AutoDev reliability follow-up: owner is frustrated by repeated manual intervention. Root cause verified: supervisor stops on ordinary governance inbox pending rather than launching a bounded inbox-only pass; current history-priority notices were corrected by sender, policy revision 5 is still acknowledged, M3-02 is PARTIAL at ceb2921. On next local lead activation, finish a focused recovery fix (one direct workstream, not a redesign): explicit user stop/deadline always wins; routine backlog messages never interrupt running work; while an opt-in run is active, true governance notices checkpoint affected workers, use bounded authenticated included-or-authorized-credit inbox-only sessions to read/ack/apply safe policy, then resume eligible WIP automatically, with actual evidence and no fake ack. Re-evaluate blocked prerequisite tasks only when evidence changes or on explicit restart, not endless retries; distinguish missing-owner access, transient/recoverable errors, quota waits, genuine safety holds, task dependencies and completion. Keep supervisor alive for recoverable waits inside opt-in, with bounded retries/backoff, no AI polling, no duplicate claims, no billing/permission bypass. Escalate only genuinely owner-only missing access, payment, rights, or unsafe irreversible action; precise stop reasons and handoffs. Implement/test/install/restart through the existing local coordinator at a safe point, not inside product scope, and do not repeat completed tests unnecessarily. Preserve M3-02 checkpoint and finish product work. No new blocking governance notice or activation implied by this message.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
