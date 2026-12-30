@@ -826,6 +826,12 @@
       "at": "2026-12-30T05:59:19Z",
       "message_id": "supervisor-published-antigravity-20261230T044542Z",
       "session": "antigravity-inbox-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:59:22Z",
+      "message_id": "owner-shared-policy-20261230052511039-antigravity",
+      "session": "antigravity-inbox-owner-policy"
     }
   ],
   "mailbox": [
@@ -996,7 +1002,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:22Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:25:11.039Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-shared-policy-20261230052511039-antigravity",
