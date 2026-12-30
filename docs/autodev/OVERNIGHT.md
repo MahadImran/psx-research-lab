@@ -33,6 +33,8 @@ The owner asked for a deterministic Python process outside Codex and Antigravity
 ## Verification and limits
 The supervisor and adapters are tested against simulated processes/quota data and Git state before installation. A hosted environment cannot verify the signed-in CLI binaries, their exact quota payloads, local settings, live macOS permission review or the Mac's actual sleep behavior; the first local start must run/validate these checks. An unavailable CLI, missing permission, unknown quota, unsafe credit setting or existing manual worker is a visible blocker rather than an excuse to spend money or override policy. Do not call this an end-to-end unattended success until an actual local run demonstrates two-provider dispatch, pause, reset/resume, and bounded stop.
 
+Managed Antigravity also receives the task's requested low, medium or high effort. Use `--antigravity-effort` to set an explicit effort for the run. Its verified credit setting remains off.
+
 ## Reuse in another project
 
 Pass `--project-profile path/to/profile.json` to the same installed supervisor. The [PSX profile](../../scripts/autodev_profile.json) is an example of the profile format. Set the authorized origins, checkout, independent state directory, project instructions and verification commands. Configure project scopes and dependencies in that project's task registry. The supervisor validates the origin, reads the registry, and supplies project instructions and checks to the worker. It does not execute verification text from the profile. Billing authorization, decision state and explicit run authorization remain separate for each project's state directory.

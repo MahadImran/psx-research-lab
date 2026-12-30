@@ -464,7 +464,7 @@ class SupervisorTests(unittest.TestCase):
         popen.assert_not_called()
 
     def test_codex_registered_high_effort_and_explicit_fallback(self):
-        self.state["registry"]["M0-01"]["codex_effort"] = "high"
+        self.state["registry"]["M0-01"]["reasoning_effort"] = "high"
         with (patch.object(o, "run_command"),
               patch.object(o, "cli_help", return_value="--add-dir --model"),
               patch.object(o.autodev_quota, "codex_account_model", return_value="gpt-6.2-sol") as model,
@@ -496,7 +496,7 @@ class SupervisorTests(unittest.TestCase):
 
     def test_antigravity_launch_pins_credit_off_and_sandbox(self):
         flags = "\n".join(f"  {flag}  Description" for flag in (
-            "--mode", "--add-dir", "--settings", "--sandbox", "--no-server",
+            "--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server",
         ))
         with (patch.object(o, "run_command"),
               patch.object(o, "cli_help", return_value=flags),
@@ -506,6 +506,7 @@ class SupervisorTests(unittest.TestCase):
         argv = popen.call_args.args[0]
         self.assertIn("--sandbox", argv)
         self.assertIn("--no-server", argv)
+        self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(json.loads(argv[argv.index("--settings") + 1]),
                          {"useG1Credits": False, "allowNonWorkspaceAccess": False})
         self.assertEqual(argv[argv.index("--add-dir") + 1], str(worker.root / "tasks"))
@@ -516,7 +517,7 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(help_text.strip(), "--settings")
 
     def test_antigravity_launch_refuses_missing_safety_flags(self):
-        required_flags = {"--mode", "--add-dir", "--settings", "--sandbox", "--no-server"}
+        required_flags = {"--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server"}
         for missing in required_flags:
             with self.subTest(flag=missing):
                 flags = "\n".join(f"  {flag}  Description" for flag in required_flags - {missing})

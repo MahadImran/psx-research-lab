@@ -38,7 +38,7 @@ CODEX_BILLING_FILENAME = "codex-billing.json"
 CODEX_FINGERPRINT = re.compile(r"[a-f0-9]{64}")
 DISPATCH_QUOTA = {"QUOTA_AVAILABLE", "CREDITS_AVAILABLE"}
 POLICY_STOPS = {"POLICY_PENDING", "POLICY_HOLD", "POLICY_CHANGED", "GOVERNANCE_PENDING"}
-CODEX_EFFORTS = ("low", "medium", "high")
+REASONING_EFFORTS = ("low", "medium", "high")
 
 
 class SupervisorError(RuntimeError):
@@ -502,6 +502,7 @@ def cli_help(executable: str, args: list[str], cwd: Path) -> str:
 def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
                   state: dict, task: str, quota: dict, deadline: str | None, *,
                   codex_fallback_model: str | None = None, codex_effort: str | None = None,
+                  antigravity_effort: str | None = None,
                   profile: dict | None = None) -> Worker:
     policy = owner_policy(state)
     if policy_blocker(policy, provider) or governance_pending(state)[provider]:
@@ -520,7 +521,11 @@ def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
     run_command(["git", "worktree", "add", "--detach", str(bootstrap), state["main_commit"]], repo)
     prompt = worker_prompt(provider, session, task, claim_quota, pause_file, task_dir, deadline,
                            policy_revision=policy["revision"], profile=profile)
-    model = effort = None
+    model = None
+    override = codex_effort if provider == "codex" else antigravity_effort
+    effort = override or state.get("registry", {}).get(task, {}).get("reasoning_effort", "medium")
+    if effort not in REASONING_EFFORTS:
+        raise SupervisorError("The registered reasoning effort is invalid.")
     if provider == "codex":
         help_text = cli_help(executable, ["exec"], bootstrap)
         args = [executable, "exec"]
@@ -528,9 +533,6 @@ def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
             raise SupervisorError("Installed Codex CLI lacks scoped extra-workspace support; no overnight launch.")
         if "--model" not in help_text:
             raise SupervisorError("Installed Codex CLI cannot select the authenticated model explicitly; no overnight launch.")
-        effort = codex_effort or state.get("registry", {}).get(task, {}).get("codex_effort", "medium")
-        if effort not in CODEX_EFFORTS:
-            raise SupervisorError("The registered Codex effort is invalid.")
         try:
             model = autodev_quota.codex_account_model(executable, fallback=codex_fallback_model, effort=effort)
         except autodev_quota.ProbeError as exc:
@@ -544,12 +546,12 @@ def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
                  "-c", "sandbox_workspace_write.network_access=true", prompt]
     else:
         help_text = cli_help(executable, [], bootstrap)
-        required_flags = {"--mode", "--add-dir", "--settings", "--sandbox", "--no-server"}
+        required_flags = {"--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server"}
         if not required_flags.issubset(re.findall(r"(?m)^\s*(--[\w-]+)(?=\s|$)", help_text)):
             raise SupervisorError("Installed Antigravity CLI lacks required session, sandbox, or credit controls; no unattended launch.")
         # Apply the no-credit policy in the managed session, even when the desktop
         # setting would otherwise be inherited. The child owns its local server.
-        args = [executable, *autodev_quota.AGY_SUBSCRIPTION_CONFIG, "--mode", "auto", "--sandbox",
+        args = [executable, *autodev_quota.AGY_SUBSCRIPTION_CONFIG, "--mode", "auto", "--sandbox", "--effort", effort,
                 "--add-dir", str(task_dir), "-p", prompt, "--output-format", "json"]
     if deadline and datetime.now(timezone.utc) >= datetime.fromisoformat(deadline):
         raise SupervisorError("Opt-in run window expired before worker launch.")
@@ -703,6 +705,8 @@ class Supervisor:
                     lines += [f"- Requested model and effort: {rec['worker']['model']} / {rec['worker']['effort']}",
                               f"- Codex CLI startup model and effort: {rec['worker']['observed_model'] or 'Unverified'} / "
                               f"{rec['worker']['observed_effort'] or 'Unverified'}"]
+                elif rec["worker"]["effort"]:
+                    lines.append(f"- Requested Antigravity effort: {rec['worker']['effort']}")
             lines.append("")
         atomic_write(self.home / "STATUS.md", "\n".join(lines) + "\n")
 
@@ -1019,7 +1023,9 @@ def parser() -> argparse.ArgumentParser:
     start.add_argument("--grace-minutes", type=float, default=15)
     start.add_argument("--codex")
     start.add_argument("--codex-fallback-model", help="Optional documented subscription model if GPT-6.2 Sol is unavailable")
-    start.add_argument("--codex-effort", choices=CODEX_EFFORTS, help="Override the registered task effort for this run")
+    start.add_argument("--codex-effort", choices=REASONING_EFFORTS, help="Override the registered Codex task effort for this run")
+    start.add_argument("--antigravity-effort", choices=REASONING_EFFORTS,
+                       help="Override the registered Antigravity task effort for this run")
     start.add_argument("--antigravity")
     start.add_argument("--manual-sessions-stopped", action="store_true",
                        help="Attest no unsupervised project agent is running in either desktop app or CLI")
@@ -1081,7 +1087,8 @@ def main(argv: list[str] | None = None) -> int:
             enabled = tuple(args.providers.split(","))
             exe = {p: autodev_quota.resolve_cli(p, getattr(args, p)) if p in enabled else None for p in PROVIDERS}
             launcher = partial(launch_worker, codex_fallback_model=args.codex_fallback_model,
-                               codex_effort=args.codex_effort, profile=profile)
+                               codex_effort=args.codex_effort, antigravity_effort=args.antigravity_effort,
+                               profile=profile)
             s = Supervisor(repo, home, None if args.until_stopped else args.hours, args.poll_seconds, args.worker_minutes,
                            args.grace_minutes, exe, providers=enabled, launcher=launcher,
                            preflight_wait=args.preflight_wait_seconds)
