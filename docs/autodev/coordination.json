@@ -1581,6 +1581,20 @@
       "session": "antigravity-overnight-6687aa5a650f4c1a",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:44:35.153Z",
+      "session": "codex-conversation-coordinator",
+      "message_id": "owner-early-history-20261230154435153-codex",
+      "recipient": "codex"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:44:35.153Z",
+      "session": "codex-conversation-coordinator",
+      "message_id": "owner-early-history-20261230154435153-antigravity",
+      "recipient": "antigravity"
     }
   ],
   "mailbox": [
@@ -2313,6 +2327,22 @@
       "id": "460f8400b0594834821c4c0a4bc3facd",
       "message": "STOP_REASON=COMPLETED for manual Codex routing at 2026-12-30T15:36:47+00:00. Antigravity owns M3-02 from 03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43 under the active both-provider supervisor. Codex dispatch notice cleared. Codex included quota codex primary 40.0% (reset 2026-12-30T19:59:12Z), codex secondary 75.0% (reset 2027-01-06T02:02:02Z). Antigravity included quota Gemini Models weekly 50.0% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 98.5% (reset 2026-12-30T20:20:38Z). Continue from the checkpoint through required review and live evidence; Codex can take the next independently eligible package. Coordinator holds no claim or merge lock.",
       "to": "antigravity"
+    },
+    {
+      "id": "owner-early-history-20261230154435153-codex",
+      "from": "codex-conversation-coordinator",
+      "to": "codex",
+      "message": "Owner product priority: maximize historical coverage early and let deterministic cloud collection/backfill continue while the remaining app is built, without burning AI quota merely for scraping. Verified existing private 2026-12-30 manifest/raw EOD sample date ranges (metadata only): OGDC 1,238 and ENGROH 1,221 records, both 2021-12-30..2026-12-29. Current per-symbol endpoint appears ~5y rolling; don't claim older coverage or full OHLC. In M3-05, inventory actual earliest/latest dates and gaps, evaluate PSX official historical-by-date and daily downloads with bounded permitted probes and provenance/rights checks for possible older/full OHLC coverage, no unlicensed redistribution/paid sources. Prefer efficient bulk routes where verified; prioritize oldest expiring data/intraday loss and no duplicate fetches. Once M3-02 single authority cutover, M3-03 protections and M3-04 end-to-end publication gates are verified, prioritize M3-05 history backfill before optional work. Consider safe disjoint archive-only preparatory planning if it cannot conflict; do not launch unapproved collection during cutover or bypass required scheduling gates. Make backfill resumable/idempotent via deterministic jobs, same fenced lease/cooldown/250 actual requests rolling 24h, measured free-tier/storage budgets and current live/EOD reserve, with bounded batches, checkpointed coverage and no AI model needed for each run. Enable ongoing backfill as early as technically accepted within M3-08 gates, then keep it running in parallel with frontend/backtesting work. Report actual coverage and limitations; keep raw data private. This is a prioritization of existing M3 work, not permission to exceed caps/reorder unsafe dependencies.",
+      "at": "2026-12-30T15:44:35.153Z",
+      "ack": null
+    },
+    {
+      "id": "owner-early-history-20261230154435153-antigravity",
+      "from": "codex-conversation-coordinator",
+      "to": "antigravity",
+      "message": "Owner product priority: maximize historical coverage early and let deterministic cloud collection/backfill continue while the remaining app is built, without burning AI quota merely for scraping. Verified existing private 2026-12-30 manifest/raw EOD sample date ranges (metadata only): OGDC 1,238 and ENGROH 1,221 records, both 2021-12-30..2026-12-29. Current per-symbol endpoint appears ~5y rolling; don't claim older coverage or full OHLC. In M3-05, inventory actual earliest/latest dates and gaps, evaluate PSX official historical-by-date and daily downloads with bounded permitted probes and provenance/rights checks for possible older/full OHLC coverage, no unlicensed redistribution/paid sources. Prefer efficient bulk routes where verified; prioritize oldest expiring data/intraday loss and no duplicate fetches. Once M3-02 single authority cutover, M3-03 protections and M3-04 end-to-end publication gates are verified, prioritize M3-05 history backfill before optional work. Consider safe disjoint archive-only preparatory planning if it cannot conflict; do not launch unapproved collection during cutover or bypass required scheduling gates. Make backfill resumable/idempotent via deterministic jobs, same fenced lease/cooldown/250 actual requests rolling 24h, measured free-tier/storage budgets and current live/EOD reserve, with bounded batches, checkpointed coverage and no AI model needed for each run. Enable ongoing backfill as early as technically accepted within M3-08 gates, then keep it running in parallel with frontend/backtesting work. Report actual coverage and limitations; keep raw data private. This is a prioritization of existing M3 work, not permission to exceed caps/reorder unsafe dependencies.",
+      "at": "2026-12-30T15:44:35.153Z",
+      "ack": null
     }
   ],
   "merge": null,
