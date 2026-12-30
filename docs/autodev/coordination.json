@@ -856,6 +856,12 @@
       "at": "2026-12-30T05:59:33Z",
       "message_id": "owner-skill-install-inbox-20261230054505741-antigravity",
       "session": "antigravity-inbox-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:59:36Z",
+      "message_id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
+      "session": "antigravity-inbox-owner-policy"
     }
   ],
   "mailbox": [
@@ -1113,7 +1119,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:36Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:48:42.782Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
