@@ -1404,6 +1404,12 @@
       "platform": "antigravity",
       "revision": 5,
       "session": "antigravity-inbox-fr23"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:21:02Z",
+      "message_id": "owner-fr23-evidence-20261230151105670-antigravity",
+      "session": "antigravity-inbox-fr23"
     }
   ],
   "mailbox": [
@@ -1678,7 +1684,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:21:02Z",
+        "session": "antigravity-inbox-fr23"
+      },
       "at": "2026-12-30T15:11:05.670Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-fr23-evidence-20261230151105670-antigravity",
