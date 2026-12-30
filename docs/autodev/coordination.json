@@ -67,6 +67,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M0-01"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T00:54:28Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M0-01"
     }
   ],
   "mailbox": [
@@ -101,14 +108,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T00:54:06Z",
-    "main_base": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
-    "note": "Integrating reviewed M0-01 commit 6517d111dfc98ccf2496de5999a6d5bd75d40b55 into main",
-    "reviewed_commit": "6517d111dfc98ccf2496de5999a6d5bd75d40b55",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M0-01"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -121,6 +121,10 @@
         "note": "M0-01 tooling/CI/dependency pinning implemented and independently verified"
       },
       "claimed_at": "2026-12-30T00:46:14Z",
+      "completed_at": "2026-12-30T00:54:28Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M0-01 merged to main and verified; evidence in docs/autodev/evidence/M0-01.md",
+      "merged_commit": "6517d111dfc98ccf2496de5999a6d5bd75d40b55",
       "platform": "antigravity",
       "quota": "88%",
       "review": {
@@ -150,9 +154,9 @@
           "ci-workflows"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T00:54:06Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T00:54:28Z"
     },
     "M0-03": {
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
