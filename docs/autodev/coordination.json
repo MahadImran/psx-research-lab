@@ -1335,6 +1335,13 @@
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "session": "antigravity-overnight-01d58144e2814b5d",
       "task": "M3-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T10:00:01Z",
+      "session": "antigravity-overnight-01d58144e2814b5d",
+      "status": "IN_PROGRESS",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -2908,10 +2915,16 @@
     "M3-02": {
       "base_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
+      "checkpoint": {
+        "at": "2026-12-30T10:00:01Z",
+        "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
+        "commit": "fe767885d32bf77dbfb77a91a9b3942e3f544d18",
+        "note": "M3-02 versioned D1 migrations, SQL-guarded coord API, D1 collector backend, and cutover/rollback helpers implemented, tested (pytest 224, pnpm lint/typecheck/test/build PASS), and independently reviewed PASS (bd9a6df8). Evidence: docs/autodev/evidence/M3-02.md."
+      },
       "claimed_at": "2026-12-30T09:49:54Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "53%",
+      "quota": "48%",
       "review": null,
       "scope": {
         "paths": [
@@ -2932,7 +2945,7 @@
       },
       "session": "antigravity-overnight-01d58144e2814b5d",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T09:49:54Z"
+      "updated_at": "2026-12-30T10:00:01Z"
     }
   }
 }
