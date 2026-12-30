@@ -367,13 +367,15 @@ async function fetchJwksKeys(
   const fetchImpl = options.fetchImpl ?? fetch;
   const certsUrl = `${issuer}/cdn-cgi/access/certs`;
   try {
+    // Use redirect: 'manual' + explicit status === 200 check for compatibility with
+    // Cloudflare Workers dates prior to 2026-12-22 (where redirect: 'error' throws TypeError).
     const res = await fetchImpl(certsUrl, {
       method: 'GET',
       headers: { Accept: 'application/json' },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(5_000),
     });
-    if (!res.ok) {
+    if (!res.ok || res.status !== 200) {
       return markFailedRefresh();
     }
     const text = await res.text();
