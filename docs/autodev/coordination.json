@@ -1139,6 +1139,13 @@
       "session": "antigravity-overnight-99b48ff0603243fb",
       "status": "REVIEW",
       "task": "M2-09"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:46:13Z",
+      "session": "antigravity-overnight-99b48ff0603243fb",
+      "status": "DONE",
+      "task": "M2-09"
     }
   ],
   "mailbox": [
@@ -1667,14 +1674,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:45:57Z",
-    "main_base": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
-    "note": "Ready for fast-forward integration of reviewed M2-09",
-    "reviewed_commit": "284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe",
-    "session": "antigravity-overnight-99b48ff0603243fb",
-    "task": "M2-09"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2466,6 +2466,10 @@
         "note": "M2-09 atomic staging/activation, revision safety, read isolation, SQLite D1 tests, and evidence docs/autodev/evidence/M2-09.md"
       },
       "claimed_at": "2026-12-30T06:39:55Z",
+      "completed_at": "2026-12-30T06:46:13Z",
+      "completed_by": "antigravity-overnight-99b48ff0603243fb",
+      "integration_evidence": "M2-09 merged fast-forward to main; code SHA 3b31716a6a8b3e2824bed72364ee8df62f8ed815; evidence docs/autodev/evidence/M2-09.md",
+      "merged_commit": "284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "35%",
@@ -2490,9 +2494,9 @@
           "market-contract"
         ]
       },
-      "session": "antigravity-overnight-99b48ff0603243fb",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:45:57Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:46:13Z"
     }
   }
 }
