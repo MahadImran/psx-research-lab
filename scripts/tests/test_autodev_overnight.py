@@ -177,6 +177,42 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(s.iteration())
         self.assertEqual(len(self.launched), 2)
 
+    def test_worker_processes_uses_executable_identity_and_desktop_ancestry(self):
+        codex = o.autodev_quota.CODEX_APP
+        desktop = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"
+        helper = ("/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/"
+                  "Versions/1/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)")
+        transport = (
+            f'{codex} -c features.statsig_gates=true --enable respect_system_proxy '
+            '-c forced_login_method="chatgpt" exec-server '
+            '--concurrent-requests 32 --remote fixture --environment-id fixture'
+        )
+        processes = {
+            1: (0, "/sbin/launchd", "/sbin/launchd"),
+            2: (1, "Python", "python autodev_overnight.py start"),
+            3: (1, desktop, desktop),
+            4: (3, helper, f"{helper} --cli {codex}"),
+            5: (4, codex, f"{codex} -c features.code_mode_host=true app-server"),
+            6: (3, codex, transport),
+            7: (1, codex, transport),
+            8: (1, codex, f"{codex} app-server"),
+            9: (3, codex, f"{codex} exec prompt"),
+            10: (1, "/Users/example/.local/bin/agy", "agy -p prompt"),
+            11: (1, "Python", "python /local/bridge/psx_bridge.py start"),
+            12: (1, "python3.15", "python3 /local/overnight/autodev_overnight.py start"),
+            13: (1, "Python", "python /local/overnight/autodev_overnight.py status"),
+            14: (2, codex, f"{codex} exec prompt"),
+            15: (1, codex, f"{codex} exec managed"),
+            16: (15, "agy", "agy -p managed"),
+            17: (1, codex, None),
+        }
+        identities = "\n".join(f"{pid} {parent} {exe}" for pid, (parent, exe, _) in processes.items())
+        arguments = "\n".join(f"{pid} {cmd}" for pid, (_, _, cmd) in processes.items() if cmd)
+        with patch.object(o.os, "getpid", return_value=2), patch.object(
+            o, "run_command", side_effect=[identities, arguments]
+        ):
+            self.assertEqual(o.worker_processes({15}), [7, 8, 9, 10, 11, 12, 17])
+
     def test_remote_stop_no_launch(self):
         self.remote = True
         s = self.make()
@@ -267,7 +303,8 @@ class SupervisorTests(unittest.TestCase):
         argv = popen.call_args.args[0]
         self.assertIn("--sandbox", argv)
         self.assertIn("--no-server", argv)
-        self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"useG1Credits": False})
+        self.assertEqual(json.loads(argv[argv.index("--settings") + 1]),
+                         {"useG1Credits": False, "allowNonWorkspaceAccess": False})
         self.assertEqual(argv[argv.index("--add-dir") + 1], str(worker.root / "tasks"))
 
     def test_cli_help_includes_stderr(self):

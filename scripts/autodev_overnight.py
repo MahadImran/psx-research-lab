@@ -214,6 +214,32 @@ def foreign_claims(state: dict, sessions: set[str]) -> list[str]:
             if row.get("status") in ACTIVE and row.get("session") not in sessions]
 
 
+def desktop_codex_client(pid: int, rows: dict[int, tuple[int, str]], command: str) -> bool:
+    parent_pid, executable = rows[pid]
+    if executable != autodev_quota.CODEX_APP or not command.startswith(f"{executable} "):
+        return False
+    argv = command[len(executable) + 1:]
+    desktop = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"
+    grandparent_pid, parent_executable = rows.get(parent_pid, (0, ""))
+    if parent_executable == desktop:
+        # The Mac app's bundled transport is a distinct exec-server subcommand.
+        return bool(re.fullmatch(
+            r'-c features\.statsig_gates=true --enable respect_system_proxy '
+            r'-c forced_login_method=(?:chatgpt|"chatgpt") exec-server '
+            r'--concurrent-requests \d+ --remote \S+ --environment-id \S+',
+            argv,
+        ))
+    helper = (
+        r"/Applications/ChatGPT\.app/Contents/Frameworks/Codex Framework\.framework/"
+        r"Versions/[^/]+/Helpers/Codex \(Aperitif\)\.app/Contents/MacOS/Codex \(Aperitif\)"
+    )
+    return (
+        rows.get(grandparent_pid, (0, ""))[1] == desktop
+        and re.fullmatch(helper, parent_executable) is not None
+        and re.match(r"(?:-c \S+ )*app-server(?:\s|$)", argv) is not None
+    )
+
+
 def worker_processes(owned_pids: set[int]) -> list[int]:
     """Conservative duplicate detection; cannot prove idle GUI conversations.
 
@@ -223,17 +249,22 @@ def worker_processes(owned_pids: set[int]) -> list[int]:
     are permitted. An unidentifiable/missing process listing fails closed.
     """
     try:
-        r = subprocess.run(["ps", "-ww", "-axo", "pid=,ppid=,command="], capture_output=True,
-                           text=True, check=True, timeout=10)
-    except (OSError, subprocess.SubprocessError) as exc:
+        identities = run_command(["ps", "-ww", "-axo", "pid=,ppid=,comm="], Path("/"), timeout=10)
+        arguments = run_command(["ps", "-ww", "-axo", "pid=,args="], Path("/"), timeout=10)
+    except SupervisorError as exc:
         raise SupervisorError("Unable to verify local worker-process isolation.") from exc
     rows = {}
-    for line in r.stdout.splitlines():
+    for line in identities.splitlines():
         parts = line.strip().split(None, 2)
         if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
             rows[int(parts[0])] = (int(parts[1]), parts[2])
     if os.getpid() not in rows:
         raise SupervisorError("Local process listing did not identify this supervisor.")
+    commands = {}
+    for line in arguments.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2 and parts[0].isdigit():
+            commands[int(parts[0])] = parts[1]
     allowed = set(owned_pids) | {os.getpid()}
     # Ignore only the direct ancestors (terminal/launcher) and current process descendants.
     pid = os.getpid()
@@ -247,16 +278,21 @@ def worker_processes(owned_pids: set[int]) -> list[int]:
         changed = bool(children)
         descendants.update(children)
     allowed.update(descendants)
-    # Process commands may contain spaces in .app paths; look for the executable near
-    # the beginning and for the known project bridge. Idle GUI apps alone are not proof
-    # of work; active app sessions remain covered by the required user attestation.
-    cli_pattern = re.compile(r"^(?:[^\s]+/)?(?:codex|agy)(?:\s|$)|^/Applications/.+?/Contents/MacOS/(?:codex|agy)(?:\s|$)", re.I)
-    bridge = re.compile(r"(?:^|/|\s)psx_bridge\.py(?:\s|$)|(?:^|/|\s)autodev_overnight\.py\s+start\b", re.I)
-    idle_server = re.compile(r"(?:^|/|\s)codex\s+app-server(?:\s|$)", re.I)
-    # A known app-server may remain resident even after the manual session stops;
-    # the explicit attestation plus fresh remote claim check protects GUI overlap.
-    return [pid for pid, (_, cmd) in rows.items() if pid not in allowed and
-            (bridge.search(cmd) or (cli_pattern.search(cmd) and not idle_server.search(cmd)))]
+    # Check provider executables independently of their arguments. GUI helpers may
+    # carry CLI paths in later arguments even though they never execute project work.
+    python = re.compile(r"python(?:\d+(?:\.\d+)*)?")
+    bridge = re.compile(r"(?:^|/|\s)psx_bridge\.py(?:\s|$)|(?:^|/|\s)autodev_overnight\.py\s+start\b")
+    blockers = []
+    for pid, (_, executable) in rows.items():
+        if pid in allowed:
+            continue
+        name = Path(executable).name.lower()
+        command = commands.get(pid, "")
+        if name in {"codex", "agy"} and not desktop_codex_client(pid, rows, command):
+            blockers.append(pid)
+        elif python.fullmatch(name) and bridge.search(command):
+            blockers.append(pid)
+    return blockers
 
 
 def quota_reason(q: dict) -> str:
@@ -355,7 +391,7 @@ def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
         # Apply the no-credit policy in the managed session, even when the desktop
         # setting would otherwise be inherited. The child owns its local server.
         args = [executable, "--no-server", "--mode", "auto", "--sandbox",
-                "--settings", json.dumps({"useG1Credits": False}),
+                "--settings", json.dumps({"useG1Credits": False, "allowNonWorkspaceAccess": False}),
                 "--add-dir", str(task_dir), "-p", prompt, "--output-format", "json"]
     if deadline and datetime.now(timezone.utc) >= datetime.fromisoformat(deadline):
         raise SupervisorError("Opt-in run window expired before worker launch.")
