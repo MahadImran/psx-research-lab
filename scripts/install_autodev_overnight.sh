@@ -25,7 +25,7 @@ release="$base/releases/$commit"
 if [[ ! -d "$release" ]]; then
   stage="$(mktemp -d "$base/releases/.stage.XXXXXXXX")"
   trap 'rm -rf "$stage"' EXIT
-  for name in autodev_overnight.py autodev_quota.py autodev_coord.py; do
+  for name in autodev_overnight.py autodev_quota.py autodev_coord.py autodev_profile.json; do
     git -C "$repo" show "$commit:scripts/$name" > "$stage/$name"
   done
   python3 -m py_compile "$stage/autodev_overnight.py" "$stage/autodev_quota.py" "$stage/autodev_coord.py"

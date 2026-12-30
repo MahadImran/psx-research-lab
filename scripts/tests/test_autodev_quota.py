@@ -271,8 +271,9 @@ class QuotaParsing(unittest.TestCase):
             path = Path(tmp) / "settings.json"
             for setting in ({"useG1Credits": True}, {"useG1Credits": "false"}):
                 path.write_text(json.dumps(setting))
-                with self.assertRaises(q.ProbeError):
+                with self.assertRaises(q.ProbeError) as error:
                     q._agy_settings_safe(path)
+                self.assertEqual(error.exception.state, "BILLING_BLOCKED")
             path.write_text('{"useG1Credits":false,"modelProvider":""}')
             q._agy_settings_safe(path)
             path.write_text('{}')
@@ -302,21 +303,37 @@ class QuotaParsing(unittest.TestCase):
             del executables[q.CODEX_APP]
             self.assertEqual(q.resolve_cli("codex"), "/portable/bin/codex")
 
-    def test_codex_uses_configured_advertised_model_or_unique_visible_default(self):
-        catalog = {"data": [
-            {"model": "configured-model", "hidden": False, "isDefault": False},
-            {"model": "official-default", "hidden": False, "isDefault": True},
-            {"model": "hidden-model", "hidden": True, "isDefault": True},
+    def test_codex_prefers_sol_and_checks_the_requested_effort(self):
+        preferred = {"model": q.CODEX_PREFERRED_MODEL, "hidden": False, "supportedReasoningEfforts": [
+            {"reasoningEffort": value} for value in ("low", "medium", "high")
         ]}
-        self.assertEqual(q._catalog_model("configured-model", catalog), "configured-model")
-        self.assertEqual(q._catalog_model("unavailable-model", catalog), "official-default")
-        self.assertEqual(q._catalog_model("hidden-model", catalog), "official-default")
-        catalog["data"][0]["isDefault"] = True
+        catalog = {"data": [
+            preferred,
+            {"model": "other-model", "hidden": False, "isDefault": True,
+             "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]},
+        ]}
+        for effort in ("low", "medium", "high"):
+            self.assertEqual(q._catalog_model(catalog, "other-model", effort), "gpt-6.2-sol")
+        preferred["hidden"] = True
+        self.assertEqual(q._catalog_model(catalog, "other-model", "medium"), "other-model")
         with self.assertRaises(q.ProbeError):
-            q._catalog_model("unavailable-model", catalog)
-        catalog["data"][0]["model"] = "--malformed"
+            q._catalog_model(catalog, None, "medium")
         with self.assertRaises(q.ProbeError):
-            q._catalog_model("unavailable-model", catalog)
+            q._catalog_model(catalog, "other-model", "high")
+        preferred["hidden"] = False
+        preferred["supportedReasoningEfforts"] = ["medium"]
+        with self.assertRaises(q.ProbeError):
+            q._catalog_model(catalog, "other-model", "medium")
+        catalog["data"].append({"model": "--malformed", "hidden": False})
+        with self.assertRaises(q.ProbeError):
+            q._catalog_model(catalog, "other-model", "medium")
+
+    def test_codex_rejects_unsafe_fallback_or_unapproved_effort_without_cli(self):
+        with patch.object(q, "resolve_cli") as resolve:
+            for options in ({"fallback": "--override"}, {"effort": "ultra"}, {"effort": []}):
+                with self.assertRaises(q.ProbeError):
+                    q.codex_account_model(**options)
+        resolve.assert_not_called()
 
 
 class SubprocessAdapter(unittest.TestCase):
@@ -365,7 +382,12 @@ class SubprocessAdapter(unittest.TestCase):
             account, _ = codex_fixture()
             config = {"config": {"model_provider": "openai", "forced_login_method": "chatgpt",
                                  "model": "not-advertised"}}
-            catalog = {"data": [{"model": "official-default", "hidden": False, "isDefault": True}]}
+            catalog = {"data": [
+                {"model": "gpt-6.2-sol", "hidden": False, "isDefault": False,
+                 "supportedReasoningEfforts": [{"reasoningEffort": "high"}]},
+                {"model": "explicit-fallback", "hidden": False, "isDefault": True,
+                 "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]},
+            ]}
             script = self.make_executable(Path(tmp), (
                 "import json,sys\n"
                 "replies=" + repr({0: {}, 1: config, 2: account, 3: catalog}) + "\n"
@@ -374,7 +396,10 @@ class SubprocessAdapter(unittest.TestCase):
                 "  if method == 'model/list': assert msg['params']['includeHidden'] is False\n"
                 "  if 'id' in msg: print(json.dumps({'id':msg['id'],'result':replies[msg['id']]}),flush=True)\n"
             ))
-            self.assertEqual(q.codex_account_model(script, 3), "official-default")
+            self.assertEqual(q.codex_account_model(script, 3, effort="high"), "gpt-6.2-sol")
+            self.assertEqual(q.codex_account_model(script, 3, fallback="explicit-fallback"), "explicit-fallback")
+            with self.assertRaises(q.ProbeError):
+                q.codex_account_model(script, 3)
 
     def test_codex_timeout_reaped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -389,13 +414,26 @@ class SubprocessAdapter(unittest.TestCase):
             executable = self.make_executable(root,
                 "import json,sys\n"
                 "if sys.argv[1:] == ['login','--status']: sys.exit(0)\n"
-                "assert sys.argv[1:] == ['usage','--json']\n"
+                "assert sys.argv[1:3] == ['--no-server','--settings']\n"
+                "assert json.loads(sys.argv[3]) == {'useG1Credits': False, 'allowNonWorkspaceAccess': False}\n"
+                "assert sys.argv[4:] == ['usage','--json']\n"
                 "print(json.dumps(" + repr(agy_fixture()) + "))\n"
             )
             with patch.object(q, "_agy_settings_safe"):
                 result = q.probe("antigravity", executable, 3)
             self.assertEqual(result["state"], "OK")
             self.assertAlmostEqual(result["remaining"], 14.93)
+            self.assertIn("no-credits override", result["billing_observation"])
+
+    def test_agy_unsupported_credits_override_blocks_dispatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = self.make_executable(Path(tmp),
+                "import sys\n"
+                "sys.exit(0 if sys.argv[1:] == ['login','--status'] else 2)\n"
+            )
+            with patch.object(q, "_agy_settings_safe"):
+                result = q.probe("antigravity", executable, 3)
+            self.assertEqual(result["state"], "BILLING_BLOCKED")
 
 
 if __name__ == "__main__":

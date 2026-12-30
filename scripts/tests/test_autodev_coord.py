@@ -72,6 +72,14 @@ class CoordinationIntegration(unittest.TestCase):
     def claim(self, cwd, task, session, platform="codex", *extra):
         return cli(cwd, "claim", "--task", task, "--session", session, "--platform", platform, *extra)
 
+    def record_decision(self, cwd, platform, source, *extra, success=True):
+        return cli(cwd, "decision-record", "--session", f"{platform}-lead", "--platform", platform,
+                   "--source", source, "--note", "Sanitized fixture owner decision.", *extra, success=success)
+
+    def acknowledge_decision(self, cwd, platform, revision, *, success=True):
+        return cli(cwd, "decision-ack", "--session", f"{platform}-lead", "--platform", platform,
+                   "--revision", str(revision), success=success)
+
     def branch_checkpoint(self, cwd, claimed, session, filename, content="verified test work\n"):
         branch, base, task = claimed["branch"], claimed["base_commit"], claimed["task"]
         git(cwd, "checkout", "-b", branch, base)
@@ -161,6 +169,96 @@ class CoordinationIntegration(unittest.TestCase):
         self.claim(self.b, "M0-03", "included-peer", "antigravity", "--quota", "61%")
         self.assertIn("Only Codex", cli(self.b, "quota", "--task", "M0-03",
                       "--session", "included-peer", "--quota", "CREDITS", success=False))
+
+    def test_owner_decisions_flow_both_ways_and_require_each_platforms_acknowledgment(self):
+        self.assertEqual(cli(self.a, "status")["policy"]["revision"], 0)
+        decision = self.record_decision(self.b, "antigravity", "owner-antigravity-1")
+        self.assertEqual(decision["policy"]["decisions"][0]["platform"], "antigravity")
+        codex_mail = cli(self.a, "inbox", "--session", "codex-lead", "--platform", "codex")["messages"]
+        self.assertEqual([message["decision_revision"] for message in codex_mail], [1])
+        self.assertIn("decision-ack", cli(self.a, "ack", "--session", "codex-lead", "--platform", "codex",
+                      "--message-id", codex_mail[0]["id"], success=False))
+        self.assertIn("must acknowledge", cli(self.a, "claim", "--task", "M0-01", "--session", "codex-lead",
+                      "--platform", "codex", "--policy-revision", "1", success=False))
+        self.acknowledge_decision(self.a, "codex", 1)
+        self.assertEqual(cli(self.a, "inbox", "--session", "codex-lead", "--platform", "codex")["messages"], [])
+        self.assertIn("must acknowledge", cli(self.b, "claim", "--task", "M0-03", "--session", "antigravity-lead",
+                      "--platform", "antigravity", "--policy-revision", "1", success=False))
+        self.assertEqual(self.claim(self.a, "M0-01", "codex-lead", "codex", "--policy-revision", "1")["policy_revision"], 1)
+
+        self.record_decision(self.a, "codex", "owner-codex-2")
+        policy = cli(self.b, "decision-status")["policy"]
+        self.assertEqual(policy["revision"], 2)
+        self.assertEqual(policy["acknowledged"], {"codex": 1, "antigravity": 0})
+        self.assertEqual([entry["platform"] for entry in policy["decisions"]], ["antigravity", "codex"])
+        for extra in ((), ("--policy-revision", "1")):
+            self.assertIn("--policy-revision 2", cli(self.b, "claim", "--task", "M0-03",
+                          "--session", "antigravity-lead", "--platform", "antigravity", *extra, success=False))
+        self.assertIn("current recorded", self.acknowledge_decision(self.b, "antigravity", 1, success=False))
+        peer_mail = cli(self.b, "inbox", "--session", "antigravity-lead", "--platform", "antigravity")["messages"]
+        self.assertEqual([message["decision_revision"] for message in peer_mail], [1, 2])
+        self.acknowledge_decision(self.b, "antigravity", 2)
+        self.assertEqual(cli(self.b, "inbox", "--session", "antigravity-lead", "--platform", "antigravity")["messages"], [])
+        self.assertEqual(self.claim(self.b, "M0-03", "antigravity-lead", "antigravity",
+                                   "--policy-revision", "2")["policy_revision"], 2)
+
+    def test_governance_delivery_requires_handling_before_claim(self):
+        notice = cli(self.a, "send", "--session", "codex-lead", "--to", "antigravity",
+                     "--governance", "--message", "Review the scope clarification.")
+        self.assertEqual(cli(self.a, "status")["governance_pending"]["antigravity"], [notice["message_id"]])
+        message = cli(self.b, "inbox", "--session", "antigravity-inbox-fixture",
+                      "--platform", "antigravity")["messages"][0]
+        self.assertIsNone(message["ack"])
+        self.assertIn("handle its governance inbox", cli(
+            self.b, "claim", "--task", "M0-03", "--session", "antigravity-fixture",
+            "--platform", "antigravity", success=False))
+        cli(self.b, "ack", "--session", "antigravity-inbox-fixture", "--platform", "antigravity",
+            "--message-id", notice["message_id"])
+        self.assertIn("Inbox-only", cli(
+            self.b, "claim", "--task", "M0-03", "--session", "antigravity-inbox-fixture",
+            "--platform", "antigravity", success=False))
+        self.assertEqual(self.claim(self.b, "M0-03", "antigravity-fixture", "antigravity")["status"], "IN_PROGRESS")
+
+    def test_owner_policy_hold_blocks_recovery_and_review_but_preserves_checkpoint(self):
+        claimed = self.claim(self.a, "M0-01", "prior")
+        self.claim(self.b, "M0-03", "peer-before-hold", "antigravity")
+        self.record_decision(self.b, "antigravity", "owner-conflict", "--hold")
+        self.acknowledge_decision(self.a, "codex", 1)
+        self.acknowledge_decision(self.b, "antigravity", 1)
+        paused = cli(self.b, "pause", "--task", "M0-03", "--session", "peer-before-hold",
+                     "--no-changes", "--note", "Paused before changes because of policy hold.")
+        self.assertEqual(paused["status"], "PARTIAL")
+        self.assertIn("is on hold", cli(self.b, "claim", "--task", "M0-03", "--session", "antigravity-lead",
+                      "--platform", "antigravity", "--policy-revision", "1", success=False))
+        recovery = ("recover", "--task", "M0-01", "--session", "antigravity-lead", "--from-session", "prior",
+                    "--platform", "antigravity", "--confirm-stopped", "--note", "Verified fixture process exit.")
+        self.assertIn("is on hold", cli(self.b, *recovery, "--policy-revision", "1", success=False))
+        commit = self.branch_checkpoint(self.a, claimed, "prior", "tools/build/config.txt")
+        self.assertIn("is on hold", cli(self.a, "review", "--task", "M0-01", "--session", "prior",
+                      "--result", "pass", "--note", "Verified fixture.", success=False))
+        self.assertIn("--resolves 1", self.record_decision(self.a, "codex", "owner-other", success=False))
+        self.assertIn("--resolves 1", self.record_decision(self.a, "codex", "owner-other",
+                      "--resolves", "2", success=False))
+        resolution = self.record_decision(self.a, "codex", "owner-resolution", "--resolves", "1")
+        self.assertFalse(resolution["policy"]["hold"])
+        self.assertIn("must acknowledge", cli(self.b, *recovery, "--policy-revision", "2", success=False))
+        self.acknowledge_decision(self.b, "antigravity", 2)
+        recovered = cli(self.b, *recovery, "--policy-revision", "2")
+        self.assertEqual(recovered["record"]["policy_revision"], 2)
+        self.assertEqual(recovered["record"]["checkpoint"]["commit"], commit)
+
+    def test_simultaneous_decision_records_preserve_revisions_and_reject_duplicate_source(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codex = pool.submit(self.record_decision, self.a, "codex", "owner-fixture-a")
+            antigravity = pool.submit(self.record_decision, self.b, "antigravity", "owner-fixture-b")
+            self.assertEqual({codex.result()["policy"]["revision"], antigravity.result()["policy"]["revision"]}, {1, 2})
+        duplicate = self.record_decision(self.b, "antigravity", "owner-fixture-a", success=False)
+        self.assertIn("already recorded", duplicate)
+        self.assertEqual(cli(self.a, "decision-status")["policy"]["revision"], 2)
+        denied = cli(self.b, "decision-record", "--session", "antigravity-lead", "--platform", "antigravity",
+                     "--source", "owner-private", "--note", "password=synthetic-private-example", success=False)
+        self.assertIn("Potential credential", denied)
+        self.assertEqual(cli(self.b, "decision-status")["policy"]["revision"], 2)
 
     def test_merge_lock_serializes_and_done_rejects_unmerged_commit(self):
         a = self.claim(self.a, "M0-01", "a-lead")
