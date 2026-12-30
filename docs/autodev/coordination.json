@@ -1696,6 +1696,13 @@
       "platform": "codex",
       "revision": 6,
       "session": "codex-inbox-7961b56499304f56"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2026-12-30T20:30:45Z",
+      "platform": "antigravity",
+      "revision": 6,
+      "session": "antigravity-inbox-0d9a18cb2bce48ce"
     }
   ],
   "mailbox": [
@@ -2528,7 +2535,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T20:30:45Z",
+        "session": "antigravity-inbox-0d9a18cb2bce48ce"
+      },
       "at": "2026-12-30T20:30:00Z",
       "decision_revision": 6,
       "from": "codex-recovery-lead",
@@ -2540,7 +2550,7 @@
   "merge": null,
   "policy": {
     "acknowledged": {
-      "antigravity": 5,
+      "antigravity": 6,
       "codex": 6
     },
     "decisions": [
