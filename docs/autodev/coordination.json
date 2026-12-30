@@ -19,6 +19,13 @@
       "branch": "autodev/m0-01-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M0-01"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T00:49:37Z",
+      "branch": "autodev/m0-03-codex-20261230t004907z-cli",
+      "session": "codex-20261230T004907Z-cli",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -67,6 +74,28 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
       "updated_at": "2026-12-30T00:46:14Z"
+    },
+    "M0-03": {
+      "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
+      "branch": "autodev/m0-03-codex-20261230t004907z-cli",
+      "claimed_at": "2026-12-30T00:49:37Z",
+      "platform": "codex",
+      "quota": "UNKNOWN",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/ADRS.md",
+          "docs/COST_LIMITS.md",
+          "docs/autodev/checkpoints/M0-03.md",
+          "docs/autodev/evidence/M0-03.md"
+        ],
+        "resources": [
+          "cost-policy"
+        ]
+      },
+      "session": "codex-20261230T004907Z-cli",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T00:49:37Z"
     }
   }
 }
