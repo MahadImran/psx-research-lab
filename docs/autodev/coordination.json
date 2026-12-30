@@ -715,6 +715,12 @@
       "at": "2026-12-30T05:43:41Z",
       "message_id": "owner-proportional-effort-20261230054054791-codex",
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:43:44Z",
+      "message_id": "owner-skill-conflict-20261230054223379-codex",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -993,7 +999,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:43:44Z",
+        "session": "codex-owner-policy"
+      },
       "at": "2026-12-30T05:42:23.379Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-skill-conflict-20261230054223379-codex",
