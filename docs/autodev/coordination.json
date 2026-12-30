@@ -1209,6 +1209,13 @@
       "session": "antigravity-overnight-f135b12f5be84612",
       "status": "IN_PROGRESS",
       "task": "M2-11"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T07:02:02Z",
+      "session": "antigravity-overnight-f135b12f5be84612",
+      "status": "IN_PROGRESS",
+      "task": "M2-11"
     }
   ],
   "mailbox": [
@@ -2624,10 +2631,16 @@
     "M2-11": {
       "base_commit": "f1d5dce1c94cd6adadfdde799900786dacef809c",
       "branch": "autodev/m2-11-antigravity-overnight-f135b12f5be84612",
+      "checkpoint": {
+        "at": "2026-12-30T07:02:02Z",
+        "branch": "autodev/m2-11-antigravity-overnight-f135b12f5be84612",
+        "commit": "d591cf78873bcc2334b13773299cade40b1b569e",
+        "note": "M2-11 hosted verification & 3 real bug fixes complete (code 390f6c2, evidence d591cf7); 222 pytest, 40 vitest, 89 autodev, two consecutive live hosted verify_durable_archive runs passed; ready for independent review"
+      },
       "claimed_at": "2026-12-30T06:52:40Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "26%",
+      "quota": "19%",
       "review": null,
       "scope": {
         "paths": [
@@ -2652,7 +2665,7 @@
       "scope_rationale": "Fix live psx_dps.client.snapshot float-integer volume quarantine bug discovered during M2-11 hosted verification",
       "session": "antigravity-overnight-f135b12f5be84612",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:56:46Z"
+      "updated_at": "2026-12-30T07:02:02Z"
     }
   }
 }
