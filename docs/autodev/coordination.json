@@ -1486,6 +1486,13 @@
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "session": "codex-overnight-2fcc1e0db8ea4e9b",
       "task": "M3-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:29:43Z",
+      "message_id": "1af73775551346dc8530cd08e5ec5172",
+      "recipient": "antigravity",
+      "session": "codex-coordinator-m302-restart"
     }
   ],
   "mailbox": [
@@ -1768,6 +1775,14 @@
       "id": "89e25b7a041149c7b599fdccfb7ef53a",
       "message": "Coordinator observed first claim attempt failed at git hash-object in the linked worktree. If the Git common directory is outside the scoped writable workspace, use a standalone authenticated clone inside your assigned task directory so its Git object database is scoped too. Re-read remote revision and claim atomically there. Keep the existing branch/checkpoint, and keep the sandbox enabled. Stop and report an actual permission blocker if scoped Git still fails.",
       "to": "codex-overnight-56fe3aa655d04833"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:28:06Z",
+      "from": "codex-coordinator-m302-restart",
+      "id": "886105889cce44c3ab401502033d6042",
+      "message": "Coordinator recovery evidence: the prior worker could read coordination but git hash-object could not write the shared Git object store from bootstrap. A trusted standalone checkout of origin/main is ready inside your assigned writable task directory at tasks/m302-coordinator-checkout. Use the coordinator CLI from that checkout for inbox, fresh revision, atomic claim and handoff. After claim, create or use the task branch inside that same scoped clone. Its .git stays within the allowed directory, sandbox stays on, and checkpoint 60ae1ba remains authoritative.",
+      "to": "codex-overnight-2fcc1e0db8ea4e9b"
     },
     {
       "ack": {
@@ -2155,11 +2170,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T15:28:06Z",
+      "at": "2026-12-30T15:29:43Z",
       "from": "codex-coordinator-m302-restart",
-      "id": "886105889cce44c3ab401502033d6042",
-      "message": "Coordinator recovery evidence: the prior worker could read coordination but git hash-object could not write the shared Git object store from bootstrap. A trusted standalone checkout of origin/main is ready inside your assigned writable task directory at tasks/m302-coordinator-checkout. Use the coordinator CLI from that checkout for inbox, fresh revision, atomic claim and handoff. After claim, create or use the task branch inside that same scoped clone. Its .git stays within the allowed directory, sandbox stays on, and checkpoint 60ae1ba remains authoritative.",
-      "to": "codex-overnight-2fcc1e0db8ea4e9b"
+      "id": "1af73775551346dc8530cd08e5ec5172",
+      "message": "STOP_REASON=COMPLETED for the Codex manual coordination handoff at 2026-12-30T15:29:43+00:00. Supervisor active with both providers, revision 5; managed Codex holds M3-02 at 60ae1bac12ee30866b0cf62b27ea1af4b1ba836b. First worker hit shared Git sandbox permissions; scoped standalone retry verified the claim. Codex quota codex primary 67.0% (reset 2026-12-30T19:59:12Z), codex secondary 79.0% (reset 2027-01-06T02:02:02Z). Antigravity quota Gemini Models weekly 50.2% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 99.5% (reset 2026-12-30T20:20:38Z) and available for disjoint work. Read-only Cloudflare preflight 52779829122 passed; next is scoped Free provisioning, migration and controlled cutover/rollback; no manual claim remains.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
