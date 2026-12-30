@@ -1773,6 +1773,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-30T20:50:55Z",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "REVIEW",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3686,7 +3693,13 @@
       "platform": "codex",
       "policy_revision": 6,
       "quota": "CREDITS",
-      "review": null,
+      "review": {
+        "at": "2026-12-30T20:50:55Z",
+        "commit": "8c757743be7f92d197195be6558f06f70f487bf3",
+        "evidence": "Independent cutover_review PASS rechecked exact 100% filename rename, matching workflow invocation and unchanged reviewed/hosted operational code. Collector 226, Vitest 47, lint/typecheck/build, disposable migration and Node operator checks pass. Hosted runs 52836422474 and 52836677226 verified.",
+        "result": "pass",
+        "session": "codex-overnight-82be8ee279b0488a"
+      },
       "scope": {
         "paths": [
           ".github/workflows/m3-02-storage-verification.yml",
@@ -3707,8 +3720,8 @@
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
       "session": "codex-overnight-82be8ee279b0488a",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T20:50:52Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-30T20:50:55Z"
     }
   }
 }
