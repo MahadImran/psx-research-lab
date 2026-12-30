@@ -361,6 +361,13 @@
       "branch": "autodev/m1-04-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M1-04"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:24:34Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M1-04"
     }
   ],
   "mailbox": [
@@ -756,9 +763,15 @@
     "M1-04": {
       "base_commit": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
       "branch": "autodev/m1-04-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:24:34Z",
+        "branch": "autodev/m1-04-antigravity-20261230t004609z-9a9b17",
+        "commit": "1a11750099287fcaefce47cd02a16afffd0ed424",
+        "note": "M1-04 historical/intraday adapter verification, storage normalization, and probe session labeling verified"
+      },
       "claimed_at": "2026-12-30T01:19:58Z",
       "platform": "antigravity",
-      "quota": "51%",
+      "quota": "39%",
       "review": null,
       "scope": {
         "paths": [
@@ -778,7 +791,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:19:58Z"
+      "updated_at": "2026-12-30T01:24:34Z"
     }
   }
 }
