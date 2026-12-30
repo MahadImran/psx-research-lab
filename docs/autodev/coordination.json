@@ -1821,6 +1821,13 @@
       "session": "antigravity-overnight-aa3cd6015deb45ef",
       "status": "IN_PROGRESS",
       "task": "M3-03"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T21:03:22Z",
+      "session": "antigravity-overnight-aa3cd6015deb45ef",
+      "status": "IN_PROGRESS",
+      "task": "M3-03"
     }
   ],
   "mailbox": [
@@ -3782,6 +3789,12 @@
     "M3-03": {
       "base_commit": "db88825209b2a49844cc8f27e37e4d084d7899fc",
       "branch": "autodev/m3-03-antigravity-overnight-aa3cd6015deb45ef",
+      "checkpoint": {
+        "at": "2026-12-30T21:03:22Z",
+        "branch": "autodev/m3-03-antigravity-overnight-aa3cd6015deb45ef",
+        "commit": "652f043faf7c0fe81f0b39f31f0fdf896c8b0fbb",
+        "note": "Worker Access JWT, exact host allowlist, distinct browser/admin/service roles, strict CORS, and security headers independently reviewed PASS (f861bfcb, Round 2). Local lint/typecheck/test(55)/build/dry-run PASS. Read-only Cloudflare probe 52838293895 confirmed missing live Access/routing prerequisites. Evidence docs/autodev/evidence/M3-03.md."
+      },
       "claimed_at": "2026-12-30T20:54:40Z",
       "platform": "antigravity",
       "policy_revision": 6,
@@ -3810,7 +3823,7 @@
       "scope_rationale": "M3-03 requires scoped Cloudflare Access/zone/Worker read-only probe, private staging deployment by API lookup (keeping D1/KV IDs out of public repo), and live positive/negative auth verification via GitHub Actions.",
       "session": "antigravity-overnight-aa3cd6015deb45ef",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T20:55:34Z"
+      "updated_at": "2026-12-30T21:03:22Z"
     }
   }
 }
