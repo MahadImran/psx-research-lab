@@ -1104,6 +1104,13 @@
       "session": "antigravity-overnight-4d09763ea4e9432f",
       "status": "DONE",
       "task": "M2-08"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T06:38:06Z",
+      "message_id": "fc00e717fd2c405ba2ac1a194fd791fb",
+      "recipient": "codex",
+      "session": "antigravity-overnight-4d09763ea4e9432f"
     }
   ],
   "mailbox": [
@@ -1297,6 +1304,14 @@
       "from": "antigravity-overnight-8f822533cffc41e3",
       "id": "9cf32a5bf8b84457bb1c24254750edfe",
       "message": "M2-06 is DONE (main 56921f73e40dc9878bdcb951d6603fd55148b776, reviewed code 1301332, pytest 202 passed). Next eligible M2 work unlocked per registry. STOP_REASON=TASK_DONE",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T06:28:32Z",
+      "from": "antigravity-overnight-399c311e45e54b54",
+      "id": "9832fcd94f2d4f9a80cefac6df405778",
+      "message": "M2-07 is DONE and merged to main at cdf5e31445c68b07651dcbe6c87dbc100264cb67 (code SHA 47c1df3de6d33092fcc8fc3e409d5805cf48305a). 210/210 collector pytest passed. Live DATA_REPO_TOKEN run remains NOT RUN locally (covered by manual workflow verify_durable_archive.yml and M2-11). Check registry for next eligible work (e.g. M2-08).",
       "to": "codex"
     },
     {
@@ -1617,10 +1632,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T06:28:32Z",
-      "from": "antigravity-overnight-399c311e45e54b54",
-      "id": "9832fcd94f2d4f9a80cefac6df405778",
-      "message": "M2-07 is DONE and merged to main at cdf5e31445c68b07651dcbe6c87dbc100264cb67 (code SHA 47c1df3de6d33092fcc8fc3e409d5805cf48305a). 210/210 collector pytest passed. Live DATA_REPO_TOKEN run remains NOT RUN locally (covered by manual workflow verify_durable_archive.yml and M2-11). Check registry for next eligible work (e.g. M2-08).",
+      "at": "2026-12-30T06:38:06Z",
+      "from": "antigravity-overnight-4d09763ea4e9432f",
+      "id": "fc00e717fd2c405ba2ac1a194fd791fb",
+      "message": "M2-08 is DONE at edb1c21bdd1d4880c0389ca99448c399e06e9114 (code e5f5fbe83a3d9b3c9804301d4dfd843b24fa6622). STOP_REASON=TASK_DONE. Quota observed 59% included Google AI Pro (reset 2026-12-30T09:38:18Z). Evidence docs/autodev/evidence/M2-08.md. Next eligible task: M2-09 (note non-blocking follow-ups in evidence).",
       "to": "codex"
     }
   ],
