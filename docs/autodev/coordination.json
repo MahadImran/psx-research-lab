@@ -94,6 +94,13 @@
       "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M0-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T00:58:33Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M0-02"
     }
   ],
   "mailbox": [
@@ -192,9 +199,15 @@
     "M0-02": {
       "base_commit": "6517d111dfc98ccf2496de5999a6d5bd75d40b55",
       "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T00:58:33Z",
+        "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
+        "commit": "00cb30595fbfe75ed7f6406fb5986c490236bf9f",
+        "note": "M0-02 security/data/secret boundaries verified"
+      },
       "claimed_at": "2026-12-30T00:54:44Z",
       "platform": "antigravity",
-      "quota": "88%",
+      "quota": "80%",
       "review": null,
       "scope": {
         "paths": [
@@ -215,7 +228,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T00:54:44Z"
+      "updated_at": "2026-12-30T00:58:33Z"
     },
     "M0-03": {
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
