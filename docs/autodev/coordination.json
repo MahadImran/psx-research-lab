@@ -445,6 +445,13 @@
       "branch": "autodev/m2-01-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M2-01"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:33:06Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M2-01"
     }
   ],
   "mailbox": [
@@ -938,9 +945,15 @@
     "M2-01": {
       "base_commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
       "branch": "autodev/m2-01-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:33:06Z",
+        "branch": "autodev/m2-01-antigravity-20261230t004609z-9a9b17",
+        "commit": "d81d37373c479473262402a8dec74330609ee41a",
+        "note": "Implemented fenced lease epochs, operation-specific CAS 409 conflict fixes, and lock-safe atomic storage; 128/128 collector pytest pass."
+      },
       "claimed_at": "2026-12-30T01:27:06Z",
       "platform": "antigravity",
-      "quota": "35%",
+      "quota": "28%",
       "review": null,
       "scope": {
         "paths": [
@@ -958,7 +971,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:27:06Z"
+      "updated_at": "2026-12-30T01:33:06Z"
     }
   }
 }
