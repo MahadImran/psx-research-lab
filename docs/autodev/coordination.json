@@ -1244,6 +1244,13 @@
       "message_id": "d7058f2ca4b749f7a3962a00c96b9a98",
       "recipient": "codex",
       "session": "antigravity-overnight-f135b12f5be84612"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T09:39:06Z",
+      "branch": "autodev/m2-12-antigravity-overnight-33f71793d31c40f3",
+      "session": "antigravity-overnight-33f71793d31c40f3",
+      "task": "M2-12"
     }
   ],
   "mailbox": [
@@ -2712,6 +2719,33 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T07:03:37Z"
+    },
+    "M2-12": {
+      "base_commit": "d591cf78873bcc2334b13773299cade40b1b569e",
+      "branch": "autodev/m2-12-antigravity-overnight-33f71793d31c40f3",
+      "claimed_at": "2026-12-30T09:39:06Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "57%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/FOUNDATION_ACCEPTANCE_PACKAGE.md",
+          "docs/FOUNDATION_AUDIT.md",
+          "docs/FOUNDATION_HANDOFF.md",
+          "docs/FOUNDATION_RISK_REGISTER.md",
+          "docs/M2_ACCEPTANCE.md",
+          "docs/ROADMAP.md",
+          "docs/autodev/checkpoints/M2-12.md",
+          "docs/autodev/evidence/M2-12.md"
+        ],
+        "resources": [
+          "foundation-gate"
+        ]
+      },
+      "session": "antigravity-overnight-33f71793d31c40f3",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T09:39:06Z"
     }
   }
 }
