@@ -536,6 +536,13 @@
       "branch": "autodev/m2-03-codex-20261230t020135z",
       "session": "codex-20261230T020135Z-cli",
       "task": "M2-03"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T02:09:50Z",
+      "session": "codex-20261230T020135Z-cli",
+      "status": "IN_PROGRESS",
+      "task": "M2-03"
     }
   ],
   "mailbox": [
@@ -1139,9 +1146,15 @@
     "M2-03": {
       "base_commit": "1a09a3fa856c70a461680de005c7fae02449333e",
       "branch": "autodev/m2-03-codex-20261230t020135z",
+      "checkpoint": {
+        "at": "2026-12-30T02:09:50Z",
+        "branch": "autodev/m2-03-codex-20261230t020135z",
+        "commit": "3bda55979df888ae0c2c040d1ff6403fb23e2220",
+        "note": "Codex implemented exact raw bytes archival, distinct raw/semantic/compressed SHA-256 hashes, and .raw.gz verification; 151/151 collector pytest pass."
+      },
       "claimed_at": "2026-12-30T02:01:52Z",
       "platform": "codex",
-      "quota": "100%",
+      "quota": "93%",
       "review": null,
       "scope": {
         "paths": [
@@ -1161,7 +1174,7 @@
       },
       "session": "codex-20261230T020135Z-cli",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T02:01:52Z"
+      "updated_at": "2026-12-30T02:09:50Z"
     }
   }
 }
