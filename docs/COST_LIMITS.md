@@ -1,55 +1,64 @@
-# PSX Research Lab — Cost Limits & Zero-Dollar Posture
+# PSX Research Lab — zero-dollar operating budget
 
-**Mandate:** Exactly \$0.00 / month recurring cloud & API spend.
+The product runs in the cloud for $0 recurring infrastructure and API spend. Use standard GitHub-hosted Linux runners, Cloudflare Workers and Zero Trust Free, the private GitHub archive, and Healthchecks.io Hobbyist. Gemini is limited to a verified unbilled Free project in M5. Paid runners, Workers Paid, R2, paid storage or API fallback, and owner-hosted production hardware are outside this design. Local development is allowed.
 
----
+## Foundation posture
 
-## 1. Cloudflare Workers Free Tier Budget
-- **Worker Requests:** 100,000 requests / day (Staging access restricted via Cloudflare Access).
-- **Worker CPU Time:** 10 ms / invocation (Heavy calculations delegated to browser Web Worker).
-- **Subrequests:** Max 50 external calls / invocation.
-- **D1 Database:**
-  - Storage: <= 500 MB per database (Free limit).
-  - Rows Read: 5,000,000 / day.
-  - Rows Written: 100,000 / day.
-  - Retention: 7 days Time Travel (Nightly offsite backups to `psx-research-data`).
-- **KV Storage:**
-  - Storage: <= 1 GB.
-  - Reads: 100,000 / day.
-  - Writes: 1,000 / day.
-- **Cron Triggers:** 1 active trigger (Watchdog at minute 45). Free tier allows up to 5.
-- **Forbidden:** No Cloudflare R2, no Paid Workers, no billable upgrades.
+At the M0-03 baseline, the GitHub collector and backup schedule entries are commented out. Collector, backup, probe, and durable archive verification have only `workflow_dispatch` triggers. The backup job is an export scaffold. CI is separate, with main-branch push, pull request, and manual triggers. Each job uses `ubuntu-latest` and a five-minute timeout. [GitHub workflow definitions](../.github/workflows)
 
----
+The Wrangler file has placeholder D1 and KV bindings and a configured hourly trigger at minute 45 that could be installed by a deployment. Keep deployment off through foundation acceptance. Before any first M3 deployment, clear that trigger from the effective deploy configuration and verify in the provider that no project trigger is active. Check the private deployment prerequisites in M3-01, Access in M3-03, watchdog in M3-06, and collection and backup scheduling readiness in M3-07/M3-08. Source configuration alone cannot verify cloud deployment, scheduling, plans, or spending controls. [Wrangler configuration](../apps/api/wrangler.toml) [Task gates](autodev/TASKS.md)
 
-## 2. GitHub Actions Free Tier Budget
-- **Monthly Linux Runner Minutes:** 2,000 standard minutes / month.
-- **Allocation:**
-  - Normal hourly collection: 8 runs / day × 22 trading days = 176 runs / month.
-  - Execution duration: ~1.5 minutes per run = ~264 minutes / month.
-  - Well under the 75% threshold (1,500 minutes).
-- **Protective Settings:**
-  - Job timeout: `timeout-minutes: 5` on all workflows.
-  - GitHub Spending Limit set to \$0.00.
-  - Alerts at 90% and 100% of free tier minutes.
+## GitHub Actions and archive
 
----
+GitHub Free includes $12/month of compute, equivalent to 2,000 minutes at the standard Linux x64 two-core rate of $0.006/minute. Eligible standard runners in public repositories are free. Private-repository compute draws from the repository owner's pooled account allowance. Track the account's actual included-usage figure, or normalize usage across SKUs using the included-usage dollars. Larger runners always charge and are excluded. GitHub Free includes 500 MB of artifact storage shared with GitHub Packages and 10 GB of default Actions cache storage per repository. Artifact and cache usage are tracked separately from compute. [Included usage](https://docs.github.com/en/billing/reference/product-usage-included) [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) [Runner rates](https://docs.github.com/en/billing/reference/actions-runner-pricing)
 
-## 3. Google Gemini Free Tier Budget
-- **Model:** `gemini-3.5-flash-lite`.
-- **Project Type:** Dedicated unbilled free-tier Google AI Studio project.
-- **Application Quotas:**
-  - Global: 50 requests / day.
-  - Visitor: 5 requests / day.
-  - Min Interval: 30 seconds.
-  - Daily reset: Midnight `America/Los_Angeles` (aligned with Google RPD reset).
-- **Forbidden:** No automatic credit-card billing or paid fallback.
+Future monthly reservation assuming five-minute jobs and a 31-day planning month with up to 23 weekdays. Count attempts and reruns as separate jobs.
 
----
+| Work | Planned maximum | Standard Linux equivalent |
+|---|---:|---:|
+| Collection, including EOD | 23 weekdays × 8 slots × 1 job × 5 min | 920 min |
+| Encrypted export | 31 days × 1 job × 5 min | 155 min |
+| Isolated restore drill | 1 run × 20 min total across bounded jobs | 20 min |
+| Manual verification and catch-up | 11 jobs × 5 min | 55 min |
+| CI reserve if run privately | 15 runs × 2 jobs × 5 min | 150 min |
+| **Project reservation** | | **1,300 min / $7.80 of included compute** |
+| Unallocated space below the operating ceiling | Other account jobs and measurement variance | 200 min / $1.20 |
+| **Account operating ceiling** | **75% of GitHub Free included compute** | **1,500 min / $9.00** |
 
-## 4. Healthchecks.io Free Tier Budget
-- **Plan:** Hobbyist ($0 / month).
-- **Checks:** 20 checks free (we consume 1 check: PSX Collector Heartbeat).
-- **Grace Period:** 45 minutes grace period.
-- **Alert Channel:** Email / webhook notifications.
-- **Fail-Open Policy:** If monitoring fails or reaches rate limits, collection continues unhindered.
+Count standard public CI at zero account compute only after verifying runner eligibility. Replace the planning numbers with dashboard usage plus remaining job reservations for the actual billing cycle. Before private launches, include all repositories, in-flight jobs, pending retries and allowance already reserved for unrelated activity. Adopt a shared reservation for concurrent/scheduled launches and enforce slot limits, job timeouts, and concurrency before enabling unattended jobs. At the operating ceiling, stop discretionary CI, probes, manual backfill and catch-ups. Pause even routine private jobs when updated usage and their full reservations cannot fit. Keep diagnostic artifacts under 100 MB of outstanding project storage with expiry of at most seven days, leave cache overage disabled, and check the shared artifact/Packages pool before enabling uploads. Keep durable archives in the private Git repository.
+
+Treat archive size as compressed history, including superseded objects and manifests. Start with up to 1 MiB/day for all collection shards, 4 MiB/day for encrypted exports and 1 MiB/day for manifests and state. A 2× planning factor for retries and history overhead gives 12 MiB/day or 372 MiB in 31 days before existing history. Target shards ≤1 MiB including split exports. Measure current full-history pack size and new object bytes before writes. At 600 MiB pause optional archive growth, and cap projected history at 800 MiB, reserving space for verified exports before admitting collection. These are project controls. GitHub recommends keeping repositories ideally below 1 GB, and separately publishes size limits for files and pushes. If measured growth reaches the project cap, pause new intake and alert while retaining accepted history. [About large files](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github) [Repository limits](https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits)
+
+## Cloudflare and Healthchecks.io
+
+Initial planning assumptions per day are 1,000 authenticated API reads, up to eight publish cycles at ten Worker calls each, 24 lightweight watchdog runs, and 100 other operations including retries, backup and administration. Account thresholds include unrelated Workers and databases. Free daily Worker, D1 and KV quotas reset at 00:00 UTC. These are projections and required operating caps for M3. Benchmark real route costs, writes, storage and egress before enabling the related workload.
+
+| Meter | Published Free limit | Project projection and admission cap | Account pause threshold |
+|---|---|---|---|
+| Worker invocations | 100,000/day | Budget 1,204/day for the estimated operations including watchdog; admit up to 1,500/day | 50,000 requests/day. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) |
+| Worker CPU and subrequests | 10 ms CPU/invocation for HTTP and cron; 50 external and 1,000 Cloudflare service subrequests/invocation | Budget ≤8 ms p99 CPU on capped requests; hard route bounds of five external and 20 internal subrequests/invocation. Include real Access, validation, JSON and response work when benchmarking | Halt a route rollout or scheduled workload if it misses its CPU target or hits provider limits. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) [Subrequest limits change](https://developers.cloudflare.com/changelog/post/2026-02-11-subrequests-limit/) |
+| D1 rows read | 5 million/day; 1,000 queries per Worker invocation | 1,000 × 500 rows examined + 8 × 25,000 for publication + 100,000 for other work = 800,000/day, cap 1 million/day | 3.75 million/day. [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| D1 rows written | 100,000/day | 8 × 1,500 logical observations × 4 charged rows each, plus 4,000 for other work = 52,000/day, cap 60,000/day. Charged rows include staging, revisions, index maintenance and retries | 75,000/day. [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) |
+| D1 storage | 500 MB/database, 5 GB/account, 10 databases/account; seven days Time Travel | From a 50 MB starting database, 16,000 newly retained rows/day × 500 bytes/row including indexes × 31 days adds 248 MB before measured compaction effects. At 300 MB pause optional writes and cap at 400 MB per project DB | 3.75 GB across all account databases. [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) |
+| KV cache | 100,000 reads/day; 1,000/day each for writes, deletes and lists; 1 GB/account; one write/second per key | 3,000 reads/day, cap 5,000. Eight publishes × four keys + 16 other writes = 48/day, cap 60. Also cap deletes and lists at 60/day each. Values ≤512 KiB with a seven-day TTL yield up to 168 MiB for the projected writes, project storage cap 250 MiB | 75,000 reads/day, 750/day per mutation or list meter, 750 MB stored. Skip KV writes safely when capped. [KV pricing](https://developers.cloudflare.com/kv/platform/pricing/) [KV limits](https://developers.cloudflare.com/kv/platform/limits/) |
+| Worker static assets and cron | 20,000 files per Worker version, 25 MiB/file, five triggers/account | Measure artifact output before deployment, cap at 2,000 files and 10 MiB/file. Use one watchdog trigger only after verification | No new trigger if all five slots are in use. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) |
+| Access and independent monitoring | Zero Trust Free up to 50 users; Healthchecks Hobbyist $0, 20 checks per account and 100 log entries/check | Allow at most five authorized project users initially. Budget two checks for collection and backup. Set intervals/grace for verified schedules and test a missed heartbeat | Stop adding users/checks at the plan limit. Keep monitoring history separately from the durable market archive. [Zero Trust plans](https://www.cloudflare.com/plans/zero-trust-services/) [Healthchecks pricing](https://healthchecks.io/pricing/) [Healthchecks account limits](https://blog.healthchecks.io/2019/02/introducing-projects-on-healthchecks-io/) |
+
+Enforce operation limits with validated body sizes, cursor and date-range bounds, indexed queries, capped batch sizes, bounded retries and pre-launch reservations. Compare estimated charges against D1 `rows_read` and `rows_written` and provider account metrics. Include failed and retried work and reserve the worst case for in-flight work. For storage, include index, staging, and revision growth. Lower route or batch caps, shorten sessions or archive first and defer publication if measurements are above their assumptions. Use the private protected deployment and the last accepted version where available, with visible stale and budget status. Preserve source and accepted history when a quota or write fails.
+
+The shared, persistent PSX ceiling remains 250 actual upstream requests per rolling 24 hours with at least one second spacing where applicable. Reserve before each attempt, including retries, token requests and probes, under one fenced lease and shared cooldown. Bound optional backfill within that same ceiling. The eight slots above cover EOD and leave room only for bounded, explicitly budgeted catch-up. Pause if provenance, quota state, archive capacity or credential authority cannot be verified. A failed heartbeat is an observable monitoring failure. It confers no permission to retry upstream or change the collection schedule. [Requirements R-03, R-06 and R-10](autodev/REQUIREMENTS.md)
+
+## Gemini enablement
+
+Keep Gemini off until M5 independently verifies a model with a Free-tier price and an active, dedicated unbilled project. The master spec's `gemini-3.5-flash-lite` is a candidate. Reserve request slots and estimated tokens atomically in D1 before making a call. Defaults are at most 50 requests/day globally, 5 per user/day, a 30-second user cooldown, one in-flight request/user, 8,000 prompt tokens and 1,500 output tokens per request. Limit the application's RPM, TPM and RPD to measured project entitlements, count timeouts conservatively and reset daily at midnight in `America/Los_Angeles`. A provider 429 triggers a shared cooldown. Unavailable quota state stops AI calls while manual research remains available. [Gemini billing](https://aistudio.google.com/docs/billing) [Gemini pricing](https://aistudio.google.com/docs/pricing) [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
+
+## Billing evidence and operating stops
+
+Account settings and matched usage require private read access. Use this checklist before any proposed enablement. When only the account owner can verify a setting, request the named dashboard check and a redacted confirmation of plan, relevant limits, current usage, and whether spending is blocked. Keep account identifiers, payment details, keys, ping URLs and provider logs out of shared evidence. Recheck provider limits and controls at deployment, at each billing-cycle reset, and after a plan or workload change.
+
+1. **GitHub.** Open [Settings → Billing](https://github.com/settings/billing), check the account plan, included Actions compute and storage, then go to **Budgets and alerts**. Confirm that the account has no valid payment method for additional Actions usage, or verify an account-wide Actions overage budget of $0 with **Stop usage when budget limit is reached**, where GitHub offers that setting. Enable included-usage alerts at 90% and 100%. Check **Usage** across all repositories and verify that no paid runner or cache overage is configured. A notification-only budget cannot stop spend. If a budget was just created, check usage before its start date because it applies prospectively. Keep private jobs paused when a hard stop cannot be verified. [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) [Budget setup](https://docs.github.com/en/billing/how-tos/set-up-budgets) [Budget timing](https://docs.github.com/en/billing/concepts/budgets-and-alerts)
+2. **Cloudflare.** Select the intended account. Under **Manage Account → Billing → Subscriptions** and **Billable Usage**, verify Workers Free and zero project billable usage, and verify Zero Trust Free in the Zero Trust dashboard. Confirm no project paid subscriptions, add-ons, or R2. Verify the effective Worker configuration and dashboard trigger list before deploy/schedule and review the account's current D1, KV, Workers and Access usage. A Workers spend limit excludes subscription fees. Keep the private deploy and triggers off if the plan, protections, or capacity cannot be verified. [Cloudflare billing](https://developers.cloudflare.com/billing/understand/how-billing-works/) [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+3. **Healthchecks.io.** In **Account Settings → Billing**, verify Hobbyist and available room under the shared 20-check limit. Before using a project result, verify its schedule, grace and delivery through the authorized integration using sanitized evidence. [Healthchecks pricing](https://healthchecks.io/pricing/) [Healthchecks FAQ](https://healthchecks.io/faq/)
+4. **Gemini, in M5.** In AI Studio select the project and verify the Free plan in **API Keys** and **Billing**, then confirm there is no linked billing account for that project in Google Cloud Billing. Verify the selected model's active RPM, TPM and RPD on the [AI Studio Active limits page](https://aistudio.google.com/rate-limit). Keep AI disabled if the model or any required quota is unavailable. [Gemini billing](https://aistudio.google.com/docs/billing) [Gemini rate limits](https://aistudio.google.com/docs/rate-limits)
+
+Before starting work that consumes a shared quota, reserve measured headroom for required jobs and competing workloads. At a project cap or an account pause threshold, suspend work that would exceed it, shed optional traffic and retain last verified outputs. Disable the affected dispatch or trigger on exhaustion, including in the provider dashboard where applicable. Resume only after capacity and cost protections are reverified and existing archive and serving state are reconciled. [M0-03 audit evidence](autodev/evidence/M0-03.md)
