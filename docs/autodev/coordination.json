@@ -480,6 +480,13 @@
       "message_id": "d710c5a5658444bb83a69da0d1401bf8",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:34:17Z",
+      "branch": "autodev/m2-02-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M2-02"
     }
   ],
   "mailbox": [
@@ -1018,6 +1025,35 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:33:34Z"
+    },
+    "M2-02": {
+      "base_commit": "d81d37373c479473262402a8dec74330609ee41a",
+      "branch": "autodev/m2-02-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T01:34:17Z",
+      "platform": "antigravity",
+      "quota": "27%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/autodev/checkpoints/M2-02.md",
+          "docs/autodev/evidence/M2-02.md",
+          "services/collector/src/collector/cooldown.py",
+          "services/collector/src/collector/persistent_budget.py",
+          "services/collector/src/collector/probe.py",
+          "services/collector/src/collector/session_token.py",
+          "services/collector/src/collector/vendor/psx_dps/transport.py",
+          "services/collector/tests/test_adversarial_failures.py",
+          "services/collector/tests/test_cooldown.py"
+        ],
+        "resources": [
+          "adapter-contract",
+          "collector-coordination",
+          "psx-live"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:34:17Z"
     }
   }
 }
