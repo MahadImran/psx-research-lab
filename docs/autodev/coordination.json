@@ -922,6 +922,13 @@
       "session": "antigravity-overnight-77ce5d41fc4344c2",
       "status": "REVIEW",
       "task": "M2-04"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:09:13Z",
+      "session": "antigravity-overnight-77ce5d41fc4344c2",
+      "status": "DONE",
+      "task": "M2-04"
     }
   ],
   "mailbox": [
@@ -1410,14 +1417,7 @@
       "to": "antigravity"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:08:54Z",
-    "main_base": "8e5d741e2d193a94f0f0681b7b9ce4bc3df72bda",
-    "note": "Ready for fast-forward integration of reviewed M2-04 head 0d64d2f423b8c0ed12b636798327914d57a85c03",
-    "reviewed_commit": "0d64d2f423b8c0ed12b636798327914d57a85c03",
-    "session": "antigravity-overnight-77ce5d41fc4344c2",
-    "task": "M2-04"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -1987,6 +1987,10 @@
         "note": "Same-SHA CAS manifests, strict schema validation, per-cycle ID/hash refs, corruption backups, and immutability fixes; pytest 179 passed; reviewed code 74ee227"
       },
       "claimed_at": "2026-12-30T06:03:49Z",
+      "completed_at": "2026-12-30T06:09:13Z",
+      "completed_by": "antigravity-overnight-77ce5d41fc4344c2",
+      "integration_evidence": "M2-04 fast-forwarded to main (reviewed code 74ee227, evidence docs/autodev/evidence/M2-04.md); pytest 179 passed; round-2 independent review PASS",
+      "merged_commit": "0d64d2f423b8c0ed12b636798327914d57a85c03",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "74%",
@@ -2009,9 +2013,9 @@
           "archive-contract"
         ]
       },
-      "session": "antigravity-overnight-77ce5d41fc4344c2",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:08:54Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:09:13Z"
     }
   }
 }
