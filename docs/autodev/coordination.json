@@ -1013,6 +1013,13 @@
       "session": "antigravity-overnight-8f822533cffc41e3",
       "status": "REVIEW",
       "task": "M2-06"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:24:14Z",
+      "session": "antigravity-overnight-8f822533cffc41e3",
+      "status": "DONE",
+      "task": "M2-06"
     }
   ],
   "mailbox": [
@@ -1517,14 +1524,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:24:04Z",
-    "main_base": "a847b9e3700c09a83912f9133296c4152c9fddb2",
-    "note": "Integrating reviewed M2-06 (56921f7) to main",
-    "reviewed_commit": "56921f73e40dc9878bdcb951d6603fd55148b776",
-    "session": "antigravity-overnight-8f822533cffc41e3",
-    "task": "M2-06"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2180,6 +2180,10 @@
         "note": "M2-06 reviewed PASS (code 1301332); evidence and checkpoint committed"
       },
       "claimed_at": "2026-12-30T06:20:51Z",
+      "completed_at": "2026-12-30T06:24:14Z",
+      "completed_by": "antigravity-overnight-8f822533cffc41e3",
+      "integration_evidence": "M2-06 fast-forwarded to main (reviewed code 1301332, evidence docs/autodev/evidence/M2-06.md); pytest 202 passed; independent review PASS",
+      "merged_commit": "56921f73e40dc9878bdcb951d6603fd55148b776",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "69%",
@@ -2206,9 +2210,9 @@
           "pipeline-contract"
         ]
       },
-      "session": "antigravity-overnight-8f822533cffc41e3",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:24:04Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:24:14Z"
     }
   }
 }
