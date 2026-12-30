@@ -1181,6 +1181,13 @@
       "session": "antigravity-overnight-6e97fbfb55434a04",
       "status": "REVIEW",
       "task": "M2-10"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:51:16Z",
+      "session": "antigravity-overnight-6e97fbfb55434a04",
+      "status": "DONE",
+      "task": "M2-10"
     }
   ],
   "mailbox": [
@@ -1717,14 +1724,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:51:01Z",
-    "main_base": "284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe",
-    "note": "Integrating independently reviewed M2-10 to main",
-    "reviewed_commit": "f1d5dce1c94cd6adadfdde799900786dacef809c",
-    "session": "antigravity-overnight-6e97fbfb55434a04",
-    "task": "M2-10"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2558,6 +2558,10 @@
         "note": "M2-10 implemented, remediated after Round 1 review, Round 2 PASS, 221/221 pytest passed, measured restore drill 60.21ms"
       },
       "claimed_at": "2026-12-30T06:47:12Z",
+      "completed_at": "2026-12-30T06:51:16Z",
+      "completed_by": "antigravity-overnight-6e97fbfb55434a04",
+      "integration_evidence": "M2-10 merged to main via fast-forward; evidence docs/autodev/evidence/M2-10.md; 221/221 pytest passed; measured restore drill 60.21ms",
+      "merged_commit": "f1d5dce1c94cd6adadfdde799900786dacef809c",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "28%",
@@ -2584,9 +2588,9 @@
           "restore-drill"
         ]
       },
-      "session": "antigravity-overnight-6e97fbfb55434a04",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:51:01Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:51:16Z"
     }
   }
 }
