@@ -964,6 +964,13 @@
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "status": "REVIEW",
       "task": "M2-05"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:19:09Z",
+      "session": "antigravity-overnight-21e4fdde9d3d4da8",
+      "status": "DONE",
+      "task": "M2-05"
     }
   ],
   "mailbox": [
@@ -1460,14 +1467,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:18:53Z",
-    "main_base": "0d64d2f423b8c0ed12b636798327914d57a85c03",
-    "note": "Ready for fast-forward integration of reviewed M2-05",
-    "reviewed_commit": "a847b9e3700c09a83912f9133296c4152c9fddb2",
-    "session": "antigravity-overnight-21e4fdde9d3d4da8",
-    "task": "M2-05"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2077,6 +2077,10 @@
         "note": "Independent semantic dedup, post-manifest atomic commit, and archive recovery implemented and verified; pytest 193 passed; reviewed code b30b0b5"
       },
       "claimed_at": "2026-12-30T06:10:11Z",
+      "completed_at": "2026-12-30T06:19:09Z",
+      "completed_by": "antigravity-overnight-21e4fdde9d3d4da8",
+      "integration_evidence": "M2-05 fast-forwarded to main (reviewed code b30b0b5, evidence docs/autodev/evidence/M2-05.md); pytest 193 passed; round-2 independent review PASS",
+      "merged_commit": "a847b9e3700c09a83912f9133296c4152c9fddb2",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "70%",
@@ -2105,9 +2109,9 @@
           "pipeline-contract"
         ]
       },
-      "session": "antigravity-overnight-21e4fdde9d3d4da8",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:18:53Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:19:09Z"
     }
   }
 }
