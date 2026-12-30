@@ -13,24 +13,37 @@ export function isValidCalendarDate(dateStr: string): boolean {
   );
 }
 
-const TradingDateSchema = z
+export const TradingDateSchema = z
   .string()
   .regex(YYYY_MM_DD_REGEX, 'Must be YYYY-MM-DD')
   .refine(isValidCalendarDate, 'Invalid calendar date');
 
-export const SymbolInfoSchema = z.object({
-  symbol: z.string().trim().min(1).max(20).toUpperCase(),
-  name: z.string(),
-  sector: z.string().optional(),
-  listed: z.boolean().default(true),
-  isIndex: z.boolean().default(false),
-});
+export const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/i;
+export const HEX_DIGEST_REGEX = /^[0-9a-f]{32,128}$/i;
+
+export const UtcIsoDatetimeSchema = z
+  .string()
+  .datetime({ offset: true })
+  .refine(
+    (s) => s.endsWith('Z') || s.endsWith('+00:00') || s.endsWith('-00:00'),
+    'Must be a UTC ISO-8601 timestamp (Z or +00:00)'
+  );
+
+export const SymbolInfoSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(20).toUpperCase(),
+    name: z.string().trim().min(1).max(200),
+    sector: z.string().trim().max(100).optional(),
+    listed: z.boolean().default(true),
+    isIndex: z.boolean().default(false),
+  })
+  .strict();
 
 export type SymbolInfo = z.infer<typeof SymbolInfoSchema>;
 
 export const DailyBarSchema = z
   .object({
-    source: z.string().min(1),
+    source: z.string().trim().min(1).max(64),
     symbol: z.string().trim().min(1).max(20).toUpperCase(),
     tradingDate: TradingDateSchema,
     open: z.number().finite().positive(),
@@ -41,10 +54,11 @@ export const DailyBarSchema = z
     revision: z.number().int().nonnegative().default(0),
     dataGrade: z.enum(['GRADE_A', 'GRADE_B', 'GRADE_C', 'QUARANTINE']).default('GRADE_B'),
     isQuarantined: z.boolean().default(false),
-    quarantineReason: z.string().nullable().optional(),
-    hash: z.string().min(32),
-    fetchedAtUtc: z.string().datetime(),
+    quarantineReason: z.string().max(500).nullable().optional(),
+    hash: z.string().regex(HEX_DIGEST_REGEX, 'Must be a 32-128 character hex digest').toLowerCase(),
+    fetchedAtUtc: UtcIsoDatetimeSchema,
   })
+  .strict()
   .superRefine((bar, ctx) => {
     if (bar.high !== null && bar.low !== null && bar.high < bar.low) {
       ctx.addIssue({
@@ -81,8 +95,9 @@ export const SnapshotObservationSchema = z
     high: z.number().finite().positive().nullable().optional(),
     low: z.number().finite().positive().nullable().optional(),
     volume: z.number().int().nonnegative(),
-    lastUpdated: z.string().optional(),
+    lastUpdated: z.string().max(128).optional(),
   })
+  .strict()
   .superRefine((obs, ctx) => {
     const hasHigh = obs.high !== null && obs.high !== undefined;
     const hasLow = obs.low !== null && obs.low !== undefined;
@@ -127,26 +142,57 @@ export const SnapshotObservationSchema = z
 
 export type SnapshotObservation = z.infer<typeof SnapshotObservationSchema>;
 
-export const MarketSnapshotSchema = z.object({
-  source: z.string().min(1),
-  batchId: z.string().uuid(),
-  tradingDate: TradingDateSchema,
-  fetchedAtUtc: z.string().datetime(),
-  totalSymbols: z.number().int().positive(),
-  observations: z.array(SnapshotObservationSchema),
-  rawSha256: z.string().length(64),
-});
+export const MarketSnapshotSchema = z
+  .object({
+    source: z.string().trim().min(1).max(64),
+    batchId: z.string().uuid(),
+    tradingDate: TradingDateSchema,
+    session: z.string().trim().min(1).max(64).optional(),
+    fetchedAtUtc: UtcIsoDatetimeSchema,
+    totalSymbols: z.number().int().positive(),
+    observations: z.array(SnapshotObservationSchema).max(2000),
+    rawSha256: z.string().regex(SHA256_HEX_REGEX, 'Must be a 64-character hex SHA-256 digest').toLowerCase(),
+    semanticSha256: z
+      .string()
+      .regex(SHA256_HEX_REGEX, 'Must be a 64-character hex SHA-256 digest')
+      .toLowerCase()
+      .optional(),
+  })
+  .strict()
+  .superRefine((snap, ctx) => {
+    if (snap.totalSymbols !== snap.observations.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['totalSymbols'],
+        message: 'totalSymbols must match observations length',
+      });
+    }
+    const seen = new Set<string>();
+    for (let i = 0; i < snap.observations.length; i++) {
+      const sym = snap.observations[i].symbol;
+      if (seen.has(sym)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['observations', i, 'symbol'],
+          message: `Duplicate snapshot observation symbol: ${sym}`,
+        });
+      }
+      seen.add(sym);
+    }
+  });
 
 export type MarketSnapshot = z.infer<typeof MarketSnapshotSchema>;
 
-export const IntradayTickSchema = z.object({
-  symbol: z.string().trim().min(1).max(20).toUpperCase(),
-  sequenceId: z.number().int().nonnegative(), // Preserves duplicate price/vol identical ticks
-  timestampUtc: z.string().datetime(),
-  marketTimeKarachi: z.string().min(1),
-  price: z.number().finite().positive(),
-  volume: z.number().int().nonnegative(),
-});
+export const IntradayTickSchema = z
+  .object({
+    symbol: z.string().trim().min(1).max(20).toUpperCase(),
+    sequenceId: z.number().int().nonnegative(), // Preserves duplicate price/vol identical ticks
+    timestampUtc: UtcIsoDatetimeSchema,
+    marketTimeKarachi: z.string().min(1),
+    price: z.number().finite().positive(),
+    volume: z.number().int().nonnegative(),
+  })
+  .strict();
 
 export type IntradayTick = z.infer<typeof IntradayTickSchema>;
 
@@ -160,8 +206,9 @@ export const IndexDataSchema = z
     low: z.number().finite().positive().nullable().optional(),
     volume: z.number().int().nonnegative(),
     tradingDate: TradingDateSchema,
-    fetchedAtUtc: z.string().datetime(),
+    fetchedAtUtc: UtcIsoDatetimeSchema,
   })
+  .strict()
   .superRefine((idx, ctx) => {
     const hasHigh = idx.high !== null && idx.high !== undefined;
     const hasLow = idx.low !== null && idx.low !== undefined;

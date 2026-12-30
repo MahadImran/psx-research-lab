@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import {
   MAX_UPSTREAM_REQUESTS_PER_24H,
+  MAX_INGEST_BODY_BYTES,
+  INGEST_HMAC_MIN_SECRET_LENGTH,
   AI_QUOTA,
   HealthStatusSchema,
   IngestPayloadSchema,
@@ -11,6 +13,68 @@ import {
   verifyHmacSignature,
   verifyAndRecordNonce,
 } from './middleware/auth';
+
+const CONTENT_LENGTH_REGEX = /^\d+$/;
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+
+async function readBodyWithByteLimit(
+  req: Request,
+  maxBytes: number
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: 400 | 413; reason: string }> {
+  const contentLengthHeader = req.headers.get('Content-Length');
+  if (contentLengthHeader !== null) {
+    const trimmed = contentLengthHeader.trim();
+    if (!CONTENT_LENGTH_REGEX.test(trimmed)) {
+      return { ok: false, status: 400, reason: 'Malformed Content-Length header' };
+    }
+    const declaredLength = Number(trimmed);
+    if (!Number.isSafeInteger(declaredLength) || declaredLength > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        reason: `Request body exceeds maximum allowed size (${maxBytes} bytes)`,
+      };
+    }
+  }
+
+  if (!req.body) {
+    return { ok: true, bytes: new Uint8Array(0) };
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return {
+        ok: false,
+        status: 413,
+        reason: `Request body exceeds maximum allowed size (${maxBytes} bytes)`,
+      };
+    }
+    chunks.push(value);
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, bytes: combined };
+}
+
+function isJsonContentType(header: string | null): boolean {
+  if (!header) return false;
+  const mediaType = header.split(';', 1)[0].trim().toLowerCase();
+  return mediaType === 'application/json';
+}
 
 type Bindings = {
   DB?: D1Database;
@@ -25,8 +89,15 @@ type Bindings = {
 
 const app = new Hono<{ Bindings: Bindings }>();
 
-// Security headers and CORS
-app.use('*', cors());
+// Security headers and CORS (never apply wildcard CORS to /v1/admin/* routes)
+const publicCors = cors();
+app.use('*', async (c, next) => {
+  if (c.req.path.startsWith('/v1/admin/')) {
+    await next();
+    return;
+  }
+  return publicCors(c, next);
+});
 app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
@@ -254,7 +325,7 @@ app.get('/v1/indices/:code', async (c) => {
   return c.json(idx);
 });
 
-// Protected Ingestion Endpoint (Requires Cloudflare Access token + HMAC + Durable Replay Nonce + D1 Persistence)
+// Protected Ingestion Endpoint (Requires Cloudflare Access token + HMAC v2 + Durable Replay Nonce + D1 Persistence)
 app.post('/v1/admin/ingest', async (c) => {
   // 1. Verify Cloudflare Access (Fails closed by default if credentials missing or invalid)
   const accessClientId = c.env?.CLOUDFLARE_CLIENT_ID || c.env?.CF_ACCESS_CLIENT_ID;
@@ -268,140 +339,290 @@ app.post('/v1/admin/ingest', async (c) => {
     return c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403);
   }
 
-  // 2. Verify Ingestion HMAC Secret (No fallback defaults: fails closed if missing)
+  // 2. Verify Ingestion HMAC Secret (No fallback defaults: fails closed if missing or too short)
   const hmacSecret = c.env?.INGEST_HMAC_SECRET;
-  if (!hmacSecret) {
-    return c.json({ error: 'Server Configuration Error', reason: 'INGEST_HMAC_SECRET is not configured on server (fail closed)' }, 500);
+  if (!hmacSecret || hmacSecret.length < INGEST_HMAC_MIN_SECRET_LENGTH) {
+    return c.json(
+      {
+        error: 'Server Configuration Error',
+        reason: 'INGEST_HMAC_SECRET is not configured securely on server (fail closed)',
+      },
+      500
+    );
   }
 
-  // 3. Verify HMAC Signature & Replay Window
-  const rawBody = await c.req.text();
+  // 3. Require Working D1 Database Persistence (Fails closed if DB binding missing)
+  if (!c.env?.DB) {
+    return c.json(
+      {
+        error: 'Server Configuration Error',
+        reason: 'D1 Database binding required for ingestion persistence and replay protection (fail closed)',
+      },
+      500
+    );
+  }
+
+  // 4. Reject unexpected query strings and enforce JSON Content-Type + strict raw byte size limit
+  const requestUrl = new URL(c.req.url);
+  if (requestUrl.search !== '') {
+    return c.json({ error: 'Bad Request', reason: 'Query parameters are not permitted on ingest endpoint' }, 400);
+  }
+
+  const contentType = c.req.header('Content-Type') || null;
+  if (!isJsonContentType(contentType)) {
+    return c.json({ error: 'Unsupported Media Type', reason: 'Content-Type must be application/json' }, 415);
+  }
+
+  const bodyResult = await readBodyWithByteLimit(c.req.raw, MAX_INGEST_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return c.json(
+      { error: bodyResult.status === 413 ? 'Payload Too Large' : 'Bad Request', reason: bodyResult.reason },
+      bodyResult.status
+    );
+  }
+  const rawBodyBytes = bodyResult.bytes;
+  if (rawBodyBytes.byteLength === 0) {
+    return c.json({ error: 'Bad Request', reason: 'Empty request body' }, 400);
+  }
+
+  // 5. Verify HMAC v2 Signature binding method, path, timestamp, nonce, and raw body SHA-256
   const signature = c.req.header('X-Ingest-Signature') || null;
   const timestamp = c.req.header('X-Ingest-Timestamp') || null;
   const nonce = c.req.header('X-Ingest-Nonce') || null;
+  const bodySha256Header = c.req.header('X-Ingest-Body-SHA256') || null;
+  const nowSec = Math.floor(Date.now() / 1000);
 
-  const hmacCheck = await verifyHmacSignature(rawBody, signature, timestamp, nonce, hmacSecret);
-  if (!hmacCheck.valid) {
+  const hmacCheck = await verifyHmacSignature({
+    method: c.req.method,
+    path: requestUrl.pathname,
+    rawBody: rawBodyBytes,
+    signatureHeader: signature,
+    timestampHeader: timestamp,
+    nonceHeader: nonce,
+    bodySha256Header,
+    secret: hmacSecret,
+    nowSec,
+  });
+  if (!hmacCheck.valid || hmacCheck.timestampSec === undefined) {
     return c.json({ error: 'Unauthorized', reason: hmacCheck.reason }, 401);
   }
 
-  // 4. Verify Durable Nonce Replay Protection (Rejects reused nonces)
-  const tsNum = parseInt(timestamp!, 10);
-  const nonceCheck = await verifyAndRecordNonce(nonce!, tsNum, c.env?.KV, c.env?.DB);
+  const tsNum = hmacCheck.timestampSec;
+
+  // 6. Verify Durable Nonce Replay Protection atomically via D1 PRIMARY KEY (Rejects reused nonces)
+  const nonceCheck = await verifyAndRecordNonce(nonce!, tsNum, c.env?.KV, c.env.DB, nowSec);
   if (!nonceCheck.valid) {
+    if (nonceCheck.isServerError) {
+      return c.json({ error: 'Service Unavailable', reason: nonceCheck.reason }, 503);
+    }
     return c.json({ error: 'Unauthorized', reason: nonceCheck.reason }, 401);
   }
 
-  // 5. Require Working D1 Database Persistence (Fails closed if DB binding missing)
-  if (!c.env?.DB) {
-    return c.json({
-      error: 'Server Configuration Error',
-      reason: 'D1 Database binding required for ingestion persistence (fail closed)',
-    }, 500);
+  // 7. Decode strict UTF-8, Parse JSON Object, Validate Schema & Header-to-Body Binding
+  let rawBodyText: string;
+  try {
+    rawBodyText = UTF8_DECODER.decode(rawBodyBytes);
+  } catch {
+    return c.json({ error: 'Bad Request', reason: 'Request body must be valid UTF-8' }, 400);
   }
 
-  // 6. Parse & Validate Payload Schema
+  let json: unknown;
   try {
-    const json = JSON.parse(rawBody);
-    const parsed = IngestPayloadSchema.safeParse(json);
-    if (!parsed.success) {
-      return c.json({ error: 'Invalid Payload', issues: parsed.error.issues }, 400);
-    }
+    json = JSON.parse(rawBodyText);
+  } catch {
+    return c.json({ error: 'Malformed JSON', reason: 'Request body is not valid JSON' }, 400);
+  }
 
-    const { manifest, bars, snapshot, indices, collectorRunId } = parsed.data;
-    const db = c.env.DB;
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) {
+    return c.json({ error: 'Invalid Payload', reason: 'Ingestion payload must be a JSON object' }, 400);
+  }
 
-    // Idempotency check: If this ingestion was already processed and verified, return existing status
+  const parsed = IngestPayloadSchema.safeParse(json);
+  if (!parsed.success) {
+    return c.json({ error: 'Invalid Payload', issues: parsed.error.issues }, 400);
+  }
+
+  const { manifest, bars, snapshot, indices, collectorRunId, timestamp: bodyTimestamp, nonce: bodyNonce } = parsed.data;
+
+  if (bodyTimestamp !== tsNum || bodyNonce !== nonce!) {
+    return c.json(
+      {
+        error: 'Unauthorized',
+        reason: 'Signed HMAC header timestamp/nonce does not match payload envelope',
+      },
+      401
+    );
+  }
+
+  const db = c.env.DB;
+  const expectedRecordsCount = bars.length + (snapshot?.observations.length || 0) + indices.length;
+
+  try {
+    // 8. Idempotency & Batch Identity Conflict Check
     const existingIngest = await db
-      .prepare('SELECT status FROM raw_ingestions WHERE ingestion_id = ?')
+      .prepare(
+        'SELECT status, sha256, source, trading_date, records_count FROM raw_ingestions WHERE ingestion_id = ?'
+      )
       .bind(collectorRunId)
-      .first<{ status: string }>();
+      .first<{
+        status: string;
+        sha256: string;
+        source: string;
+        trading_date: string;
+        records_count: number;
+      }>();
 
-    if (existingIngest && existingIngest.status === 'ACCEPTED') {
-      return c.json({
-        status: 'ACCEPTED',
-        batchId: collectorRunId,
-        message: 'Ingestion already committed and verified (idempotent)',
-        processedBars: bars.length,
-        processedSnapshotObservations: snapshot?.observations.length || 0,
-      });
+    if (existingIngest) {
+      const identityMatches =
+        existingIngest.sha256.toLowerCase() === manifest.payloadSha256.toLowerCase() &&
+        existingIngest.source === manifest.source &&
+        existingIngest.trading_date === manifest.tradingDate &&
+        existingIngest.records_count === expectedRecordsCount;
+
+      if (!identityMatches) {
+        return c.json(
+          {
+            error: 'Conflict',
+            reason: 'collectorRunId already exists with a different batch identity or digest',
+            batchId: collectorRunId,
+          },
+          409
+        );
+      }
+
+      if (existingIngest.status === 'ACCEPTED') {
+        return c.json({
+          status: 'ACCEPTED',
+          idempotent: true,
+          batchId: collectorRunId,
+          message: 'Ingestion already committed and verified (idempotent)',
+          processedBars: bars.length,
+          processedSnapshotObservations: snapshot?.observations.length || 0,
+          processedIndices: indices.length,
+        });
+      }
+
+      if (existingIngest.status !== 'FAILED') {
+        return c.json(
+          {
+            error: 'Conflict',
+            reason: `collectorRunId is currently ${existingIngest.status} and cannot be overwritten`,
+            batchId: collectorRunId,
+          },
+          409
+        );
+      }
     }
 
     const stagingStatements: D1PreparedStatement[] = [];
 
-    // 1. Audit Staging Record: Initially inserted as 'STAGING'
-    stagingStatements.push(
-      db.prepare(
-        `INSERT OR REPLACE INTO raw_ingestions (ingestion_id, source, trading_date, sha256, archive_path, status, records_count, fetched_at_utc)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(
-        collectorRunId,
-        manifest.source,
-        manifest.tradingDate,
-        manifest.payloadSha256,
-        manifest.archivePath || null,
-        'STAGING',
-        bars.length + (snapshot?.observations.length || 0),
-        manifest.generatedAtUtc
-      )
-    );
+    // 1. Audit Staging Record: Never overwrite a conflicting or active row
+    if (existingIngest) {
+      stagingStatements.push(
+        db
+          .prepare(
+            `UPDATE raw_ingestions SET status = 'STAGING', archive_path = ?, fetched_at_utc = ?
+             WHERE ingestion_id = ? AND lower(sha256) = ? AND status = 'FAILED'`
+          )
+          .bind(manifest.archivePath || null, manifest.generatedAtUtc, collectorRunId, manifest.payloadSha256)
+      );
+    } else {
+      stagingStatements.push(
+        db
+          .prepare(
+            `INSERT INTO raw_ingestions (ingestion_id, source, trading_date, sha256, archive_path, status, records_count, fetched_at_utc)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            collectorRunId,
+            manifest.source,
+            manifest.tradingDate,
+            manifest.payloadSha256,
+            manifest.archivePath || null,
+            'STAGING',
+            expectedRecordsCount,
+            manifest.generatedAtUtc
+          )
+      );
+    }
+
+    // Ensure referenced symbols exist to satisfy daily_bars FOREIGN KEY without weakening constraints
+    const seenSymbols = new Set<string>();
+    for (const bar of bars) {
+      if (seenSymbols.has(bar.symbol)) continue;
+      seenSymbols.add(bar.symbol);
+      stagingStatements.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO symbols (symbol, name, is_index, is_active, first_seen_date, last_seen_date)
+             VALUES (?, ?, 0, 1, ?, ?)`
+          )
+          .bind(bar.symbol, bar.symbol, bar.tradingDate, bar.tradingDate)
+      );
+    }
 
     // 2. Stage daily bars with is_active = 0 (unverified until whole transaction completes)
     for (const bar of bars) {
       stagingStatements.push(
-        db.prepare(
-          `INSERT OR REPLACE INTO daily_bars (source, symbol, trading_date, revision, open, high, low, close, volume, is_quarantined, quarantine_reason, data_grade, payload_sha256, fetched_at_utc, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
-        ).bind(
-          bar.source,
-          bar.symbol,
-          bar.tradingDate,
-          bar.revision,
-          bar.open,
-          bar.high,
-          bar.low,
-          bar.close,
-          bar.volume,
-          bar.isQuarantined ? 1 : 0,
-          bar.quarantineReason || null,
-          bar.dataGrade || 'GRADE_B',
-          manifest.payloadSha256,
-          bar.fetchedAtUtc
-        )
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO daily_bars (source, symbol, trading_date, revision, open, high, low, close, volume, is_quarantined, quarantine_reason, data_grade, payload_sha256, fetched_at_utc, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+          )
+          .bind(
+            bar.source,
+            bar.symbol,
+            bar.tradingDate,
+            bar.revision,
+            bar.open,
+            bar.high,
+            bar.low,
+            bar.close,
+            bar.volume,
+            bar.isQuarantined ? 1 : 0,
+            bar.quarantineReason || null,
+            bar.dataGrade || 'GRADE_B',
+            manifest.payloadSha256,
+            bar.fetchedAtUtc
+          )
       );
     }
 
     // 3. Stage snapshot observations with is_active = 0
     if (snapshot) {
       stagingStatements.push(
-        db.prepare(
-          `INSERT OR REPLACE INTO snapshots (batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, 0)`
-        ).bind(
-          snapshot.batchId,
-          snapshot.source,
-          snapshot.tradingDate,
-          snapshot.rawSha256,
-          snapshot.totalSymbols,
-          snapshot.fetchedAtUtc
-        )
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO snapshots (batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, 0)`
+          )
+          .bind(
+            snapshot.batchId,
+            snapshot.source,
+            snapshot.tradingDate,
+            snapshot.rawSha256,
+            snapshot.totalSymbols,
+            snapshot.fetchedAtUtc
+          )
       );
 
       for (const obs of snapshot.observations) {
         stagingStatements.push(
-          db.prepare(
-            `INSERT OR REPLACE INTO snapshot_observations (batch_id, symbol, current_price, change_value, change_percent, volume, high, low)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          ).bind(
-            snapshot.batchId,
-            obs.symbol,
-            obs.current,
-            obs.change,
-            obs.changePercent,
-            obs.volume,
-            obs.high || null,
-            obs.low || null
-          )
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO snapshot_observations (batch_id, symbol, current_price, change_value, change_percent, volume, high, low)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              snapshot.batchId,
+              obs.symbol,
+              obs.current,
+              obs.change,
+              obs.changePercent,
+              obs.volume,
+              obs.high ?? null,
+              obs.low ?? null
+            )
         );
       }
     }
@@ -409,18 +630,20 @@ app.post('/v1/admin/ingest', async (c) => {
     // 4. Upsert index history
     for (const idx of indices) {
       stagingStatements.push(
-        db.prepare(
-          `INSERT OR REPLACE INTO index_history (code, trading_date, current_value, change_value, change_percent, volume, fetched_at_utc)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).bind(
-          idx.code,
-          idx.tradingDate,
-          idx.current,
-          idx.change,
-          idx.changePercent,
-          idx.volume,
-          idx.fetchedAtUtc
-        )
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO index_history (code, trading_date, current_value, change_value, change_percent, volume, fetched_at_utc)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            idx.code,
+            idx.tradingDate,
+            idx.current,
+            idx.change,
+            idx.changePercent,
+            idx.volume,
+            idx.fetchedAtUtc
+          )
       );
     }
 
@@ -431,46 +654,64 @@ app.post('/v1/admin/ingest', async (c) => {
         await db.batch(stagingStatements.slice(i, i + chunkSize));
       }
     } catch (batchErr: any) {
+      const errMsg = String(batchErr?.message || '');
+      if (errMsg.includes('UNIQUE') || errMsg.includes('PRIMARY KEY')) {
+        return c.json(
+          {
+            error: 'Conflict',
+            reason: 'Concurrent ingestion conflict for collectorRunId',
+            batchId: collectorRunId,
+          },
+          409
+        );
+      }
+
       // Mark ingestion failed so incomplete data is never published
       await db
-        .prepare('UPDATE raw_ingestions SET status = ? WHERE ingestion_id = ?')
-        .bind('FAILED', collectorRunId)
+        .prepare("UPDATE raw_ingestions SET status = 'FAILED' WHERE ingestion_id = ? AND status = 'STAGING'")
+        .bind(collectorRunId)
         .run()
         .catch(() => {});
 
-      return c.json({
-        error: 'Persistence Error',
-        reason: 'Database staging batch failed (all records held in unverified state): ' + batchErr.message,
-      }, 500);
+      return c.json(
+        {
+          error: 'Persistence Error',
+          reason: 'Database staging batch failed (all records held in unverified state)',
+        },
+        500
+      );
     }
 
     // 6. Publication Phase: Atomically activate staged data and mark ingestion ACCEPTED
     try {
       const publishStatements: D1PreparedStatement[] = [
         // Activate daily bars staged for this ingestion
-        db.prepare(
-          `UPDATE daily_bars SET is_active = 1 WHERE payload_sha256 = ? AND is_active = 0`
-        ).bind(manifest.payloadSha256),
+        db
+          .prepare(`UPDATE daily_bars SET is_active = 1 WHERE payload_sha256 = ? AND is_active = 0`)
+          .bind(manifest.payloadSha256),
         // Mark raw ingestion ACCEPTED
-        db.prepare(
-          `UPDATE raw_ingestions SET status = 'ACCEPTED' WHERE ingestion_id = ?`
-        ).bind(collectorRunId),
+        db
+          .prepare(`UPDATE raw_ingestions SET status = 'ACCEPTED' WHERE ingestion_id = ?`)
+          .bind(collectorRunId),
       ];
 
       if (snapshot) {
         publishStatements.push(
-          db.prepare(
-            `UPDATE snapshots SET is_active = 1 WHERE batch_id = ? AND is_active = 0`
-          ).bind(snapshot.batchId)
+          db
+            .prepare(`UPDATE snapshots SET is_active = 1 WHERE batch_id = ? AND is_active = 0`)
+            .bind(snapshot.batchId)
         );
       }
 
       await db.batch(publishStatements);
-    } catch (publishErr: any) {
-      return c.json({
-        error: 'Publication Error',
-        reason: 'Staging succeeded but atomic publication failed: ' + publishErr.message,
-      }, 500);
+    } catch {
+      return c.json(
+        {
+          error: 'Publication Error',
+          reason: 'Staging succeeded but atomic publication failed',
+        },
+        500
+      );
     }
 
     // 7. Cache manifest in KV only after atomic publication completes
@@ -484,10 +725,11 @@ app.post('/v1/admin/ingest', async (c) => {
       batchId: collectorRunId,
       processedBars: bars.length,
       processedSnapshotObservations: snapshot?.observations.length || 0,
+      processedIndices: indices.length,
       receivedAtUtc: new Date().toISOString(),
     });
-  } catch (err: any) {
-    return c.json({ error: 'Malformed JSON', details: err.message }, 400);
+  } catch {
+    return c.json({ error: 'Persistence Error', reason: 'Unexpected ingestion persistence error' }, 500);
   }
 });
 
