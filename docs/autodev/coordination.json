@@ -668,6 +668,12 @@
       "at": "2026-12-30T05:36:53Z",
       "message_id": "owner-shared-policy-20261230052511039-codex",
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:36:56Z",
+      "message_id": "owner-policy-gap-20261230053403079-codex",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -900,7 +906,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:36:56Z",
+        "session": "codex-owner-policy"
+      },
       "at": "2026-12-30T05:34:03.079Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-policy-gap-20261230053403079-codex",
