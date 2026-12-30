@@ -7,6 +7,10 @@ description: "Always use for PSX Research Lab implementation, review, remediatio
 
 This repository-local skill is mandatory for this project for Codex and Google Antigravity. Read root AGENTS.md first; its current owner policy wins over historical reports. Read docs/autodev/REQUIREMENTS.md, TASKS.md, STATE.md, HANDOFF.md and AUTONOMOUS_CODING.md. Inspect the actual remote `autodev/coordination` branch and task registry before coding. If invoked as an implementer, follow the lead's assigned task and existing claim; do not independently claim another package.
 
+## Execution preference
+
+Follow the local background development preference in AGENTS.md and docs/autodev/PLATFORM_BRIDGE.md: minimized local apps/CLI, separate task worktrees, headless testing, no desktop takeover, local sanitized status reports when the Mac is actually accessible, and cloud-only production. No invented local access or reciprocal launch success.
+
 ## Lead workflow
 1. Discover actual tools, quota observations, GitHub connectivity, and native subagent capability. Do not equate current token count with remaining subscription quota. If quota unknown, explicitly record UNKNOWN and use short checkpoints. Do not launch a second provider on assumptions: use only supported, authenticated, authorized, free/included operations.
 2. Select the next eligible task with completed dependencies and no conflicting write paths or logical resource locks. Use the Git-backed coordination command/connector described in AUTONOMOUS_CODING.md; claim atomically on the remote coordination branch. Other active platform may claim a disjoint task. Never auto-steal a stale claim without confirming the earlier process has stopped and reconciling its durable checkpoint.
