@@ -1681,6 +1681,14 @@
       "message_id": "37b05c7d7352494c99d8b36ef86b9117",
       "recipient": "antigravity",
       "session": "codex-recovery-lead"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T20:30:00Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 6,
+      "session": "codex-recovery-lead"
     }
   ],
   "mailbox": [
@@ -2018,6 +2026,46 @@
       "from": "codex-conversation-coordinator",
       "id": "reliability-followup-20261230201359249-antigravity",
       "message": "Non-blocking AutoDev reliability follow-up: owner is frustrated by repeated manual intervention. Root cause verified: supervisor stops on ordinary governance inbox pending rather than launching a bounded inbox-only pass; current history-priority notices were corrected by sender, policy revision 5 is still acknowledged, M3-02 is PARTIAL at ceb2921. On next local lead activation, finish a focused recovery fix (one direct workstream, not a redesign): explicit user stop/deadline always wins; routine backlog messages never interrupt running work; while an opt-in run is active, true governance notices checkpoint affected workers, use bounded authenticated included-or-authorized-credit inbox-only sessions to read/ack/apply safe policy, then resume eligible WIP automatically, with actual evidence and no fake ack. Re-evaluate blocked prerequisite tasks only when evidence changes or on explicit restart, not endless retries; distinguish missing-owner access, transient/recoverable errors, quota waits, genuine safety holds, task dependencies and completion. Keep supervisor alive for recoverable waits inside opt-in, with bounded retries/backoff, no AI polling, no duplicate claims, no billing/permission bypass. Escalate only genuinely owner-only missing access, payment, rights, or unsafe irreversible action; precise stop reasons and handoffs. Implement/test/install/restart through the existing local coordinator at a safe point, not inside product scope, and do not repeat completed tests unnecessarily. Preserve M3-02 checkpoint and finish product work. No new blocking governance notice or activation implied by this message.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:17:43Z",
+      "from": "codex-recovery-lead",
+      "id": "37b05c7d7352494c99d8b36ef86b9117",
+      "message": "Codex is taking the owner-authorized AutoDev unattended-recovery maintenance work on a separate governance branch. Both-provider supervisor is stopped; M3-02 remains safely PARTIAL at ceb2921. Scope is supervisor/coordinator, focused regression tests, and corresponding operator docs. A bounded independent review will follow; no product claim or billing change.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:22:47.558Z",
+      "from": "codex-conversation-coordinator",
+      "id": "research-pypsx-20261230202247558-codex",
+      "message": "Nonblocking research lead for existing historical backfill work (no task claim, no policy change or pause): owner discovered pyPSX. Official coverage https://docs.pypsx.com/data-coverage/ advertises daily OHLCV from 1998-06-30 across ~1,500 current/delisted symbols, raw/adjusted/total-return variants, actions from 1999, announcements since 2004, annual financials since 2008, dated index membership since 2017, minute candles since 2025-10-20. Free paper-key plan https://pypsx.com/pricing; REST docs https://docs.pypsx.com/api-historical-data/ (2 units per daily series page, 120 units/min with 60 burst; max 10k rows/page); prefer transparent read-only HTTP adapter over compiled SDK. Terms https://pypsx.com/terms and https://docs.pypsx.com/faq/ restrict bulk redistribution; verify permitted private persistence, public display/derived outputs and retention with provider before bulk harvesting/publishing. No paid plan, trades, or data licence assumptions. In existing M3-05 planning, evaluate this as a separately attributed historical source, verify samples against official PSX, map symbol history, splits, dividends, point-in-time data, quarantine discrepant records, preserve separate request limits and free storage budgets. Keep current collector/cutover intact. No authenticated test yet; missing paper key should not block unrelated work. Do not open a new governance workstream for this note.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:22:47.558Z",
+      "from": "codex-conversation-coordinator",
+      "id": "research-pypsx-20261230202247558-antigravity",
+      "message": "Nonblocking research lead for existing historical backfill work (no task claim, no policy change or pause): owner discovered pyPSX. Official coverage https://docs.pypsx.com/data-coverage/ advertises daily OHLCV from 1998-06-30 across ~1,500 current/delisted symbols, raw/adjusted/total-return variants, actions from 1999, announcements since 2004, annual financials since 2008, dated index membership since 2017, minute candles since 2025-10-20. Free paper-key plan https://pypsx.com/pricing; REST docs https://docs.pypsx.com/api-historical-data/ (2 units per daily series page, 120 units/min with 60 burst; max 10k rows/page); prefer transparent read-only HTTP adapter over compiled SDK. Terms https://pypsx.com/terms and https://docs.pypsx.com/faq/ restrict bulk redistribution; verify permitted private persistence, public display/derived outputs and retention with provider before bulk harvesting/publishing. No paid plan, trades, or data licence assumptions. In existing M3-05 planning, evaluate this as a separately attributed historical source, verify samples against official PSX, map symbol history, splits, dividends, point-in-time data, quarantine discrepant records, preserve separate request limits and free storage budgets. Keep current collector/cutover intact. No authenticated test yet; missing paper key should not block unrelated work. Do not open a new governance workstream for this note.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:26:17.556Z",
+      "from": "codex-conversation-coordinator",
+      "id": "research-pypsx-owner-only-20261230202617556-codex",
+      "message": "Nonblocking owner product clarification to existing pyPSX/history research: PSX Research Lab is personal, noncommercial research and public portfolio evidence, not a market-data redistribution service. Keep existing direct PSX crawler as primary ongoing market-day/live/EOD collector; use pyPSX free paper-key read-only REST as supplemental deep historical backfill and bounded overlapping-data cross-check, not replacement. Keep provider records and exact raw evidence separate; compare like-for-like unadjusted daily OHLCV (normalise dates, currency, ticker aliases, volume and corporate actions); compare adjusted and total-return series separately; flag/quarantine discrepancies, do not silently overwrite or fabricate. Preserve provenance, as-of dates, archive validation, request limits, cloud quotas, and current gates. Real datasets, charts and data-bearing research APIs should be owner-only via existing Cloudflare Access/server-side controls; public source, documentation and synthetic demo can evidence capability without exposing licensed data. pyPSX terms https://pypsx.com/terms and FAQ https://docs.pypsx.com/faq/ restrict bulk redistribution; PSX https://www.psx.com.pk/psx/product-and-services/data-services-vending also restricts disseminating market data. Personal API research fits advertised use; verify durable bulk retention/permissions as needed, no public disclosure without rights, no trades/paid service. Missing key/rights uncertainty should not block unrelated product work. Incorporate in already planned M3-05, with no new governance event or takeover.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:26:17.556Z",
+      "from": "codex-conversation-coordinator",
+      "id": "research-pypsx-owner-only-20261230202617556-antigravity",
+      "message": "Nonblocking owner product clarification to existing pyPSX/history research: PSX Research Lab is personal, noncommercial research and public portfolio evidence, not a market-data redistribution service. Keep existing direct PSX crawler as primary ongoing market-day/live/EOD collector; use pyPSX free paper-key read-only REST as supplemental deep historical backfill and bounded overlapping-data cross-check, not replacement. Keep provider records and exact raw evidence separate; compare like-for-like unadjusted daily OHLCV (normalise dates, currency, ticker aliases, volume and corporate actions); compare adjusted and total-return series separately; flag/quarantine discrepancies, do not silently overwrite or fabricate. Preserve provenance, as-of dates, archive validation, request limits, cloud quotas, and current gates. Real datasets, charts and data-bearing research APIs should be owner-only via existing Cloudflare Access/server-side controls; public source, documentation and synthetic demo can evidence capability without exposing licensed data. pyPSX terms https://pypsx.com/terms and FAQ https://docs.pypsx.com/faq/ restrict bulk redistribution; PSX https://www.psx.com.pk/psx/product-and-services/data-services-vending also restricts disseminating market data. Personal API research fits advertised use; verify durable bulk retention/permissions as needed, no public disclosure without rights, no trades/paid service. Missing key/rights uncertainty should not block unrelated product work. Incorporate in already planned M3-05, with no new governance event or takeover.",
       "to": "antigravity"
     },
     {
@@ -2462,42 +2510,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T20:17:43Z",
+      "at": "2026-12-30T20:30:00Z",
+      "decision_revision": 6,
       "from": "codex-recovery-lead",
-      "id": "37b05c7d7352494c99d8b36ef86b9117",
-      "message": "Codex is taking the owner-authorized AutoDev unattended-recovery maintenance work on a separate governance branch. Both-provider supervisor is stopped; M3-02 remains safely PARTIAL at ceb2921. Scope is supervisor/coordinator, focused regression tests, and corresponding operator docs. A bounded independent review will follow; no product claim or billing change.",
-      "to": "antigravity"
-    },
-    {
-      "ack": null,
-      "at": "2026-12-30T20:22:47.558Z",
-      "from": "codex-conversation-coordinator",
-      "id": "research-pypsx-20261230202247558-codex",
-      "message": "Nonblocking research lead for existing historical backfill work (no task claim, no policy change or pause): owner discovered pyPSX. Official coverage https://docs.pypsx.com/data-coverage/ advertises daily OHLCV from 1998-06-30 across ~1,500 current/delisted symbols, raw/adjusted/total-return variants, actions from 1999, announcements since 2004, annual financials since 2008, dated index membership since 2017, minute candles since 2025-10-20. Free paper-key plan https://pypsx.com/pricing; REST docs https://docs.pypsx.com/api-historical-data/ (2 units per daily series page, 120 units/min with 60 burst; max 10k rows/page); prefer transparent read-only HTTP adapter over compiled SDK. Terms https://pypsx.com/terms and https://docs.pypsx.com/faq/ restrict bulk redistribution; verify permitted private persistence, public display/derived outputs and retention with provider before bulk harvesting/publishing. No paid plan, trades, or data licence assumptions. In existing M3-05 planning, evaluate this as a separately attributed historical source, verify samples against official PSX, map symbol history, splits, dividends, point-in-time data, quarantine discrepant records, preserve separate request limits and free storage budgets. Keep current collector/cutover intact. No authenticated test yet; missing paper key should not block unrelated work. Do not open a new governance workstream for this note.",
+      "id": "c7da2b69863c440ea1c98d43602469a8",
+      "message": "Read the shared owner decision log and acknowledge revision 6 before new work.",
       "to": "codex"
     },
     {
       "ack": null,
-      "at": "2026-12-30T20:22:47.558Z",
-      "from": "codex-conversation-coordinator",
-      "id": "research-pypsx-20261230202247558-antigravity",
-      "message": "Nonblocking research lead for existing historical backfill work (no task claim, no policy change or pause): owner discovered pyPSX. Official coverage https://docs.pypsx.com/data-coverage/ advertises daily OHLCV from 1998-06-30 across ~1,500 current/delisted symbols, raw/adjusted/total-return variants, actions from 1999, announcements since 2004, annual financials since 2008, dated index membership since 2017, minute candles since 2025-10-20. Free paper-key plan https://pypsx.com/pricing; REST docs https://docs.pypsx.com/api-historical-data/ (2 units per daily series page, 120 units/min with 60 burst; max 10k rows/page); prefer transparent read-only HTTP adapter over compiled SDK. Terms https://pypsx.com/terms and https://docs.pypsx.com/faq/ restrict bulk redistribution; verify permitted private persistence, public display/derived outputs and retention with provider before bulk harvesting/publishing. No paid plan, trades, or data licence assumptions. In existing M3-05 planning, evaluate this as a separately attributed historical source, verify samples against official PSX, map symbol history, splits, dividends, point-in-time data, quarantine discrepant records, preserve separate request limits and free storage budgets. Keep current collector/cutover intact. No authenticated test yet; missing paper key should not block unrelated work. Do not open a new governance workstream for this note.",
-      "to": "antigravity"
-    },
-    {
-      "ack": null,
-      "at": "2026-12-30T20:26:17.556Z",
-      "from": "codex-conversation-coordinator",
-      "id": "research-pypsx-owner-only-20261230202617556-codex",
-      "message": "Nonblocking owner product clarification to existing pyPSX/history research: PSX Research Lab is personal, noncommercial research and public portfolio evidence, not a market-data redistribution service. Keep existing direct PSX crawler as primary ongoing market-day/live/EOD collector; use pyPSX free paper-key read-only REST as supplemental deep historical backfill and bounded overlapping-data cross-check, not replacement. Keep provider records and exact raw evidence separate; compare like-for-like unadjusted daily OHLCV (normalise dates, currency, ticker aliases, volume and corporate actions); compare adjusted and total-return series separately; flag/quarantine discrepancies, do not silently overwrite or fabricate. Preserve provenance, as-of dates, archive validation, request limits, cloud quotas, and current gates. Real datasets, charts and data-bearing research APIs should be owner-only via existing Cloudflare Access/server-side controls; public source, documentation and synthetic demo can evidence capability without exposing licensed data. pyPSX terms https://pypsx.com/terms and FAQ https://docs.pypsx.com/faq/ restrict bulk redistribution; PSX https://www.psx.com.pk/psx/product-and-services/data-services-vending also restricts disseminating market data. Personal API research fits advertised use; verify durable bulk retention/permissions as needed, no public disclosure without rights, no trades/paid service. Missing key/rights uncertainty should not block unrelated product work. Incorporate in already planned M3-05, with no new governance event or takeover.",
-      "to": "codex"
-    },
-    {
-      "ack": null,
-      "at": "2026-12-30T20:26:17.556Z",
-      "from": "codex-conversation-coordinator",
-      "id": "research-pypsx-owner-only-20261230202617556-antigravity",
-      "message": "Nonblocking owner product clarification to existing pyPSX/history research: PSX Research Lab is personal, noncommercial research and public portfolio evidence, not a market-data redistribution service. Keep existing direct PSX crawler as primary ongoing market-day/live/EOD collector; use pyPSX free paper-key read-only REST as supplemental deep historical backfill and bounded overlapping-data cross-check, not replacement. Keep provider records and exact raw evidence separate; compare like-for-like unadjusted daily OHLCV (normalise dates, currency, ticker aliases, volume and corporate actions); compare adjusted and total-return series separately; flag/quarantine discrepancies, do not silently overwrite or fabricate. Preserve provenance, as-of dates, archive validation, request limits, cloud quotas, and current gates. Real datasets, charts and data-bearing research APIs should be owner-only via existing Cloudflare Access/server-side controls; public source, documentation and synthetic demo can evidence capability without exposing licensed data. pyPSX terms https://pypsx.com/terms and FAQ https://docs.pypsx.com/faq/ restrict bulk redistribution; PSX https://www.psx.com.pk/psx/product-and-services/data-services-vending also restricts disseminating market data. Personal API research fits advertised use; verify durable bulk retention/permissions as needed, no public disclosure without rights, no trades/paid service. Missing key/rights uncertainty should not block unrelated product work. Incorporate in already planned M3-05, with no new governance event or takeover.",
+      "at": "2026-12-30T20:30:00Z",
+      "decision_revision": 6,
+      "from": "codex-recovery-lead",
+      "id": "fae3ffe74f274211b247b96d87b537a8",
+      "message": "Read the shared owner decision log and acknowledge revision 6 before new work.",
       "to": "antigravity"
     }
   ],
@@ -2557,10 +2583,20 @@
         "revision": 5,
         "session": "codex-coordinator-m302-restart",
         "source": "owner-fr23-evidence-20261230151105670-codex"
+      },
+      {
+        "at": "2026-12-30T20:30:00Z",
+        "hold": false,
+        "note": "Owner authorized applying the queued unattended-recovery fix and resuming the opt-in run with both providers. The independently reviewed release uses bounded, verified governance passes inside the supervisor, keeps routine backlog non-blocking, and retains existing funding, STOP_ALL, dependency, and private deployment safeguards. Both leads must verify this revision before product claims. Handle routine recovery without owner routing.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 6,
+        "session": "codex-recovery-lead",
+        "source": "owner-unattended-recovery-resume-20261230"
       }
     ],
     "hold": false,
-    "revision": 5
+    "revision": 6
   },
   "schema": 1,
   "tasks": {
