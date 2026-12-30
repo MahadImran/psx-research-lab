@@ -541,7 +541,15 @@ def test_pipeline_fails_closed_when_snapshot_payload_is_malformed_structure(tmp_
 
     with patch.object(mock_hc, "ping_fail") as mock_fail, \
          patch.object(mock_hc, "ping_success") as mock_success:
-        res = pipeline.run(force=True, dry_run=True)
+        res_dry = pipeline.run(force=True, dry_run=True)
+
+    assert res_dry["status"] == "SOURCE_MALFORMED"
+    mock_fail.assert_not_called()
+    mock_success.assert_not_called()
+
+    with patch.object(mock_hc, "ping_fail") as mock_fail, \
+         patch.object(mock_hc, "ping_success") as mock_success:
+        res = pipeline.run(force=True, dry_run=False)
 
     assert res["status"] == "SOURCE_MALFORMED"
     mock_fail.assert_called_once()
@@ -1170,3 +1178,234 @@ def test_malformed_indices_after_snapshot_archive_records_pending_manifest(tmp_p
     mock_fail.assert_called_once()
     assert coord.semantic_hashes == {}
     assert len(coord.get_pending_cycles()) == 1
+
+
+# ---------------------------------------------------------------------------
+# M2-06: Status semantics, Healthchecks truthfulness, CLI exit codes & creds
+# ---------------------------------------------------------------------------
+
+def test_dry_run_status_and_no_healthchecks_heartbeat(tmp_path):
+    """Dry run with valid data must return DRY_RUN, never ARCHIVE_COMMITTED_INGEST_PENDING, and emit no pings."""
+    coord = PersistentCoordinator(token=None, local_state_file=str(tmp_path / "s.json"), daily_limit=250, require_remote=False)
+    archive = DurableArchiveManager(token=None, local_archive_dir=str(tmp_path / "a"), require_remote=False)
+    hc = HealthchecksNotifier(ping_url="https://hc-ping.com/12345678-1234-1234-1234-123456789012")
+
+    adapter = MagicMock()
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="snapshot",
+        data={"rows": [{"symbol": "OGDC", "current": 136.0, "volume": 100}]},
+        raw_sha256="a" * 64,
+        record_count=1,
+        duration_ms=10.0,
+    )
+    adapter.get_indices.return_value = UpstreamResponse(
+        source="psx-dps",
+        endpoint="indices",
+        data=[{"code": "KSE100", "current": 85000.0, "volume": 1000}],
+        raw_sha256="b" * 64,
+        record_count=1,
+        duration_ms=10.0,
+    )
+
+    p = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=archive, healthchecks=hc)
+    with patch.object(hc, "ping_start") as m_start, \
+         patch.object(hc, "ping_success") as m_ok, \
+         patch.object(hc, "ping_fail") as m_fail, \
+         patch.object(hc, "ping_skip") as m_skip:
+        res = p.run(force=True, dry_run=True)
+
+    assert res["status"] == "DRY_RUN"
+    assert res["dryRun"] is True
+    assert res["ingestStatus"] == "DRY_RUN"
+    assert res["archivedFiles"] == []
+    m_start.assert_not_called()
+    m_ok.assert_not_called()
+    m_fail.assert_not_called()
+    m_skip.assert_not_called()
+
+
+def test_dry_run_unchanged_and_no_data_statuses(tmp_path):
+    """Dry run distinguishes DRY_RUN_UNCHANGED and NO_DATA without emitting Healthchecks pings."""
+    coord = PersistentCoordinator(token=None, local_state_file=str(tmp_path / "s.json"), daily_limit=250, require_remote=False)
+    archive = DurableArchiveManager(token=None, local_archive_dir=str(tmp_path / "a"), require_remote=False)
+    hc = HealthchecksNotifier(ping_url="https://hc-ping.com/12345678-1234-1234-1234-123456789012")
+    adapter = MagicMock()
+    adapter.get_indices.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="indices", data=[], raw_sha256="0" * 64, record_count=0, duration_ms=5.0,
+    )
+
+    # First: empty snapshot -> NO_DATA in dry run
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="snapshot", data={"rows": []}, raw_sha256="0" * 64, record_count=0, duration_ms=5.0,
+    )
+    p = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=archive, healthchecks=hc)
+    with patch.object(hc, "ping_success") as m_ok, patch.object(hc, "ping_fail") as m_fail:
+        res_empty = p.run(force=True, dry_run=True)
+    assert res_empty["status"] == "NO_DATA"
+    m_ok.assert_not_called()
+    m_fail.assert_not_called()
+
+    # Second: seed a real archive, then dry run with same data -> DRY_RUN_UNCHANGED
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="snapshot",
+        data={"rows": [{"symbol": "OGDC", "current": 136.0, "volume": 100}]},
+        raw_sha256="a" * 64, record_count=1, duration_ms=5.0,
+    )
+    with patch("collector.pipeline.MarketCalendar.get_market_session", return_value=("REGULAR_SESSION", True)):
+        p.run(force=False, dry_run=False)
+        with patch.object(hc, "ping_start") as m_start, patch.object(hc, "ping_success") as m_ok:
+            res_unchanged = p.run(force=False, dry_run=True)
+    assert res_unchanged["status"] == "DRY_RUN_UNCHANGED"
+    m_start.assert_not_called()
+    m_ok.assert_not_called()
+
+
+def test_empty_payload_returns_no_data_and_pings_fail(tmp_path):
+    """Non-dry-run empty snapshot + empty indices must return NO_DATA and ping_fail, never ping_success."""
+    coord = PersistentCoordinator(token=None, local_state_file=str(tmp_path / "s.json"), daily_limit=250, require_remote=False)
+    archive = DurableArchiveManager(token=None, local_archive_dir=str(tmp_path / "a"), require_remote=False)
+    hc = HealthchecksNotifier(ping_url="https://hc-ping.com/12345678-1234-1234-1234-123456789012")
+
+    adapter = MagicMock()
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="snapshot", data={"rows": []}, raw_sha256="0" * 64, record_count=0, duration_ms=5.0,
+    )
+    adapter.get_indices.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="indices", data=[], raw_sha256="0" * 64, record_count=0, duration_ms=5.0,
+    )
+
+    p = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=archive, healthchecks=hc)
+    with patch.object(hc, "ping_fail") as m_fail, patch.object(hc, "ping_success") as m_ok:
+        res = p.run(force=True, dry_run=False)
+
+    assert res["status"] == "NO_DATA"
+    assert res["archivedFiles"] == []
+    m_fail.assert_called_once()
+    m_ok.assert_not_called()
+
+
+def test_archive_committed_ingest_pending_uses_configured_budget_limit(tmp_path):
+    """When ingest is not configured and archive succeeds, status is ARCHIVE_COMMITTED_INGEST_PENDING with truthful summary."""
+    coord = PersistentCoordinator(token=None, local_state_file=str(tmp_path / "s.json"), daily_limit=120, require_remote=False)
+    archive = DurableArchiveManager(token=None, local_archive_dir=str(tmp_path / "a"), require_remote=False)
+    hc = HealthchecksNotifier(ping_url="https://hc-ping.com/12345678-1234-1234-1234-123456789012")
+    ingest = MagicMock()
+    ingest.api_url = ""
+
+    adapter = MagicMock()
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="snapshot",
+        data={"rows": [{"symbol": "OGDC", "current": 136.0, "volume": 100}]},
+        raw_sha256="a" * 64, record_count=1, duration_ms=5.0,
+    )
+    adapter.get_indices.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="indices", data=[], raw_sha256="0" * 64, record_count=0, duration_ms=5.0,
+    )
+
+    p = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=archive, healthchecks=hc, ingest_client=ingest)
+    with patch.object(hc, "ping_success") as m_ok:
+        res = p.run(force=True, dry_run=False)
+
+    assert res["status"] == "ARCHIVE_COMMITTED_INGEST_PENDING"
+    assert res["ingestStatus"] == "NOT_CONFIGURED"
+    summary = m_ok.call_args[0][0]
+    assert "ARCHIVE_COMMITTED_INGEST_PENDING" in summary
+    assert "ingest=NOT_CONFIGURED" in summary
+    assert "/120" in summary
+
+
+def test_bad_repository_credentials_archive_and_remote_state(tmp_path):
+    """ArchiveCredentialsError returns ARCHIVE_FAILED with ping_fail; RemoteStateError pings fail and re-raises."""
+    from collector.archive import ArchiveCredentialsError
+    from collector.persistent_budget import RemoteStateError
+
+    coord = PersistentCoordinator(token=None, local_state_file=str(tmp_path / "s.json"), daily_limit=250, require_remote=False)
+    hc = HealthchecksNotifier(ping_url="https://hc-ping.com/12345678-1234-1234-1234-123456789012")
+
+    # 1. RemoteStateError during lease acquisition
+    p_remote = CollectorPipeline(coordinator=coord, healthchecks=hc)
+    with patch("collector.calendar.MarketCalendar.should_scheduled_collector_run", return_value=(True, "active")), \
+         patch.object(coord, "acquire_lease_and_sync", side_effect=RemoteStateError("401 Bad credentials")), \
+         patch.object(hc, "ping_fail") as m_fail, \
+         patch.object(hc, "ping_success") as m_ok:
+        with pytest.raises(RemoteStateError):
+            p_remote.run(force=False, dry_run=False)
+    m_fail.assert_called_once()
+    m_ok.assert_not_called()
+
+    # 2. ArchiveCredentialsError during snapshot commit
+    mock_archive = MagicMock()
+    mock_archive.stage_locally.return_value = ("raw/2026/12/30/file.json.gz", b"x", "h", 1)
+    mock_archive.commit_file_to_archive.side_effect = ArchiveCredentialsError("DATA_REPO_TOKEN rejected (HTTP 403)")
+    adapter = MagicMock()
+    adapter.get_snapshot.return_value = UpstreamResponse(
+        source="psx-dps", endpoint="snapshot",
+        data={"rows": [{"symbol": "OGDC", "current": 136.0, "volume": 100}]},
+        raw_sha256="a" * 64, record_count=1, duration_ms=5.0,
+    )
+    p_cred = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=mock_archive, healthchecks=hc)
+    with patch.object(hc, "ping_fail") as m_fail, patch.object(hc, "ping_success") as m_ok:
+        res = p_cred.run(force=True, dry_run=False)
+    assert res["status"] == "ARCHIVE_FAILED"
+    assert "DATA_REPO_TOKEN" in res["error"]
+    m_fail.assert_called_once()
+    m_ok.assert_not_called()
+
+
+def test_cli_exit_codes_and_redacted_credential_errors(capsys, monkeypatch):
+    """CLI cmd_run maps statuses to accurate exit codes and redacts secret env values on fatal errors."""
+    import argparse
+    import json
+    from collector import cli
+    from collector.persistent_budget import RemoteStateError
+
+    args = argparse.Namespace(force=False, force_eod=False, dry_run=False)
+
+    for ok_status in (
+        "FULLY_SUCCESSFUL_CYCLE",
+        "DATA_UNCHANGED",
+        "ARCHIVE_COMMITTED_INGEST_PENDING",
+        "DRY_RUN",
+        "DRY_RUN_UNCHANGED",
+        "MARKET_CLOSED",
+        "SKIPPED_LEASE_CONFLICT",
+        "SOURCE_COOLDOWN",
+    ):
+        with patch.object(cli, "CollectorPipeline") as mock_cls:
+            mock_cls.return_value.run.return_value = {"status": ok_status}
+            with pytest.raises(SystemExit) as exc:
+                cli.cmd_run(args)
+            assert exc.value.code == 0, f"Expected exit 0 for {ok_status}"
+        capsys.readouterr()
+
+    for fail_status in (
+        "NO_DATA",
+        "ALL_ROWS_QUARANTINED",
+        "SOURCE_MALFORMED",
+        "SOURCE_UNAVAILABLE",
+        "ARCHIVE_FAILED",
+        "PARTIAL_ARCHIVE_FAILED",
+        "PARTIAL_RECOVERY_FAILED",
+        "INGEST_FAILED",
+        "BUDGET_EXHAUSTED",
+    ):
+        with patch.object(cli, "CollectorPipeline") as mock_cls:
+            mock_cls.return_value.run.return_value = {"status": fail_status}
+            with pytest.raises(SystemExit) as exc:
+                cli.cmd_run(args)
+            assert exc.value.code == 1, f"Expected exit 1 for {fail_status}"
+        capsys.readouterr()
+
+    secret_token = "ghp_SUPER_SECRET_REPO_TOKEN_12345"
+    monkeypatch.setenv("DATA_REPO_TOKEN", secret_token)
+    with patch.object(cli, "CollectorPipeline") as mock_cls:
+        mock_cls.return_value.run.side_effect = RemoteStateError(f"Auth failed with token {secret_token}")
+        with pytest.raises(SystemExit) as exc:
+            cli.cmd_run(args)
+        assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert secret_token not in out
+    parsed = json.loads(out)
+    assert parsed["status"] == "REMOTE_STATE_ERROR"
+    assert "[REDACTED]" in parsed["error"]

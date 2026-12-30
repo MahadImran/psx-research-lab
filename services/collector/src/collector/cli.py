@@ -10,11 +10,30 @@ Commands:
 import argparse
 import json
 import logging
+import os
 import sys
 
+from .archive import ArchiveCredentialsError
 from .calendar import MarketCalendar
 from .pipeline import CollectorPipeline
-from .persistent_budget import PersistentCoordinator
+from .persistent_budget import PersistentCoordinator, RemoteStateError
+
+
+_SECRET_ENV_KEYS = (
+    "DATA_REPO_TOKEN",
+    "INGEST_HMAC_SECRET",
+    "HEALTHCHECKS_PING_URL",
+    "CLOUDFLARE_CLIENT_SECRET",
+)
+
+
+def _redact_secrets(text: str) -> str:
+    sanitized = str(text)
+    for key in _SECRET_ENV_KEYS:
+        val = os.environ.get(key, "")
+        if val:
+            sanitized = sanitized.replace(val, "[REDACTED]")
+    return sanitized
 
 
 def setup_logging(verbose: bool = False):
@@ -43,9 +62,16 @@ def cmd_calendar(args):
 
 
 def cmd_budget(args):
-    coord = PersistentCoordinator()
-    state = coord.load_remote_state()
-    remaining = coord.get_remaining_requests()
+    try:
+        coord = PersistentCoordinator()
+        state = coord.load_remote_state()
+        remaining = coord.get_remaining_requests()
+    except RemoteStateError as e:
+        print(json.dumps({
+            "status": "REMOTE_STATE_ERROR",
+            "error": _redact_secrets(str(e)),
+        }, indent=2))
+        sys.exit(1)
 
     print(json.dumps({
         "runner_id": coord.runner_id,
@@ -59,16 +85,32 @@ def cmd_budget(args):
 
 def cmd_run(args):
     pipeline = CollectorPipeline()
-    result = pipeline.run(
-        force=args.force,
-        force_eod=args.force_eod,
-        dry_run=args.dry_run,
-    )
+    try:
+        result = pipeline.run(
+            force=args.force,
+            force_eod=args.force_eod,
+            dry_run=args.dry_run,
+        )
+    except ArchiveCredentialsError as e:
+        print(json.dumps({
+            "status": "ARCHIVE_FAILED",
+            "error": _redact_secrets(str(e)),
+        }, indent=2))
+        sys.exit(1)
+    except RemoteStateError as e:
+        print(json.dumps({
+            "status": "REMOTE_STATE_ERROR",
+            "error": _redact_secrets(str(e)),
+        }, indent=2))
+        sys.exit(1)
+
     print(json.dumps(result, indent=2, default=str))
     valid_success_statuses = (
         "FULLY_SUCCESSFUL_CYCLE",
         "DATA_UNCHANGED",
         "ARCHIVE_COMMITTED_INGEST_PENDING",
+        "DRY_RUN",
+        "DRY_RUN_UNCHANGED",
         "MARKET_CLOSED",
         "SKIPPED_LEASE_CONFLICT",
         "SOURCE_COOLDOWN",

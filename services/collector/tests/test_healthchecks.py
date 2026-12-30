@@ -75,3 +75,60 @@ def test_healthchecks_fails_open_on_network_error():
         assert hc.ping_start() is False
         assert hc.ping_success("summary") is False
         assert hc.ping_fail("err") is False
+
+
+def test_healthchecks_redacts_bare_uuid_and_slug_and_body(caplog):
+    secret_uuid = "9f8e7d6c-5b4a-3210-fedc-ba9876543210"
+    secret_key = "supersecretpingkey99"
+    hc_uuid = HealthchecksNotifier(ping_url=f"https://hc-ping.com/{secret_uuid}")
+    hc_slug = HealthchecksNotifier(ping_url=f"https://hc-ping.com/{secret_key}/psx-collector?token=abc123")
+
+    with caplog.at_level(logging.WARNING):
+        with patch("urllib.request.urlopen", side_effect=OSError(f"bad token {secret_uuid}")):
+            assert hc_uuid.ping_start() is False
+        with patch("urllib.request.urlopen", side_effect=OSError(f"bad key {secret_key} token=abc123")):
+            assert hc_slug.ping_fail(f"error referencing {secret_key}") is False
+
+    assert secret_uuid not in caplog.text
+    assert secret_key not in caplog.text
+    assert "abc123" not in caplog.text
+    assert "[REDACTED]" in caplog.text
+
+    # Verify outbound request bodies also redact embedded secrets
+    with patch("urllib.request.urlopen") as mock_urlopen:
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_urlopen.return_value.__enter__.return_value = mock_resp
+
+        hc_uuid.ping_success(f"ok {secret_uuid}")
+        assert secret_uuid.encode("utf-8") not in mock_urlopen.call_args[0][0].data
+
+        hc_uuid.ping_skip(f"skipped {secret_uuid}")
+        assert secret_uuid.encode("utf-8") not in mock_urlopen.call_args[0][0].data
+
+        hc_slug.ping_fail(f"failed {secret_key}")
+        assert secret_key.encode("utf-8") not in mock_urlopen.call_args[0][0].data
+
+
+def test_healthchecks_handles_http_error_without_leaking_url(caplog):
+    import urllib.error
+
+    secret_uuid = "11112222-3333-4444-5555-666677778888"
+    full_url = f"https://hc-ping.com/{secret_uuid}"
+    hc = HealthchecksNotifier(ping_url=full_url)
+
+    err = urllib.error.HTTPError(full_url, 503, "Service Unavailable", hdrs=None, fp=None)
+    with caplog.at_level(logging.WARNING):
+        with patch("urllib.request.urlopen", side_effect=err):
+            assert hc.ping_fail("upstream down") is False
+
+    assert secret_uuid not in caplog.text
+    assert "HTTP 503" in caplog.text
+    assert "[REDACTED]" in caplog.text
+
+
+def test_healthchecks_explicit_empty_string_overrides_env(monkeypatch):
+    monkeypatch.setenv("HEALTHCHECKS_PING_URL", "https://hc-ping.com/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    hc = HealthchecksNotifier(ping_url="")
+    assert hc.is_enabled is False
+    assert hc.ping_start() is False
