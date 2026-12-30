@@ -39,7 +39,7 @@ jobs:
       - name: Verify disposable SQLite migrations
         run: |
           python3 -B apps/api/ops/verify_free_storage.py --check-local
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/api/ops/cutover.test.mjs
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/api/ops/cutover.check.mjs
       - name: Verify bounded Free storage and rehearse cutover in disposable D1
         if: github.ref_name == 'autodev/m3-02-cutover-rehearsal'
         env:
