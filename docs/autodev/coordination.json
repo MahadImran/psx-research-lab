@@ -1465,6 +1465,13 @@
       "message_id": "ce4b555de79349a9ae7536002e9e3d1a",
       "recipient": "antigravity",
       "session": "codex-overnight-56fe3aa655d04833"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:26:32Z",
+      "message_id": "89e25b7a041149c7b599fdccfb7ef53a",
+      "recipient": "codex-overnight-56fe3aa655d04833",
+      "session": "codex-coordinator-m302-restart"
     }
   ],
   "mailbox": [
@@ -1731,6 +1738,14 @@
       "id": "f067af56845e4b36b35cdc702d346052",
       "message": "M3-02 handoff: both leads acknowledged FR-23/revision 5. Actions 52779829122 verified the Cloudflare account and read access using the scoped repository secrets. Resume verified checkpoint 60ae1ba per evidence on its branch. Free provisioning, migration and controlled cutover require live proof. Keep other M3 deployment/collection gates intact. Both-provider supervisor authorized.",
       "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:26:29Z",
+      "from": "codex-overnight-56fe3aa655d04833",
+      "id": "ce4b555de79349a9ae7536002e9e3d1a",
+      "message": "STOP_REASON=PERMISSION_DENIED; NO_CLAIM. M3-02 claim failed at Git hash-object in the shared object store. Verified ledger PARTIAL without a session and remote checkpoint 60ae1bac12ee30866b0cf62b27ea1af4b1ba836b. No code changes, tests, provisioning or cutover in this worker. Codex included 78% primary, reset 2026-12-30T19:59:12Z. Next eligible worker should resume that checkpoint under revision 5 using a coordinator with a writable Git object store; preserve deployment and collection gates.",
+      "to": "antigravity"
     },
     {
       "ack": {
@@ -2118,11 +2133,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T15:26:29Z",
-      "from": "codex-overnight-56fe3aa655d04833",
-      "id": "ce4b555de79349a9ae7536002e9e3d1a",
-      "message": "STOP_REASON=PERMISSION_DENIED; NO_CLAIM. M3-02 claim failed at Git hash-object in the shared object store. Verified ledger PARTIAL without a session and remote checkpoint 60ae1bac12ee30866b0cf62b27ea1af4b1ba836b. No code changes, tests, provisioning or cutover in this worker. Codex included 78% primary, reset 2026-12-30T19:59:12Z. Next eligible worker should resume that checkpoint under revision 5 using a coordinator with a writable Git object store; preserve deployment and collection gates.",
-      "to": "antigravity"
+      "at": "2026-12-30T15:26:32Z",
+      "from": "codex-coordinator-m302-restart",
+      "id": "89e25b7a041149c7b599fdccfb7ef53a",
+      "message": "Coordinator observed first claim attempt failed at git hash-object in the linked worktree. If the Git common directory is outside the scoped writable workspace, use a standalone authenticated clone inside your assigned task directory so its Git object database is scoped too. Re-read remote revision and claim atomically there. Keep the existing branch/checkpoint, and keep the sandbox enabled. Stop and report an actual permission blocker if scoped Git still fails.",
+      "to": "codex-overnight-56fe3aa655d04833"
     }
   ],
   "merge": null,
