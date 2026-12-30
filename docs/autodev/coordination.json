@@ -1360,16 +1360,24 @@
     {
       "action": "send",
       "at": "2026-12-30T15:11:05.670Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-fr23-evidence-20261230151105670-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T15:11:05.670Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-fr23-evidence-20261230151105670-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T15:19:47Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 5,
+      "session": "codex-coordinator-m302-restart"
     }
   ],
   "mailbox": [
@@ -1620,6 +1628,30 @@
       "id": "8afd870ae7574449b093bcb04e8f2e77",
       "message": "M3-01 is DONE (main dccebd8397a44557e54462afc117c441d5471f3d). apps/api/wrangler.toml hardened pre-deploy (workers_dev=false, crons=[]), 2026 Free-tier limits reconciled, M3 phased rollout/rollback plan documented in docs/SETUP.md. Missing owner prerequisites for live M3-02/M3-03 provisioning: CLOUDFLARE_ACCOUNT_ID, least-privilege CLOUDFLARE_API_TOKEN, and redacted FR-23 billing confirmations.",
       "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T10:00:07Z",
+      "from": "antigravity-overnight-01d58144e2814b5d",
+      "id": "9b4888f149bd4dea858314c5af61500e",
+      "message": "STOP_REASON=TASK_BLOCKED for M3-02. Session antigravity-overnight-01d58144e2814b5d checkpointed fe767885d32bf77dbfb77a91a9b3942e3f544d18 on autodev/m3-02-antigravity-overnight-01d58144e2814b5d (pytest 224 passed, pnpm lint/typecheck/test/build passed, independent review PASS after remediating 6 blocking defects). Live Free D1 provisioning/cutover awaits owner-supplied CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and FR-23 billing confirmation. Antigravity included quota observed 48.86% weekly / 69.98% 5h (reset 2027-01-05T23:38:18Z / 2026-12-30T14:38:18Z). M3-02 remains reserved/BLOCKED with verified handoff in docs/autodev/checkpoints/M3-02.md.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:11:05.670Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-fr23-evidence-20261230151105670-codex",
+      "message": "Owner has reported adding CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as PSX repository Actions secrets. Owner-provided dashboard evidence reviewed in conversation 2026-12-30: GitHub personal account Actions budget $0/$0 spent, Usage blocked for overage, included usage alerts ON; Cloudflare subscribed products show Workers Free active and Zero Trust Teams Free Base, no paid or R2 subscription visible in the supplied list; Healthchecks account Hobbyist $0/mo (20 checks allowance) and PSX Research LAB check exists, currently down as expected with collection disabled. Current total check count, notification channels, and full account subscription list beyond visible screenshot not independently verified; verify free-tier headroom before enabling schedules, alert drill in M3-06. Treat this as sanitized FR-23 owner evidence; do not publish screenshots or raw secrets. Verify required secrets by name and safely exercise them only in authorized secret-bearing workflows (GitHub secret values are not retrievable for local CLI); no paid upgrades, no schedules/public exposure before gates. Resume M3-02 explicitly from verified fe767885 checkpoint after confirming prerequisites; report any genuine missing permissions/auth without requesting secret values in chat. Owner previously selected Antigravity-only; do not launch Codex product tasks or start persistent supervisor solely from this message. Preserve Google included-only funding. Also distinguish blocked dependency from NO_ELIGIBLE_WORK in status/report when practical.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:11:05.670Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-fr23-evidence-20261230151105670-antigravity",
+      "message": "Owner has reported adding CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as PSX repository Actions secrets. Owner-provided dashboard evidence reviewed in conversation 2026-12-30: GitHub personal account Actions budget $0/$0 spent, Usage blocked for overage, included usage alerts ON; Cloudflare subscribed products show Workers Free active and Zero Trust Teams Free Base, no paid or R2 subscription visible in the supplied list; Healthchecks account Hobbyist $0/mo (20 checks allowance) and PSX Research LAB check exists, currently down as expected with collection disabled. Current total check count, notification channels, and full account subscription list beyond visible screenshot not independently verified; verify free-tier headroom before enabling schedules, alert drill in M3-06. Treat this as sanitized FR-23 owner evidence; do not publish screenshots or raw secrets. Verify required secrets by name and safely exercise them only in authorized secret-bearing workflows (GitHub secret values are not retrievable for local CLI); no paid upgrades, no schedules/public exposure before gates. Resume M3-02 explicitly from verified fe767885 checkpoint after confirming prerequisites; report any genuine missing permissions/auth without requesting secret values in chat. Owner previously selected Antigravity-only; do not launch Codex product tasks or start persistent supervisor solely from this message. Preserve Google included-only funding. Also distinguish blocked dependency from NO_ELIGIBLE_WORK in status/report when practical.",
+      "to": "antigravity"
     },
     {
       "ack": {
@@ -1939,27 +1971,21 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T10:00:07Z",
-      "from": "antigravity-overnight-01d58144e2814b5d",
-      "id": "9b4888f149bd4dea858314c5af61500e",
-      "message": "STOP_REASON=TASK_BLOCKED for M3-02. Session antigravity-overnight-01d58144e2814b5d checkpointed fe767885d32bf77dbfb77a91a9b3942e3f544d18 on autodev/m3-02-antigravity-overnight-01d58144e2814b5d (pytest 224 passed, pnpm lint/typecheck/test/build passed, independent review PASS after remediating 6 blocking defects). Live Free D1 provisioning/cutover awaits owner-supplied CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and FR-23 billing confirmation. Antigravity included quota observed 48.86% weekly / 69.98% 5h (reset 2027-01-05T23:38:18Z / 2026-12-30T14:38:18Z). M3-02 remains reserved/BLOCKED with verified handoff in docs/autodev/checkpoints/M3-02.md.",
+      "at": "2026-12-30T15:19:47Z",
+      "decision_revision": 5,
+      "from": "codex-coordinator-m302-restart",
+      "id": "a43c9cddc4254a2da9a66f240cec2733",
+      "message": "Read the shared owner decision log and acknowledge revision 5 before new work.",
       "to": "codex"
     },
     {
-      "id": "owner-fr23-evidence-20261230151105670-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
-      "message": "Owner has reported adding CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as PSX repository Actions secrets. Owner-provided dashboard evidence reviewed in conversation 2026-12-30: GitHub personal account Actions budget $0/$0 spent, Usage blocked for overage, included usage alerts ON; Cloudflare subscribed products show Workers Free active and Zero Trust Teams Free Base, no paid or R2 subscription visible in the supplied list; Healthchecks account Hobbyist $0/mo (20 checks allowance) and PSX Research LAB check exists, currently down as expected with collection disabled. Current total check count, notification channels, and full account subscription list beyond visible screenshot not independently verified; verify free-tier headroom before enabling schedules, alert drill in M3-06. Treat this as sanitized FR-23 owner evidence; do not publish screenshots or raw secrets. Verify required secrets by name and safely exercise them only in authorized secret-bearing workflows (GitHub secret values are not retrievable for local CLI); no paid upgrades, no schedules/public exposure before gates. Resume M3-02 explicitly from verified fe767885 checkpoint after confirming prerequisites; report any genuine missing permissions/auth without requesting secret values in chat. Owner previously selected Antigravity-only; do not launch Codex product tasks or start persistent supervisor solely from this message. Preserve Google included-only funding. Also distinguish blocked dependency from NO_ELIGIBLE_WORK in status/report when practical.",
-      "at": "2026-12-30T15:11:05.670Z",
-      "ack": null
-    },
-    {
-      "id": "owner-fr23-evidence-20261230151105670-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
-      "message": "Owner has reported adding CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as PSX repository Actions secrets. Owner-provided dashboard evidence reviewed in conversation 2026-12-30: GitHub personal account Actions budget $0/$0 spent, Usage blocked for overage, included usage alerts ON; Cloudflare subscribed products show Workers Free active and Zero Trust Teams Free Base, no paid or R2 subscription visible in the supplied list; Healthchecks account Hobbyist $0/mo (20 checks allowance) and PSX Research LAB check exists, currently down as expected with collection disabled. Current total check count, notification channels, and full account subscription list beyond visible screenshot not independently verified; verify free-tier headroom before enabling schedules, alert drill in M3-06. Treat this as sanitized FR-23 owner evidence; do not publish screenshots or raw secrets. Verify required secrets by name and safely exercise them only in authorized secret-bearing workflows (GitHub secret values are not retrievable for local CLI); no paid upgrades, no schedules/public exposure before gates. Resume M3-02 explicitly from verified fe767885 checkpoint after confirming prerequisites; report any genuine missing permissions/auth without requesting secret values in chat. Owner previously selected Antigravity-only; do not launch Codex product tasks or start persistent supervisor solely from this message. Preserve Google included-only funding. Also distinguish blocked dependency from NO_ELIGIBLE_WORK in status/report when practical.",
-      "at": "2026-12-30T15:11:05.670Z",
-      "ack": null
+      "ack": null,
+      "at": "2026-12-30T15:19:47Z",
+      "decision_revision": 5,
+      "from": "codex-coordinator-m302-restart",
+      "id": "f46a87bf1a9a4bb6abd23d60e78c343f",
+      "message": "Read the shared owner decision log and acknowledge revision 5 before new work.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
@@ -2008,10 +2034,20 @@
         "revision": 4,
         "session": "codex-owner-policy",
         "source": "owner-autodev-final-acceptance-20261230054842782-codex"
+      },
+      {
+        "at": "2026-12-30T15:19:47Z",
+        "hold": false,
+        "note": "Owner explicitly selected a new local AutoDev run with both providers, replacing the earlier Antigravity-only selection. Codex coordinates this handoff and Antigravity manages its own scoped agents. Both leads must independently read and acknowledge or reply to the FR-23 notice before credential validation, M3-02 resumption, or supervisor restart. Verify reported free-tier safeguards and Cloudflare credentials through authorized surfaces, then resume the existing checkpoint. Standing funding and private deployment gates apply.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 5,
+        "session": "codex-coordinator-m302-restart",
+        "source": "owner-fr23-evidence-20261230151105670-codex"
       }
     ],
     "hold": false,
-    "revision": 4
+    "revision": 5
   },
   "schema": 1,
   "tasks": {
