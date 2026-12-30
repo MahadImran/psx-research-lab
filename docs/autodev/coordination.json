@@ -319,6 +319,13 @@
       "branch": "autodev/m1-02-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M1-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:19:25Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M1-02"
     }
   ],
   "mailbox": [
@@ -624,9 +631,15 @@
     "M1-02": {
       "base_commit": "934f5639001eeb95e79f73429f0973611b2ede6c",
       "branch": "autodev/m1-02-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:19:25Z",
+        "branch": "autodev/m1-02-antigravity-20261230t004609z-9a9b17",
+        "commit": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
+        "note": "M1-02 market calendar, holiday/Ramadan overrides, timestamp validity, and off-session labeling verified"
+      },
       "claimed_at": "2026-12-30T01:14:38Z",
       "platform": "antigravity",
-      "quota": "59%",
+      "quota": "51%",
       "review": null,
       "scope": {
         "paths": [
@@ -642,7 +655,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:14:38Z"
+      "updated_at": "2026-12-30T01:19:25Z"
     },
     "M1-03": {
       "base_commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
