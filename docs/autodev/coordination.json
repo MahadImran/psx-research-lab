@@ -1752,6 +1752,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "REVIEW",
       "task": "M3-02"
+    },
+    {
+      "action": "pause",
+      "at": "2026-12-30T20:49:38Z",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "PARTIAL",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -2628,14 +2635,7 @@
       "to": "antigravity"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T20:48:26Z",
-    "main_base": "97e5ad868807c653d8f50d35297e2a9537e02c4e",
-    "note": "Integrate independently accepted 1ca733d after hosted disposable rollback and verified production D1 cutover.",
-    "reviewed_commit": "1ca733d24e757d23998a16410e342f8aa8c84f9e",
-    "session": "codex-overnight-82be8ee279b0488a",
-    "task": "M3-02"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 6,
@@ -3667,18 +3667,12 @@
         "note": "Reviewed code 0f5fc8a. Hosted disposable fencing/rollback 52836422474 and production 52836677226 passed. D1_ACTIVE, 48 rolling records; independent legacy fence and disabled workflow readback verified. Evidence docs/autodev/evidence/M3-02.md. Included 21%; verified fallback capacity, no debit evidence."
       },
       "claimed_at": "2026-12-30T20:32:25Z",
-      "last_owner": "antigravity-overnight-6687aa5a650f4c1a",
-      "pause_note": "STOP_REASON=TASK_BLOCKED (supervisor GOVERNANCE_PENDING pause at 15:44:39Z; pending inbox owner-early-history-20261230154435153-antigravity). Verified WIP ceb2921 (reviewed code 47d7aee PASS, Actions 52783784250 success). Scope reserved; no merge/DONE yet. Handle governance inbox then resume to review/merge M3-02.",
+      "last_owner": "codex-overnight-82be8ee279b0488a",
+      "pause_note": "Release merge lock for integration test discovery fix. Hosted cutover passed and main is unchanged. Verified checkpoint 1ca733d.",
       "platform": "codex",
       "policy_revision": 6,
       "quota": "CREDITS",
-      "review": {
-        "at": "2026-12-30T20:48:11Z",
-        "commit": "1ca733d24e757d23998a16410e342f8aa8c84f9e",
-        "evidence": "Independent review cutover_review passed exact code 0f5fc8a; lead verified evidence-only final head, 226 pytest, 47 Vitest, lint/typecheck/build, SQLite migrations/operator, hosted rollback rehearsal and exact-SHA production activation. No Worker deployment or collection activation.",
-        "result": "pass",
-        "session": "codex-overnight-82be8ee279b0488a"
-      },
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/m3-02-storage-verification.yml",
@@ -3698,9 +3692,9 @@
         ]
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
-      "session": "codex-overnight-82be8ee279b0488a",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T20:48:26Z"
+      "session": null,
+      "status": "PARTIAL",
+      "updated_at": "2026-12-30T20:49:38Z"
     }
   }
 }
