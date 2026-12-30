@@ -1864,6 +1864,13 @@
       "message_id": "8fb87c774b8743de9a8ab2fd2c13f0bc",
       "recipient": "antigravity",
       "session": "codex-inbox-7f5f5324538241bc"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2026-12-30T22:44:55Z",
+      "platform": "antigravity",
+      "revision": 7,
+      "session": "antigravity-inbox-ae03315e311640aa"
     }
   ],
   "mailbox": [
@@ -2284,7 +2291,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T22:44:55Z",
+        "session": "antigravity-inbox-ae03315e311640aa"
+      },
       "at": "2026-12-30T22:42:51Z",
       "decision_revision": 7,
       "from": "antigravity-owner-setup",
@@ -2791,7 +2801,7 @@
   "merge": null,
   "policy": {
     "acknowledged": {
-      "antigravity": 6,
+      "antigravity": 7,
       "codex": 7
     },
     "decisions": [
