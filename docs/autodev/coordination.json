@@ -844,6 +844,12 @@
       "at": "2026-12-30T05:59:27Z",
       "message_id": "owner-proportional-effort-20261230054054791-antigravity",
       "session": "antigravity-inbox-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:59:30Z",
+      "message_id": "owner-skill-conflict-20261230054223379-antigravity",
+      "session": "antigravity-inbox-owner-policy"
     }
   ],
   "mailbox": [
@@ -1071,7 +1077,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:30Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:42:23.379Z",
       "from": "codex-conversation-coordinator",
       "id": "owner-skill-conflict-20261230054223379-antigravity",
