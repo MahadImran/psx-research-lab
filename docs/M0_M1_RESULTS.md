@@ -1,10 +1,10 @@
 # PSX Research Lab — Historical Milestone 0 & 1 Baseline Report (Reconciled)
 
-> **Reconciliation Note (2026-12-30, M0-04):** This historical `2026-11-02` report has been reconciled with verified M0 findings (`M0-01`–`M0-04`):
+> **Reconciliation Note (2026-12-30, M0-04 / M1-05):** This historical `2026-11-02` report has been reconciled with verified M0 & M1 findings (`M0-01`–`M0-04`, `M1-01`–`M1-05`):
 > - `MahadImran/psx-research-lab` is **PUBLIC** (portfolio showcase); `MahadImran/psx-research-data` is **PRIVATE** (raw archive).
 > - Raw sample PSX index quote numbers previously embedded in Section 2 have been redacted to metadata-only fields in accordance with `R-02` and `M0-02`.
-> - Secret variable names follow `CLOUDFLARE_CLIENT_ID` / `CLOUDFLARE_CLIENT_SECRET` (`docs/SETUP.md`), collector CLI uses `python3 -m collector.cli`, and M1–M2 require fresh independent verification under `M1-01`–`M2-12` before M3 unlocks.
-> - See [M0_ACCEPTANCE.md](M0_ACCEPTANCE.md) for current accepted M0 status.
+> - Secret variable names follow `CLOUDFLARE_CLIENT_ID` / `CLOUDFLARE_CLIENT_SECRET` (`docs/SETUP.md`), collector CLI uses `python3 -m collector.cli`, and M1 was independently verified in [M1_ACCEPTANCE.md](M1_ACCEPTANCE.md) (including bounded hosted probe Run `52654344935`). M2 (`M2-01`–`M2-12`) remains required before M3 unlocks.
+> - See [M0_ACCEPTANCE.md](M0_ACCEPTANCE.md) and [M1_ACCEPTANCE.md](M1_ACCEPTANCE.md) for current accepted M0 & M1 status.
 
 **Original Date:** 2026-11-02
 **Historical Git Commits:**

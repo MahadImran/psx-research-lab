@@ -1,100 +1,74 @@
 # Milestone 1 (M1) Acceptance & Verification Document
 
-**Milestone:** M1 — Data Acquisition & Single Collector Architecture  
-**Status:** AWAITING OWNER ACCEPTANCE  
-**Verification Date:** 2026-11-03  
-**Sign-off Criteria:** Real live upstream responses recorded on GitHub runners, single-collector ownership, session token negotiation, defensive parsing, strict request rate limits, and 429 cooldowns.
+**Milestone:** M1 — Real Source Acquisition, Calendar & Validation Semantics
+**Status:** ACCEPTED BY LEAD (`M1-01`–`M1-05` DONE; unlocks M2)
+**Verification Date:** 2026-12-30 UTC (reconciled from 2026-11-03 historical baseline)
+**Sign-off Criteria:** Verified `psx-dps` endpoint inventory/pin, Karachi calendar & Ramadan/holiday overrides, UTC timestamp validity & off-session labeling, pipeline quarantine & Zod schemas, and bounded hosted live probe evidence.
 
 ---
 
 ## 1. M1 Scope & Objectives
 
-Milestone 1 implements the data acquisition tier for Pakistan Stock Exchange market data:
-- Dedicated collector engine owning all outbound PSX requests.
-- Multi-source adapter architecture: `psx-dps` as primary, `psxdata` as fallback, and historical seed fixtures.
-- Dynamic session cookie and token provider (`PSXTokenProvider`).
-- Strict request rate limiting and 429 `Retry-After` cooldown mechanics.
-- Defensive HTML table fragment extraction resilient against malformed markup.
-- Live runner verification against live PSX endpoints without proxy rotation or source flooding.
+Milestone 1 verifies and hardens the market data acquisition and validation layer:
+- Sole implemented live adapter `psx-dps` (`PSXDPSAdapter`, pinned `02001d8b744aeabe284513cd6a9898d7f7189561`, MIT), plus `FixtureAdapter` for synthetic offline testing (`psxdata` remains unimplemented/unaudited; `PSXpert` remains quarantined/unaudited).
+- Truthful `is_cached` vs `actual_upstream` vs `fixture-offline` attribution and non-zero-substitution `ALLSHR` fallback.
+- `Asia/Karachi` trading calendar with Friday split, data-driven holiday & Ramadan overrides, post-close EOD settlement windows, UTC timestamp validity checks, and `OFF_SESSION_PRIOR_DATA` / `NO_DATA` / `STALE_DATA` labeling.
+- Direct pipeline quarantine integration (`QuarantineAuditor.deduplicate_and_quarantine`) rejecting `NaN`/`±Inf`/`bool`/geometry/duplicate defects and failing closed on malformed/100%-quarantined batches, paired with hardened Zod contracts (`packages/shared/src/schemas/market.ts`).
+- Bounded live hosted GitHub Actions verification (`probe.yml` Run `52654344935` on `2026-12-30T01:25:51Z`).
 
 ---
 
 ## 2. Requirement Verification Matrix
 
-| Requirement | Specification Contract | Implementation Artifact | Status | Verification Evidence |
-| :--- | :--- | :--- | :--- | :--- |
-| **Single Collector Ownership** | Only one active collector processes upstream data at any time. | `services/collector/src/collector/persistent_budget.py` | **VERIFIED** | Lease mechanism prevents concurrent runners from hitting upstream simultaneously. |
-| **Primary Adapter (`psx-dps`)** | Direct acquisition from official PSX DPS endpoints. | `collector/vendor/psx_dps/` | **VERIFIED** | Live index and quote scraping verified on GitHub Actions runner. |
-| **Token Negotiation** | Dynamic cookie/token extraction from PSX web session. | `collector/session_token.py` | **VERIFIED** | `PSXTokenProvider` extracts session tokens and handles token refresh automatically. |
-| **Rate Limiting & Cooldown** | Strict request budgets, exponential backoff, and 429 handling. | `collector/cooldown.py`, `persistent_budget.py` | **VERIFIED** | 429 `Retry-After` header parsing verified; consecutive failure cooldown verified in unit tests. |
-| **Defensive Table Parsing** | Resilient against unclosed HTML tags and missing columns. | `collector/vendor/psx_dps/parsing.py` | **VERIFIED** | Chaos Test `test_malformed_html_table_parsing_resilience` passed. |
-| **Market Calendar Awareness** | Skip collection during pre-open, post-close, weekends, holidays. | `collector/calendar.py` | **VERIFIED** | Runner Run `41386086661` verified `MARKET_CLOSED` detection at 09:01 PKT (Pre-Open). |
-| **Live Runner Evidence** | Verifiable execution on GitHub Actions Linux runner against real PSX. | `.github/workflows/verify_durable_archive.yml` | **VERIFIED** | Run `41386016819` (Job `125086927135`) obtained live KSE100 index data (Current: 166,409.25, High: 167,338.72, Low: 166,326.69); Run `41687650867` (Job `126097554138`) obtained 18 live indices and 500 whole-market stocks. |
+| Requirement | Specification Contract | Implementation & Evidence | Status | Verification Evidence |
+|---|---|---|---|---|
+| **Adapter Inventory, Pin & Probe (`M1-01`)** | Explicit endpoint methods/limits, verified `psx-dps` pin, cache/fixture isolation. | `adapters/{base,psx_dps_adapter,fixture_adapter}.py`, `probe.py`, `docs/DATA_QUALITY_AUDIT.md`, `docs/autodev/evidence/M1-01.md` | **VERIFIED** | `M1-01` (`72337216`): `80/80` Pytest, `21/21` Vitest, `make probe` isolated from `HOME`; historical Run `41696589374` validated. |
+| **Karachi Calendar, Overrides & Timestamps (`M1-02`)** | PKT dates, Friday split, holiday/Ramadan overrides, post-close EOD window, UTC skew/staleness, off-session labeling. | `collector/calendar.py`, `tests/test_calendar.py`, `docs/DATA_CONTRACT.md`, `docs/autodev/evidence/M1-02.md` | **VERIFIED** | `M1-02` (`4dd221a6`): `103/103` Pytest (`12` calendar test functions covering UTC/PKT crossings, Ramadan/holiday overrides, timestamp validity, and off-session labeling). |
+| **Validation, Quarantine & Shared Schemas (`M1-03`)** | Direct pipeline quarantine for snapshot/index/daily/tick, finite/geometry/duplicate checks, Zod parity. | `collector/{quarantine,pipeline}.py`, `packages/shared/src/schemas/market.ts`, `data/fixtures/`, `docs/autodev/evidence/M1-03.md` | **VERIFIED** | `M1-03` (`934f5639`): `97/97` Pytest, `21/21` Vitest, direct Node Zod adversarial assertions (`NaN`/`±Inf`/dates/geometry rejected). |
+| **Historical & Intraday Verification (`M1-04`)** | Two-symbol daily EOD (`high`/`low` nullable), identical tick `sequenceId`, `NoData` cooldown isolation, constituent limitations. | `adapters/psx_dps_adapter.py`, `collector/{storage,probe}.py`, `tests/test_{intraday,historical_verification}.py`, `docs/autodev/evidence/M1-04.md` | **VERIFIED** | `M1-04` (`1a117500`): `114/114` Pytest, `21/21` Vitest, `make probe` with `OFF_SESSION_PRIOR_DATA` labeling. |
+| **Live Hosted Bounded Probe (`M1-05`)** | Verifiable bounded execution on GitHub `ubuntu-latest` runner against live PSX. | `.github/workflows/probe.yml`, Run [`52654344935`](https://github.com/MahadImran/psx-research-lab/actions/runs/52654344935) | **VERIFIED** | Run `52654344935` (`2026-12-30T01:25:51Z`, `PRE_OPEN`): 6/6 endpoints `actual_upstream` (`Δ=1` each), `OFF_SESSION_PRIOR_DATA` labeled truthfully. |
 
 ---
 
-## 3. Engineering Evidence & Runner Artifacts
+## 3. Sanitized Live Hosted Runner Evidence (Run `52654344935`)
 
-### 3.1 Live Upstream Acquisition on GitHub Runner
-- **Run ID:** `41386016819`
-- **Job ID:** `125086927135`
-- **Runner Environment:** Ubuntu 24.04 LTS (East US Azure datacenter)
-- **Timestamp:** `2026-11-02T04:00:28.190Z`
-- **Exact Extracted Raw PSX DPS Record:**
-  ```json
-  {
-    "Index": "KSE100",
-    "High": "167338.72",
-    "Low": "166326.69",
-    "Current": "166409.25",
-    "Change": "0",
-    "% Change": "0"
-  }
-  ```
-- **Live Expanded Acquisition (Run ID `41687650867`, Job ID `126097554138`, `2026-11-03T17:48:21Z`):**
-  - Live Indices: **18 index records** extracted in 10,538.1 ms (Status: 200).
-  - Whole-Market Equity Snapshot: **500 market-wide symbols** extracted in 3,628.5 ms (Status: 200).
-  - Data Validation: 18/18 indices valid; 500/500 stocks valid with positive close prices and valid symbols.
-- **Readback Verification:** Local payload SHA-256 matched private repository readback SHA-256 byte-for-byte.
-
-### 3.2 Automated Test Coverage for Acquisition & Parsing
-- **TypeScript Workspace Suite:** 19 / 19 passed across `@psx/shared`, `@psx/api`, and `@psx/web`.
-- **Python Collector Suite:** 71 / 71 passed (`pytest services/collector/tests`), including:
-  - `test_adapters.py`:
-    - `test_fixture_adapter_symbols`: PASS
-    - `test_fixture_adapter_snapshot`: PASS
-    - `test_fixture_adapter_eod`: PASS
-  - `test_calendar.py`:
-    - `test_market_calendar_karachi_timezone`: PASS
-    - `test_regular_session_monday`: PASS
-    - `test_pre_open_and_post_close_weekday`: PASS
-    - `test_friday_split_sessions`: PASS
-    - `test_weekend_detection`: PASS
-    - `test_holiday_detection`: PASS
-  - `test_cooldown.py`:
-    - `test_cooldown_on_429_retry_after`: PASS
-    - `test_cooldown_on_consecutive_errors`: PASS
-    - `test_cooldown_clears_on_success`: PASS
-  - `test_quarantine.py`:
-    - `test_quarantine_accepts_valid_bar_with_nullable_high_low`: PASS
-    - `test_quarantine_rejects_negative_price`: PASS
-    - `test_quarantine_rejects_high_lower_than_close_or_open`: PASS
-    - `test_quarantine_rejects_low_higher_than_close_or_open`: PASS
+- **Run ID:** [`52654344935`](https://github.com/MahadImran/psx-research-lab/actions/runs/52654344935) (Job `162947030570`)
+- **Commit (`main`):** `1a11750099287fcaefce47cd02a16afffd0ed424`
+- **Runner / Session Context:** `ubuntu-latest` (`Python 3.11.18`), `2026-12-30T01:25:51Z` (`06:25 PKT`, `PRE_OPEN` — off-session)
+- **Raw Price Redaction:** Consistent with `R-02` and `M0-02`, raw `2026-11-02` KSE100 price values from the prior baseline report are redacted; only metadata (record counts, latencies, SHA-256 prefixes, request deltas, and session labels) is recorded publicly:
+  - `symbols`: `actual_upstream | OFF_SESSION_PRIOR_DATA`, `781` records, `7721.7 ms`, `Δ=1`, SHA `99284ea2dfe9...`
+  - `snapshot`: `actual_upstream | OFF_SESSION_PRIOR_DATA`, `502` records, `1147.4 ms`, `Δ=1`, SHA `5b025d6876f8...`
+  - `eod_ogdc`: `actual_upstream | OFF_SESSION_PRIOR_DATA`, `1,238` records, `1592.7 ms`, `Δ=1`, SHA `fc204aafd914...` (`high`/`low` null -> `GRADE_B`)
+  - `eod_engro` (`ENGROH` alias): `actual_upstream | OFF_SESSION_PRIOR_DATA`, `1,221` records, `1306.2 ms`, `Δ=1`, SHA `f9eb8720b87c...` (`high`/`low` null -> `GRADE_B`)
+  - `indices`: `actual_upstream | OFF_SESSION_PRIOR_DATA`, `18` records, `2395.7 ms`, `Δ=1`, SHA `dcf16be11774...`
+  - `intraday_ogdc`: `actual_upstream | OFF_SESSION_PRIOR_DATA`, `2,371` records, `1498.8 ms`, `Δ=1`, SHA `e3dbcb24b94c...`
+- **Uploaded Artifact:** `psx-probe-results-live` (Artifact ID `18199918758`, SHA-256 `e6b65d5d4e4f3a4ebe35008a0cc8aaefa909307eae103891d0123cfa5da1ec86`).
 
 ---
 
-## 4. Market Data Coverage Classification Matrix
+## 4. Offline Verification Summary (`M1-05`)
 
-| Data Stream / Capability | Coverage Status | Evidence & Rationale |
-| :--- | :--- | :--- |
-| **Market Benchmark Indices** | **PASS** | 18 live indices retrieved from PSX DPS and archived; verified on GitHub runners `41386016819` and `41687650867`. |
-| **Whole-Market Stock Snapshot** | **PASS** | 500 active equity symbols retrieved via `/market-watch` and archived; verified on runner `41687650867`. |
-| **Historical Daily EOD Bars** | **PARTIAL** | Upstream adapter and parsing verified with fixtures and probe workflow (`probe.yml`); full multi-year archive backfill deferred to Milestone 3 to honor the 250 requests/day budget ceiling. |
-| **Full-Session Intraday Stream** | **PARTIAL / DEFERRED** | Intraday snapshot schema, deduplication, and quarantine verified; scheduled polling during market sessions is deferred to Milestone 3 when scheduled cron is enabled. |
+Executed against `main` (`1a117500`) in isolated worktree:
+- `bash scripts/doctor.sh` -> **PASS**
+- `pnpm install --frozen-lockfile --offline` -> **PASS**
+- `pnpm lint` & `pnpm typecheck` -> **PASS** (`packages/shared`, `apps/api`, `apps/web`)
+- `pnpm test` -> **PASS** (`21 / 21` Vitest tests)
+- `cd services/collector && python3 -m pytest -v` -> **PASS** (`114 / 114` tests)
+- `python3 -m unittest discover -s scripts/tests -p test_autodev_coord.py -v` -> **PASS** (`9 / 9` tests)
 
 ---
 
-## 5. Milestone 1 Acceptance Status
+## 5. Known Data Gaps, Limitations & Source Boundaries
 
-**Status: AWAITING OWNER ACCEPTANCE**  
-Milestone 1 satisfies all real-source connectivity, session token management, rate limiting, and market calendar constraints. Verified live on production GitHub runners. Awaiting owner review and formal acceptance.
+1. **Off-Session Live Probe Timing:** Run `52654344935` ran at `06:25 PKT` (`PRE_OPEN`), so intraday ticks reflect prior-session data (`OFF_SESSION_PRIOR_DATA`); active-session intraday capture and mid-session turnover remain unverified until scheduled/active-session collection in `M2`/`M3`.
+2. **EOD `high`/`low` Absence:** `psx-dps` `/timeseries/eod/{symbol}` omits `high`/`low` (`GRADE_B`); `POST /historical` (`get_historical_date`) settlement parity and multi-date reconciliation are deferred to `M2-07` / `M3`.
+3. **Unavailable Historical Universe Data:** `psx-dps` does not provide historical point-in-time index constituent membership or delisted securities (`ENGRO -> ENGROH` is handled via explicit alias).
+4. **Unimplemented / Quarantined Sources:** `psxdata` remains unimplemented/unaudited; `PSXpert` remains quarantined/unaudited.
+5. **M2 Scope:** Durable cross-runner reservation fencing, exact raw response byte archival (replacing legacy parsed `.json.gz`), cumulative manifests, HMAC/D1 atomic ingestion, and restore drills remain gated under `M2-01`–`M2-12`.
+
+---
+
+## 6. Milestone 1 Acceptance Decision
+
+**Status: ACCEPTED BY LEAD (2026-12-30 UTC)**
+Milestone 1 (`M1-01`–`M1-05`) passes independent lead verification and unlocks Milestone 2 (`M2-01`, `M2-03`).
