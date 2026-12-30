@@ -901,6 +901,13 @@
       "branch": "autodev/m2-04-antigravity-overnight-77ce5d41fc4344c2",
       "session": "antigravity-overnight-77ce5d41fc4344c2",
       "task": "M2-04"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T06:08:47Z",
+      "session": "antigravity-overnight-77ce5d41fc4344c2",
+      "status": "IN_PROGRESS",
+      "task": "M2-04"
     }
   ],
   "mailbox": [
@@ -1952,10 +1959,16 @@
     "M2-04": {
       "base_commit": "8e5d741e2d193a94f0f0681b7b9ce4bc3df72bda",
       "branch": "autodev/m2-04-antigravity-overnight-77ce5d41fc4344c2",
+      "checkpoint": {
+        "at": "2026-12-30T06:08:47Z",
+        "branch": "autodev/m2-04-antigravity-overnight-77ce5d41fc4344c2",
+        "commit": "0d64d2f423b8c0ed12b636798327914d57a85c03",
+        "note": "Same-SHA CAS manifests, strict schema validation, per-cycle ID/hash refs, corruption backups, and immutability fixes; pytest 179 passed; reviewed code 74ee227"
+      },
       "claimed_at": "2026-12-30T06:03:49Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "75%",
+      "quota": "74%",
       "review": null,
       "scope": {
         "paths": [
@@ -1971,7 +1984,7 @@
       },
       "session": "antigravity-overnight-77ce5d41fc4344c2",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:03:49Z"
+      "updated_at": "2026-12-30T06:08:47Z"
     }
   }
 }
