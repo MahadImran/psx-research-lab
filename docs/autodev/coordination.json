@@ -1069,6 +1069,13 @@
       "message_id": "9832fcd94f2d4f9a80cefac6df405778",
       "recipient": "codex",
       "session": "antigravity-overnight-399c311e45e54b54"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T06:30:31Z",
+      "branch": "autodev/m2-08-antigravity-overnight-4d09763ea4e9432f",
+      "session": "antigravity-overnight-4d09763ea4e9432f",
+      "task": "M2-08"
     }
   ],
   "mailbox": [
@@ -2327,6 +2334,33 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T06:28:29Z"
+    },
+    "M2-08": {
+      "base_commit": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
+      "branch": "autodev/m2-08-antigravity-overnight-4d09763ea4e9432f",
+      "claimed_at": "2026-12-30T06:30:31Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "59%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "apps/api",
+          "docs/autodev/checkpoints/M2-08.md",
+          "docs/autodev/evidence/M2-08.md",
+          "packages/shared/src/schemas",
+          "services/collector/src/collector/ingest_client.py",
+          "services/collector/tests/test_ingest_client.py"
+        ],
+        "resources": [
+          "api-contract",
+          "db-schema",
+          "market-contract"
+        ]
+      },
+      "session": "antigravity-overnight-4d09763ea4e9432f",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T06:30:31Z"
     }
   }
 }
