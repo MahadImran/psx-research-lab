@@ -340,6 +340,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M1-02"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:19:43Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M1-02"
     }
   ],
   "mailbox": [
@@ -425,14 +432,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:19:31Z",
-    "main_base": "934f5639001eeb95e79f73429f0973611b2ede6c",
-    "note": "Integrating reviewed M1-02 commit 4dd221a6f5cc982edf39bfbf0e288e98d55e36c3 into main",
-    "reviewed_commit": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M1-02"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -659,6 +659,10 @@
         "note": "M1-02 market calendar, holiday/Ramadan overrides, timestamp validity, and off-session labeling verified"
       },
       "claimed_at": "2026-12-30T01:14:38Z",
+      "completed_at": "2026-12-30T01:19:43Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M1-02 merged to main and verified; evidence in docs/autodev/evidence/M1-02.md",
+      "merged_commit": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
       "platform": "antigravity",
       "quota": "51%",
       "review": {
@@ -680,9 +684,9 @@
           "calendar-contract"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:19:31Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:19:43Z"
     },
     "M1-03": {
       "base_commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
