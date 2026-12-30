@@ -880,9 +880,20 @@ async function runLiveVerify(cfg) {
     });
     const secHeaders = inspectSecurityHeaders(res);
     const allSecOk = Object.values(secHeaders).every(Boolean);
+    let workerError = null;
+    let workerReason = null;
+    try {
+      const data = await res.json();
+      workerError = typeof data?.error === 'string' ? sanitizeText(data.error, cfg).slice(0, 80) : null;
+      workerReason = typeof data?.reason === 'string' ? sanitizeText(data.reason, cfg).slice(0, 160) : null;
+    } catch {
+      workerError = null;
+    }
     return {
       pass: res.status === 401 && allSecOk,
       status: res.status,
+      worker_error: workerError,
+      worker_reason: workerReason,
       security_headers: secHeaders,
     };
   });
