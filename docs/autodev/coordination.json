@@ -1780,6 +1780,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "REVIEW",
       "task": "M3-02"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T20:50:58Z",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "REVIEW",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -2656,7 +2663,14 @@
       "to": "antigravity"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T20:50:58Z",
+    "main_base": "97e5ad868807c653d8f50d35297e2a9537e02c4e",
+    "note": "Merge independently reviewed corrected integration tree, D1 production cutover accepted and collection off.",
+    "reviewed_commit": "8c757743be7f92d197195be6558f06f70f487bf3",
+    "session": "codex-overnight-82be8ee279b0488a",
+    "task": "M3-02"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 6,
@@ -3721,7 +3735,7 @@
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T20:50:55Z"
+      "updated_at": "2026-12-30T20:50:58Z"
     }
   }
 }
