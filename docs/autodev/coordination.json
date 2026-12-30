@@ -1202,6 +1202,13 @@
       "branch": "autodev/m2-11-antigravity-overnight-f135b12f5be84612",
       "session": "antigravity-overnight-f135b12f5be84612",
       "task": "M2-11"
+    },
+    {
+      "action": "extend-scope",
+      "at": "2026-12-30T06:56:46Z",
+      "session": "antigravity-overnight-f135b12f5be84612",
+      "status": "IN_PROGRESS",
+      "task": "M2-11"
     }
   ],
   "mailbox": [
@@ -2629,6 +2636,7 @@
           "docs/FAILURE_TEST_REPORT.md",
           "docs/autodev/checkpoints/M2-11.md",
           "docs/autodev/evidence/M2-11.md",
+          "services/collector/src/collector/pipeline.py",
           "services/collector/src/collector/verify_durable_archive.py",
           "services/collector/tests"
         ],
@@ -2637,12 +2645,14 @@
           "archive-contract",
           "ci-workflows",
           "foundation-gate",
+          "pipeline-contract",
           "psx-live"
         ]
       },
+      "scope_rationale": "Fix live psx_dps.client.snapshot float-integer volume quarantine bug discovered during M2-11 hosted verification",
       "session": "antigravity-overnight-f135b12f5be84612",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:52:40Z"
+      "updated_at": "2026-12-30T06:56:46Z"
     }
   }
 }
