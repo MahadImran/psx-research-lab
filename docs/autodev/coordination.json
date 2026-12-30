@@ -487,6 +487,13 @@
       "branch": "autodev/m2-02-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M2-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:39:17Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M2-02"
     }
   ],
   "mailbox": [
@@ -1029,9 +1036,15 @@
     "M2-02": {
       "base_commit": "d81d37373c479473262402a8dec74330609ee41a",
       "branch": "autodev/m2-02-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:39:17Z",
+        "branch": "autodev/m2-02-antigravity-20261230t004609z-9a9b17",
+        "commit": "1a09a3fa856c70a461680de005c7fae02449333e",
+        "note": "Hardened cooldown, token provider, vendor transport preflight/429 propagation, and probe cooldown handling; 137/137 collector pytest pass."
+      },
       "claimed_at": "2026-12-30T01:34:17Z",
       "platform": "antigravity",
-      "quota": "27%",
+      "quota": "19%",
       "review": null,
       "scope": {
         "paths": [
@@ -1053,7 +1066,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:34:17Z"
+      "updated_at": "2026-12-30T01:39:17Z"
     }
   }
 }
