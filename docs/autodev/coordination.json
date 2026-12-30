@@ -235,6 +235,13 @@
       "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M1-01"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:08:05Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M1-01"
     }
   ],
   "mailbox": [
@@ -481,9 +488,15 @@
     "M1-01": {
       "base_commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
       "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T01:08:05Z",
+        "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
+        "commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
+        "note": "M1-01 adapter inventory, cache/fallback fixes, and probe isolation verified"
+      },
       "claimed_at": "2026-12-30T01:03:38Z",
       "platform": "antigravity",
-      "quota": "76%",
+      "quota": "68%",
       "review": null,
       "scope": {
         "paths": [
@@ -503,7 +516,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:03:38Z"
+      "updated_at": "2026-12-30T01:08:05Z"
     }
   }
 }
