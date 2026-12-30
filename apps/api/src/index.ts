@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { cors } from 'hono/cors';
 import {
   MAX_UPSTREAM_REQUESTS_PER_24H,
   MAX_INGEST_BODY_BYTES,
@@ -9,9 +8,15 @@ import {
   IngestPayloadSchema,
 } from '@psx/shared';
 import {
-  verifyCloudflareAccess,
+  isAccessEnforcementRequired,
+  parseAllowedOrigins,
+  resolveCallerIdentity,
+  verifyAllowedHost,
   verifyHmacSignature,
   verifyAndRecordNonce,
+  type AccessEnv,
+  type CallerRole,
+  type IdentityResult,
 } from './middleware/auth';
 import {
   MAX_COORD_BODY_BYTES,
@@ -236,33 +241,122 @@ function isJsonContentType(header: string | null): boolean {
   return mediaType === 'application/json';
 }
 
-type Bindings = {
+type Bindings = AccessEnv & {
   DB?: D1Database;
   KV?: KVNamespace;
-  CLOUDFLARE_CLIENT_ID?: string;
-  CLOUDFLARE_CLIENT_SECRET?: string;
-  CF_ACCESS_CLIENT_ID?: string;
-  CF_ACCESS_CLIENT_SECRET?: string;
-  INGEST_HMAC_SECRET?: string;
   GEMINI_API_KEY?: string;
 };
 
-const app = new Hono<{ Bindings: Bindings }>();
+type Variables = {
+  identity?: IdentityResult;
+};
 
-// Security headers and CORS (never apply wildcard CORS to /v1/admin/* routes)
-const publicCors = cors();
-app.use('*', async (c, next) => {
-  if (c.req.path.startsWith('/v1/admin/')) {
-    await next();
-    return;
+function allowedRolesForPath(pathname: string): readonly CallerRole[] {
+  if (pathname === '/v1/admin/ingest' || pathname.startsWith('/v1/admin/coord/')) {
+    return ['service'];
   }
-  return publicCors(c, next);
-});
+  if (pathname.startsWith('/v1/admin/')) {
+    return ['admin'];
+  }
+  if (
+    pathname === '/v1/health' ||
+    pathname === '/v1/data/status' ||
+    pathname === '/v1/data/manifest'
+  ) {
+    return ['browser', 'admin', 'service'];
+  }
+  return ['browser', 'admin'];
+}
+
+const app = new Hono<{ Bindings: Bindings; Variables: Variables }>();
+
+// Hardened security headers on every response (no caching of private data, strict CSP & HSTS)
 app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  c.header('Cache-Control', 'no-store');
+  c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  c.header('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
   await next();
+});
+
+// Strict origin-allowlisted CORS (never wildcard; never enabled on /v1/admin/*)
+app.use('*', async (c, next) => {
+  const origin = c.req.header('Origin');
+  if (c.req.path.startsWith('/v1/admin/')) {
+    if (c.req.method === 'OPTIONS') {
+      return c.json({ error: 'Forbidden', reason: 'CORS preflight is not permitted on admin routes' }, 403);
+    }
+    await next();
+    return;
+  }
+
+  if (origin) {
+    const allowedOrigins = parseAllowedOrigins(c.env?.ALLOWED_ORIGINS);
+    if (!allowedOrigins.includes(origin)) {
+      if (c.req.method === 'OPTIONS') {
+        return c.json({ error: 'Forbidden', reason: 'Origin is not permitted by CORS policy' }, 403);
+      }
+      await next();
+      return;
+    }
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Vary', 'Origin');
+    c.header('Access-Control-Allow-Credentials', 'true');
+    c.header('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    c.header(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Cf-Access-Jwt-Assertion'
+    );
+    if (c.req.method === 'OPTIONS') {
+      return c.body(null, 204);
+    }
+  } else if (c.req.method === 'OPTIONS') {
+    return c.json({ error: 'Forbidden', reason: 'CORS preflight requires an allowed Origin' }, 403);
+  }
+
+  await next();
+});
+
+// Fail-closed host allowlist & Cloudflare Access identity enforcement across ALL routes
+app.use('*', async (c, next) => {
+  const env = c.env ?? {};
+  const hostCheck = verifyAllowedHost(c.req.raw, env);
+  if (!hostCheck.valid) {
+    return c.json({ error: 'Forbidden', reason: hostCheck.reason }, 403);
+  }
+
+  if (!isAccessEnforcementRequired(c.req.raw, env)) {
+    await next();
+    return;
+  }
+
+  const roles = allowedRolesForPath(c.req.path);
+  const identity = await resolveCallerIdentity(c.req.raw, env, roles);
+  if (!identity.valid) {
+    return c.json({ error: 'Forbidden', reason: identity.reason }, 403);
+  }
+  c.set('identity', identity);
+  await next();
+});
+
+// Admin-only identity verification endpoint (M3-03: distinguishes admin JWT from browser JWT and service token)
+app.get('/v1/admin/identity', async (c) => {
+  const existingIdentity = c.get('identity');
+  const identity =
+    existingIdentity?.valid && existingIdentity.role === 'admin'
+      ? existingIdentity
+      : await resolveCallerIdentity(c.req.raw, c.env ?? {}, ['admin']);
+  if (!identity.valid || identity.role !== 'admin') {
+    return c.json({ error: 'Forbidden', reason: identity.reason || 'Admin identity required' }, 403);
+  }
+  return c.json({
+    authenticated: true,
+    role: identity.role,
+    authMethod: identity.authMethod,
+  });
 });
 
 // Health check endpoint (Queries real database state; never fabricates freshness)
@@ -506,17 +600,15 @@ app.get('/v1/indices/:code', async (c) => {
   return c.json(idx);
 });
 
-// Protected Ingestion Endpoint (Requires Cloudflare Access token + HMAC v2 + Durable Replay Nonce + D1 Persistence)
+// Protected Ingestion Endpoint (Requires Cloudflare Access service identity + HMAC v2 + Durable Replay Nonce + D1 Persistence)
 app.post('/v1/admin/ingest', async (c) => {
-  // 1. Verify Cloudflare Access (Fails closed by default if credentials missing or invalid)
-  const accessClientId = c.env?.CLOUDFLARE_CLIENT_ID || c.env?.CF_ACCESS_CLIENT_ID;
-  const accessClientSecret = c.env?.CLOUDFLARE_CLIENT_SECRET || c.env?.CF_ACCESS_CLIENT_SECRET;
-  const accessCheck = await verifyCloudflareAccess(c.req.raw, {
-    accessClientId,
-    accessClientSecret,
-    requireAccess: true,
-  });
-  if (!accessCheck.valid) {
+  // 1. Verify Cloudflare Access service identity (reuse middleware result; fail closed if absent/invalid)
+  const existingIdentity = c.get('identity');
+  const accessCheck =
+    existingIdentity?.valid && existingIdentity.role === 'service'
+      ? existingIdentity
+      : await resolveCallerIdentity(c.req.raw, c.env ?? {}, ['service']);
+  if (!accessCheck.valid || accessCheck.role !== 'service') {
     return c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403);
   }
 
@@ -1389,14 +1481,12 @@ async function authenticateAdminCoordRequest(
   | { ok: true; db: D1Database; body: Record<string, unknown> }
   | { ok: false; response: Response }
 > {
-  const accessClientId = c.env?.CLOUDFLARE_CLIENT_ID || c.env?.CF_ACCESS_CLIENT_ID;
-  const accessClientSecret = c.env?.CLOUDFLARE_CLIENT_SECRET || c.env?.CF_ACCESS_CLIENT_SECRET;
-  const accessCheck = await verifyCloudflareAccess(c.req.raw, {
-    accessClientId,
-    accessClientSecret,
-    requireAccess: true,
-  });
-  if (!accessCheck.valid) {
+  const existingIdentity: IdentityResult | undefined = c.get('identity');
+  const accessCheck =
+    existingIdentity?.valid && existingIdentity.role === 'service'
+      ? existingIdentity
+      : await resolveCallerIdentity(c.req.raw, c.env ?? {}, ['service']);
+  if (!accessCheck.valid || accessCheck.role !== 'service') {
     return { ok: false, response: c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403) };
   }
 

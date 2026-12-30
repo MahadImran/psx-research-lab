@@ -61,15 +61,15 @@
 | :--- | :--- | :--- |
 | `MahadImran/psx-research-lab` visibility | **READY** | Confirmed `PUBLIC`; `0` deployments, `0` environments |
 | `MahadImran/psx-research-data` visibility | **READY** | Confirmed `PRIVATE` |
-| `CLOUDFLARE_CLIENT_ID` & `CLOUDFLARE_CLIENT_SECRET` (GH secrets) | **PRESENT** | Configured ~1 month ago; live Access check in M3-03 |
+| `CLOUDFLARE_CLIENT_ID` & `CLOUDFLARE_CLIENT_SECRET` (GH secrets) | **PRESENT / UNMATCHED ON ACCOUNT** | Secret names exist from ~1 month ago, but read-only M3-03 probe run `52838293895` observed `0` Access service tokens on this Cloudflare account (`configured_secret_matches_existing_token: false`). Owner must verify/recreate the collector service token in Zero Trust and update GH secrets. |
 | `DATA_REPO_TOKEN` (GH secret) | **PRESENT** | Configured ~1 month ago; live archive proven in M2-11 |
-| `INGEST_HMAC_SECRET` (GH secret) | **PRESENT** | Configured ~1 month ago; live ingest check in M3-04 |
+| `INGEST_HMAC_SECRET` (GH secret) | **PRESENT** | Configured ~1 month ago; length `>= 32` confirmed by probe `52838293895`; live ingest check in M3-04 |
 | `HEALTHCHECKS_PING_URL` (GH secret) | **PRESENT** | Configured ~1 month ago; live alert drill in M3-06 |
-| `apps/api/wrangler.toml` pre-deploy guard (`FR-22`) | **READY** | `workers_dev = false`, `triggers.crons = []`, placeholder IDs |
-| `CLOUDFLARE_ACCOUNT_ID` | **MISSING (owner action)** | Unset in runtime env and absent from GH repo secrets |
-| `CLOUDFLARE_API_TOKEN` (least-privilege deploy token) | **MISSING (owner action)** | Unset in runtime env and absent from GH repo secrets; scope to Workers Scripts Edit, D1 Edit, Workers KV Storage Edit, Account Settings Read (no billing/global admin) |
-| Owner-only billing & plan confirmations (`FR-23`) | **MISSING (owner action)** | Redacted confirmation per [COST_LIMITS.md](COST_LIMITS.md): GitHub $0 Actions overage budget with stop-usage, Cloudflare Workers Free + Zero Trust Free (no R2/paid add-ons), Healthchecks Hobbyist headroom (`GEMINI` deferred to M5) |
-| Cloudflare Access staging route/hostname | **DEFERRED TO M3-03** | Confirm protected route or custom domain before enabling traffic; keep `workers_dev = false` |
+| `apps/api/wrangler.toml` pre-deploy guard (`FR-22`, `M3-03`) | **READY** | `workers_dev = false`, `preview_urls = false`, `triggers.crons = []`, `[vars] REQUIRE_ACCESS = "true"`, placeholder IDs |
+| `CLOUDFLARE_ACCOUNT_ID` | **READY** | Verified in M3-02 (`52783784250`, `52836677226`) and M3-03 probe (`52838293895`) |
+| `CLOUDFLARE_API_TOKEN` | **PARTIAL (Access org HTTP 403)** | Reads account, D1, KV, Workers scripts, zones, Access apps, and Access service tokens; `GET /access/organizations` returned `HTTP 403` in probe `52838293895` (missing `Access: Organizations, Identity Providers, and Groups Read` or Zero Trust org not yet accessible). |
+| Owner-only billing & plan confirmations (`FR-23`) | **CONFIRMED IN M3-02** | Owner dashboard evidence recorded in M3-02 (`$0` GH budget, Workers Free, Zero Trust Free, Healthchecks Hobbyist); `GEMINI` deferred to M5 |
+| Cloudflare Access staging route/hostname & IdP | **MISSING (owner action, M3-03 blocker)** | Probe `52838293895` observed `0` zones, `workers/subdomain` `HTTP 404` (unconfigured), `0` Workers, `0` Access apps, and `0` Access service tokens. Owner must configure either a Cloudflare DNS zone/route or a `workers.dev` subdomain protected by Zero Trust Access (with preview URLs off), verify Zero Trust team domain (`ACCESS_TEAM_DOMAIN`), distinct browser/admin email allowlists & audiences (`ACCESS_BROWSER_AUD`/`EMAILS`, `ACCESS_ADMIN_AUD`/`EMAILS`), and collector service token (`ACCESS_SERVICE_AUD`, updated `CLOUDFLARE_CLIENT_ID`/`SECRET`). |
 
 **Phased M3 Rollout & Rollback Plan:**
 1. **M3-02 (D1/KV & Coordination Cutover):** Stop all collection; create Free D1 (`psx-research-d1`) and KV namespace; apply versioned schema/migrations to disposable local DB then D1; transfer active 24h budget/cooldown/lease state without resetting counters or creating split authority. *Rollback:* revert collector coordination pointer to GitHub state and retain D1 export.

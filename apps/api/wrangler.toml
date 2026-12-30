@@ -3,10 +3,15 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# Fail-closed staging posture (M3-01 / FR-22):
-# Keep workers.dev disabled until Cloudflare Access protection is verified in M3-03.
+# Fail-closed staging posture (M3-01 / M3-03 / FR-22):
+# Keep workers.dev and preview URLs disabled until Cloudflare Access protection is verified.
 # Never expose unauthenticated *.workers.dev or preview URLs.
 workers_dev = false
+preview_urls = false
+
+# Non-secret fail-closed runtime guards (secrets and Access IDs/emails are set via Worker secrets/vars at deploy time)
+[vars]
+REQUIRE_ACCESS = "true"
 
 # Cloudflare Free Constraints (verified 2026-12-30):
 # 10ms CPU limit, 100k requests/day, 50 external / 1,000 service subrequests/call
