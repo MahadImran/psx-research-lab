@@ -1787,6 +1787,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "REVIEW",
       "task": "M3-02"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T20:53:02Z",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "DONE",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -2663,14 +2670,7 @@
       "to": "antigravity"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T20:50:58Z",
-    "main_base": "97e5ad868807c653d8f50d35297e2a9537e02c4e",
-    "note": "Merge independently reviewed corrected integration tree, D1 production cutover accepted and collection off.",
-    "reviewed_commit": "8c757743be7f92d197195be6558f06f70f487bf3",
-    "session": "codex-overnight-82be8ee279b0488a",
-    "task": "M3-02"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 6,
@@ -3702,7 +3702,11 @@
         "note": "Final checkpoint. Hosted authority transfer and rollback rehearsal passed on unchanged operational code 0f5fc8a. Byte-identical Node check renamed to correct Vitest discovery. Root checks pass after correction."
       },
       "claimed_at": "2026-12-30T20:49:42Z",
+      "completed_at": "2026-12-30T20:53:02Z",
+      "completed_by": "codex-overnight-82be8ee279b0488a",
+      "integration_evidence": "Independent review PASS on 8c75774, exact operational code rehearsal 52836422474 and production activation 52836677226 PASS. D1_ACTIVE with 48 transferred rolling requests, 250 ceiling and verified legacy fence; collection remains disabled. Main CI 52837584549 PASS; evidence docs/autodev/evidence/M3-02.md.",
       "last_owner": "codex-overnight-82be8ee279b0488a",
+      "merged_commit": "db88825209b2a49844cc8f27e37e4d084d7899fc",
       "pause_note": "Release merge lock for integration test discovery fix. Hosted cutover passed and main is unchanged. Verified checkpoint 1ca733d.",
       "platform": "codex",
       "policy_revision": 6,
@@ -3733,9 +3737,9 @@
         ]
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
-      "session": "codex-overnight-82be8ee279b0488a",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T20:50:58Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T20:53:02Z"
     }
   }
 }
