@@ -5,17 +5,21 @@ Official transports:
   https://antigravity.google/docs/settings/
   https://learn.chatgpt.com/docs/app-server
 No OAuth tokens, emails, raw provider payloads or exception strings are returned.
-This module is not a billing control. The supervisor requires explicit owner
-confirmation of no purchased credits, auto-reload OFF, and AGY overages OFF.
-A missing optional Codex wallet field is not evidence that the balance is zero.
+Codex credit use requires the owner's local, account-bound authorization and
+confirmation that automatic reload is off. Antigravity stays included-only.
 """
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from hashlib import sha256
+from hmac import compare_digest
 import json
 import math
 import os
 from pathlib import Path
+import re
 import selectors
 import shutil
 import subprocess
@@ -24,6 +28,8 @@ from typing import Any
 
 
 CODEX_APP = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+CODEX_SUBSCRIPTION_CONFIG = ("-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"')
+INCLUDED_DISPATCH_RESERVE = 25
 # Prevent API auth/base-URL overrides in the child environment without changing
 # the user's login or shell configuration. No auth material is inspected.
 OVERRIDES = frozenset({
@@ -64,7 +70,7 @@ def resolve_cli(provider: str, executable: str | None = None) -> str | None:
     if executable is not None:
         return shutil.which(os.path.expanduser(executable))
     if provider == "codex":
-        candidates = ("codex", CODEX_APP, "~/.local/bin/codex", "/opt/homebrew/bin/codex")
+        candidates = (CODEX_APP, "codex", "~/.local/bin/codex", "/opt/homebrew/bin/codex")
     else:
         candidates = ("agy", "~/.local/bin/agy", "~/.gemini/bin/agy", "/opt/homebrew/bin/agy")
     for name in candidates:
@@ -83,7 +89,7 @@ def _fmt(value: datetime) -> str:
 
 
 def _result(state: str, reason: str, windows: list[dict] | None = None,
-            billing_observation: str = "unverified") -> dict:
+            billing_observation: str = "unverified", *, credit_fallback: bool = False) -> dict:
     windows = windows or []
     limiting = min(windows, key=lambda w: (w["remaining"], w["reset_at"] or "~")) if windows else None
     return {
@@ -92,6 +98,7 @@ def _result(state: str, reason: str, windows: list[dict] | None = None,
         "reset_at": limiting["reset_at"] if limiting is not None and state == "OK" else None,
         "windows": windows, "observed_at": _fmt(_utc_now()),
         "billing_observation": billing_observation,
+        "credit_fallback": credit_fallback,
     }
 
 
@@ -218,39 +225,67 @@ def parse_agy(payload: Any) -> dict:
                    "AGY manual overages-off preflight required")
 
 
-def _paid_credit_check(snapshot: dict) -> bool:
+def _check_reload(*sources: dict) -> None:
+    # The current official response omits reload settings. The owner attestation
+    # covers that case. Observable contradictory or malformed settings fail closed.
+    if any(key in row and row[key] is not False for row in sources
+           for key in ("autoReload", "autoReloadEnabled")):
+        raise ProbeError("Codex automatic reload is enabled or its setting is invalid", "BILLING_BLOCKED")
+
+
+def _credit_observation(snapshot: dict) -> str:
     credits = snapshot.get("credits")
     if credits is None:
-        # The official response field is optional. This is not a verification
-        # of zero credits. The supervisor requires owner billing preflight.
-        return False
+        return "credits-unobservable"
     if not isinstance(credits, dict):
-        raise ProbeError("Codex purchased-credit metadata malformed")
-    if credits.get("hasCredits") is not False or credits.get("unlimited") is not False:
-        raise ProbeError("Codex reports purchased/unlimited credits; overnight launch disabled")
+        raise ProbeError("Codex credit metadata malformed", "BILLING_BLOCKED")
+    _check_reload(credits)
+    has_credits, unlimited = credits.get("hasCredits"), credits.get("unlimited")
+    if unlimited is True:
+        raise ProbeError("Codex reports unlimited credits rather than a bounded balance", "BILLING_BLOCKED")
+    if type(has_credits) is not bool or unlimited is not False:
+        raise ProbeError("Codex credit availability flags malformed", "BILLING_BLOCKED")
     balance = credits.get("balance")
-    if balance is not None:
-        try:
-            if not isinstance(balance, str) or not math.isfinite(float(balance)) or float(balance) != 0.0:
-                raise ValueError
-        except ValueError:
-            raise ProbeError("Codex purchased-credit balance is not confirmed zero") from None
-    return True
+    if balance is None:
+        return "credits-unobservable" if has_credits else "credits-unavailable"
+    try:
+        if not isinstance(balance, str) or len(balance) > 64:
+            raise ValueError
+        amount = Decimal(balance)
+        if not amount.is_finite() or amount < 0 or (amount > 0) != has_credits:
+            raise ValueError
+    except (InvalidOperation, ValueError):
+        raise ProbeError("Codex credit availability and finite balance could not be reconciled",
+                         "BILLING_BLOCKED") from None
+    return "credits-available" if has_credits else "credits-unavailable"
 
 
-def parse_codex(account: Any, limits: Any) -> dict:
+def _codex_identity(account: Any) -> dict:
+    if not isinstance(account, dict):
+        raise ProbeError("Codex account state unavailable")
+    identity = account.get("account")
+    if not isinstance(identity, dict) or identity.get("type") != "chatgpt":
+        raise ProbeError("Codex requires ChatGPT subscription OAuth login, not an API key", "AUTH_REQUIRED")
+    if identity.get("planType") not in ("plus", "pro", "prolite", "promax"):
+        raise ProbeError("Codex paid consumer subscription not verified", "AUTH_REQUIRED")
+    if account.get("requiresOpenaiAuth") is not True:
+        raise ProbeError("Codex default OpenAI authentication not verified", "AUTH_REQUIRED")
+    return identity
+
+
+def _fingerprint(identity: dict) -> str:
+    email = identity.get("email")
+    if not isinstance(email, str) or not 1 <= len(email) <= 320 or "@" not in email:
+        raise ProbeError("Codex login identity could not be bound to the owner's billing authorization",
+                         "BILLING_BLOCKED")
+    return sha256(b"psx-autodev-codex-account-v1\0" + email.strip().casefold().encode()).hexdigest()
+
+
+def parse_codex(account: Any, limits: Any, *, codex_credit_account: str | None = None) -> dict:
     windows: list[dict] = []
     billing = "unverified"
     try:
-        if not isinstance(account, dict):
-            raise ProbeError("Codex account state unavailable")
-        identity = account.get("account")
-        if not isinstance(identity, dict) or identity.get("type") != "chatgpt":
-            raise ProbeError("Codex requires ChatGPT subscription OAuth login, not an API key", "AUTH_REQUIRED")
-        if identity.get("planType") not in ("plus", "pro", "prolite", "promax"):
-            raise ProbeError("Codex paid consumer subscription not verified", "AUTH_REQUIRED")
-        if account.get("requiresOpenaiAuth") is not True:
-            raise ProbeError("Codex default OpenAI authentication not verified", "AUTH_REQUIRED")
+        identity = _codex_identity(account)
         if not isinstance(limits, dict):
             raise ProbeError("Codex quota response invalid")
         base = limits.get("rateLimits")
@@ -279,20 +314,14 @@ def parse_codex(account: Any, limits: Any) -> dict:
             raise ProbeError("Codex primary or weekly allowance missing")
         if canonical["primary"].get("windowDurationMins") != 300 or canonical["secondary"].get("windowDurationMins") != 10080:
             raise ProbeError("Codex expected 5h and weekly quota windows")
-        # Even the backward-compatible view must not advertise paid credits.
-        # Check both independently before accepting any absent/zero status.
-        base_zero = _paid_credit_check(base)
-        canonical_zero = _paid_credit_check(canonical)
-        known_zero = base_zero or canonical_zero
-        billing = "credits-confirmed-zero" if known_zero else "credits-unobservable; owner billing preflight required"
+        if any(not isinstance(snapshot, dict) for snapshot in snapshots):
+            raise ProbeError("Codex quota bucket invalid")
         reached_types = []
+        canonical_remaining = 100.0
+        other_remaining = 100.0
         for i, snapshot in enumerate(snapshots):
-            if not isinstance(snapshot, dict):
-                raise ProbeError("Codex quota bucket invalid")
             if snapshot.get("rateLimitReachedType") is not None:
                 reached_types.append(snapshot["rateLimitReachedType"])
-            if snapshot.get("credits") is not None:
-                _paid_credit_check(snapshot)
             for key in ("primary", "secondary"):
                 row = snapshot.get(key)
                 if row is None and snapshot is not canonical:
@@ -304,6 +333,10 @@ def parse_codex(account: Any, limits: Any) -> dict:
                 if type(duration) is not int or not 1 <= duration <= 525600:
                     raise ProbeError("Codex quota window duration invalid")
                 rem = 100 - used
+                if snapshot is canonical:
+                    canonical_remaining = min(canonical_remaining, rem)
+                else:
+                    other_remaining = min(other_remaining, rem)
                 label = "codex" if snapshot is canonical else f"meter-{i+1}"
                 windows.append({
                     "name": f"{label} {key}",
@@ -319,12 +352,39 @@ def parse_codex(account: Any, limits: Any) -> dict:
             raise ProbeError("Codex reports a non-baseline or unrecognized account limit")
         if (reached_types or limits.get("ordinaryUsageAllowed") is False) and not exhausted:
             raise ProbeError("Codex reports a reached account limit inconsistent with baseline windows")
-    except ProbeError as exc:
-        return _result(exc.state, exc.reason, windows, billing)
-    except (KeyError, AttributeError, TypeError):
+        credit_views = [base, *snapshots]
+        _check_reload(account, identity, limits, *credit_views)
+        for snapshot in credit_views:
+            individual = snapshot.get("individualLimit")
+            if individual is not None and (
+                not isinstance(individual, dict) or type(individual.get("remainingPercent")) is not int
+                or not 0 < individual["remainingPercent"] <= 100
+            ):
+                raise ProbeError("Codex individual spending limit is exhausted or unverified", "BILLING_BLOCKED")
+        confirmed_credits = {_credit_observation(snapshot) for snapshot in credit_views} - {"credits-unobservable"}
+        if len(confirmed_credits) > 1:
+            raise ProbeError("Codex credit observations disagree", "BILLING_BLOCKED")
+        billing = next(iter(confirmed_credits), "credits-unobservable")
+        if codex_credit_account is None:
+            raise ProbeError("Codex needs owner-confirmed automatic reload off for this account", "BILLING_BLOCKED")
+        if not isinstance(codex_credit_account, str) or not codex_credit_account.isascii() \
+                or not compare_digest(codex_credit_account, _fingerprint(identity)):
+            raise ProbeError("Codex account differs from the owner's local billing authorization", "BILLING_BLOCKED")
+        # The provider uses included quota first. A worker may start near the
+        # reserve if verified existing credits can cover subsequent exhaustion.
+        # Other meters and individual spending limits are never bypassed.
+        fallback = (
+            canonical_remaining <= other_remaining
+            and other_remaining > INCLUDED_DISPATCH_RESERVE
+            and _credit_observation(canonical) == "credits-available"
+        )
+    except (ProbeError, KeyError, AttributeError, TypeError) as exc:
+        if isinstance(exc, ProbeError):
+            return _result(exc.state, exc.reason, windows, billing)
         return _result("UNKNOWN", "unrecognized Codex usage schema", windows, billing)
-    return _result("OK", "baseline quota exhausted" if exhausted else "fresh subscription windows",
-                   windows, billing)
+    reason = "baseline quota exhausted" if exhausted else "fresh subscription windows"
+    return _result("OK", reason, windows, f"{billing}. Owner confirmed automatic reload off",
+                   credit_fallback=fallback)
 
 
 class _RPC:
@@ -332,7 +392,7 @@ class _RPC:
 
     def __init__(self, executable: str, timeout: float):
         self.proc = subprocess.Popen(
-            [executable, "app-server"], stdin=subprocess.PIPE,
+            [executable, "app-server", *CODEX_SUBSCRIPTION_CONFIG], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=safe_env(),
         )
         self.sel = selectors.DefaultSelector()
@@ -435,37 +495,100 @@ def _query_agy(executable: str, timeout: float) -> dict:
         raise ProbeError("Antigravity usage command emitted malformed JSON") from None
 
 
-def _query_codex(executable: str, timeout: float) -> dict:
-    rpc = _RPC(executable, timeout)
+def _read_codex_session(rpc: _RPC) -> tuple[dict, dict]:
+    rpc.request("initialize", 0, {"clientInfo": {
+        "name": "psx-autodev-quota", "title": "PSX AutoDev quota", "version": "1.0.0"
+    }})
+    rpc.send({"method": "initialized", "params": {}})
+    config = rpc.request("config/read", 1, {"includeLayers": False}).get("config")
+    if not isinstance(config, dict) or config.get("model_provider") != "openai" \
+            or config.get("forced_login_method") != "chatgpt":
+        raise ProbeError("Codex first-party ChatGPT billing configuration could not be verified", "BILLING_BLOCKED")
+    # The bundled CLI explicitly reports the first-party backend as a default.
+    # The standalone CLI leaves it absent. Neither can select an OpenAI API URL.
+    if config.get("openai_base_url") is not None or config.get("chatgpt_base_url") not in (
+        None, "https://chatgpt.com/backend-api", "https://chatgpt.com/backend-api/",
+    ):
+        raise ProbeError("Codex has a configured endpoint override", "BILLING_BLOCKED")
+    account = rpc.request("account/read", 2, {"refreshToken": False})
+    _codex_identity(account)
+    return config, account
+
+
+def _query_codex(executable: str, timeout: float, codex_credit_account: str | None) -> dict:
+    with closing(_RPC(executable, timeout)) as rpc:
+        _, auth = _read_codex_session(rpc)
+        return parse_codex(auth, rpc.request("account/rateLimits/read", 3),
+                           codex_credit_account=codex_credit_account)
+
+
+def _valid_timeout(timeout: Any) -> bool:
+    return type(timeout) in (int, float) and math.isfinite(timeout) and timeout > 0
+
+
+def codex_account_fingerprint(executable: str | None = None, timeout: float = 15.0) -> str:
+    """Read the currently authenticated first-party Codex account for local binding."""
+    exe = resolve_cli("codex", executable)
+    if exe is None or not _valid_timeout(timeout):
+        raise ProbeError("Codex account could not be verified with the selected CLI")
     try:
-        rpc.request("initialize", 0, {"clientInfo": {
-            "name": "psx-autodev-quota", "title": "PSX AutoDev quota", "version": "1.0.0"
-        }})
-        rpc.send({"method": "initialized", "params": {}})
-        auth = rpc.request("account/read", 1, {"refreshToken": False})
-        # Never request rate-limit information for a non-ChatGPT auth mode.
-        identity = auth.get("account")
-        if not isinstance(identity, dict) or identity.get("type") != "chatgpt":
-            return _result("AUTH_REQUIRED", "Codex ChatGPT subscription OAuth login required")
-        return parse_codex(auth, rpc.request("account/rateLimits/read", 2))
-    finally:
-        rpc.close()
+        with closing(_RPC(exe, timeout)) as rpc:
+            _, account = _read_codex_session(rpc)
+            identity = account["account"]
+            _check_reload(account, identity)
+            return _fingerprint(identity)
+    except (OSError, ValueError, OverflowError):
+        raise ProbeError("Codex account query failed") from None
 
 
-def probe(provider: str, executable: str | None = None, timeout: float = 15.0) -> dict:
-    """Return sanitized quota status.
-    State OK is not billing authorization: scheduler-supplied explicit
-    preflight confirming disabled overages/auto-reload and no extra credits
-    remains mandatory before dispatch.
-    """
+def _catalog_model(configured: Any, catalog: dict) -> str:
+    models = catalog.get("data")
+    if not isinstance(models, list) or not models or catalog.get("nextCursor") is not None:
+        raise ProbeError("Codex did not return a complete supported model catalog")
+    advertised: dict[str, bool] = {}
+    for row in models:
+        if not isinstance(row, dict) or type(row.get("hidden")) is not bool or type(row.get("isDefault")) is not bool:
+            raise ProbeError("Codex model catalog metadata is malformed")
+        if row["hidden"]:
+            continue
+        slug = row.get("model")
+        if not isinstance(slug, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", slug) \
+                or slug in advertised:
+            raise ProbeError("Codex model catalog contains an invalid or ambiguous model identifier")
+        advertised[slug] = row["isDefault"]
+    if isinstance(configured, str) and configured in advertised:
+        return configured
+    defaults = [slug for slug, default in advertised.items() if default]
+    if len(defaults) != 1:
+        raise ProbeError("Codex did not advertise a unique default model for this CLI")
+    return defaults[0]
+
+
+def codex_account_model(executable: str | None = None, timeout: float = 15.0) -> str:
+    """Select the configured advertised model or the authenticated CLI's advertised default."""
+    exe = resolve_cli("codex", executable)
+    if exe is None or not _valid_timeout(timeout):
+        raise ProbeError("Codex model could not be verified with the selected CLI")
+    try:
+        with closing(_RPC(exe, timeout)) as rpc:
+            config, _ = _read_codex_session(rpc)
+            catalog = rpc.request("model/list", 3, {"includeHidden": False, "limit": 128})
+            return _catalog_model(config.get("model"), catalog)
+    except (OSError, ValueError, OverflowError):
+        raise ProbeError("Codex model catalog query failed") from None
+
+
+def probe(provider: str, executable: str | None = None, timeout: float = 15.0, *,
+          codex_credit_account: str | None = None) -> dict:
+    """Return sanitized quota status and whether the existing-credit fallback is safe."""
     exe = resolve_cli(provider, executable)
     if exe is None:
         return _result("UNKNOWN", "supported provider CLI not found")
-    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+    if not _valid_timeout(timeout):
         return _result("UNKNOWN", "invalid quota probe timeout")
     try:
         if provider == "codex":
-            return _query_codex(exe, timeout)
+            return _query_codex(exe, timeout, codex_credit_account)
         return _query_agy(exe, timeout)
     except ProbeError as exc:
         return _result(exc.state, exc.reason)

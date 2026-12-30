@@ -148,6 +148,20 @@ class CoordinationIntegration(unittest.TestCase):
         self.assertIn("M0-02", state["eligible"])
         self.assertNotIn("M1-01", state["eligible"])
 
+    def test_existing_credits_are_distinct_and_codex_only(self):
+        deny = cli(self.a, "claim", "--task", "M0-03", "--session", "peer",
+                   "--platform", "antigravity", "--quota", "CREDITS", success=False)
+        self.assertIn("Only Codex", deny)
+        claimed = self.claim(self.a, "M0-01", "credit-lead", "codex", "--quota", "CREDITS")
+        self.assertEqual(claimed["quota"], "CREDITS")
+        resumed = cli(self.a, "recover", "--task", "M0-01", "--session", "credit-replacement",
+                      "--from-session", "credit-lead", "--platform", "codex",
+                      "--quota", "CREDITS", "--confirm-stopped", "--note", "Fixture stopped.")
+        self.assertEqual(resumed["record"]["quota"], "CREDITS")
+        self.claim(self.b, "M0-03", "included-peer", "antigravity", "--quota", "61%")
+        self.assertIn("Only Codex", cli(self.b, "quota", "--task", "M0-03",
+                      "--session", "included-peer", "--quota", "CREDITS", success=False))
+
     def test_merge_lock_serializes_and_done_rejects_unmerged_commit(self):
         a = self.claim(self.a, "M0-01", "a-lead")
         b = self.claim(self.b, "M0-03", "b-lead", "antigravity")

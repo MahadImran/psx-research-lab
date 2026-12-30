@@ -43,7 +43,7 @@ write_control() {
     if [[ "$action" == start ]]; then
       printf 'providers=%q\nduration=%q\n' "$providers" "$duration"
       cat <<'START'
-echo "Unattended AutoDev (off until you start). Starting confirms manual coding sessions are idle and the enabled provider billing safeguards are OFF."
+echo "Unattended AutoDev (off until you start). Starting confirms manual coding sessions are idle. Codex uses the saved account-bound billing confirmation. Antigravity stays on included quota."
 echo "Keep the Mac plugged in and lid open. Minimize this Terminal. Stop All.command requests a cooperative checkpoint; do not quit Terminal while a worker is active."
 if [[ "$duration" == until-stopped ]]; then
   args=(--until-stopped)
