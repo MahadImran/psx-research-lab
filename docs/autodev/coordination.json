@@ -881,6 +881,12 @@
       "at": "2026-12-30T06:00:36Z",
       "message_id": "supervisor-published-codex-20261230T044542Z",
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T06:00:39Z",
+      "message_id": "250e4e15412d4ee0a3e0a1d7e3c1a4a4",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -1350,7 +1356,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T06:00:39Z",
+        "session": "codex-owner-policy"
+      },
       "at": "2026-12-30T05:59:38Z",
       "from": "antigravity-inbox-owner-policy",
       "id": "250e4e15412d4ee0a3e0a1d7e3c1a4a4",
