@@ -807,6 +807,13 @@
       "platform": "codex",
       "revision": 4,
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2026-12-30T05:59:14Z",
+      "platform": "antigravity",
+      "revision": 4,
+      "session": "antigravity-inbox-owner-policy"
     }
   ],
   "mailbox": [
@@ -1063,7 +1070,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:14Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:57:37Z",
       "decision_revision": 1,
       "from": "codex-owner-policy",
@@ -1084,7 +1094,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:14Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:57:39Z",
       "decision_revision": 2,
       "from": "codex-owner-policy",
@@ -1105,7 +1118,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:14Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:57:42Z",
       "decision_revision": 3,
       "from": "codex-owner-policy",
@@ -1225,7 +1241,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T05:59:14Z",
+        "session": "antigravity-inbox-owner-policy"
+      },
       "at": "2026-12-30T05:57:44Z",
       "decision_revision": 4,
       "from": "codex-owner-policy",
@@ -1237,7 +1256,7 @@
   "merge": null,
   "policy": {
     "acknowledged": {
-      "antigravity": 0,
+      "antigravity": 4,
       "codex": 4
     },
     "decisions": [
