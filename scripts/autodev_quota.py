@@ -218,24 +218,32 @@ def parse_agy(payload: Any) -> dict:
                    "AGY manual overages-off preflight required")
 
 
-def _paid_credit_check(snapshot: dict) -> bool:
+def _credit_observation(snapshot: dict) -> str:
     credits = snapshot.get("credits")
     if credits is None:
         # The official response field is optional. This is not a verification
         # of zero credits. The supervisor requires owner billing preflight.
-        return False
+        return "credits-unobservable; owner billing preflight required"
     if not isinstance(credits, dict):
         raise ProbeError("Codex purchased-credit metadata malformed")
-    if credits.get("hasCredits") is not False or credits.get("unlimited") is not False:
-        raise ProbeError("Codex reports purchased/unlimited credits; overnight launch disabled")
+    has_credits, unlimited = credits.get("hasCredits"), credits.get("unlimited")
+    if has_credits is True or unlimited is True:
+        return "credits-available"
+    if has_credits is not False or unlimited is not False:
+        raise ProbeError("Codex credit availability flags malformed")
     balance = credits.get("balance")
     if balance is not None:
         try:
-            if not isinstance(balance, str) or not math.isfinite(float(balance)) or float(balance) != 0.0:
+            if not isinstance(balance, str):
+                raise ValueError
+            amount = float(balance)
+            if not math.isfinite(amount) or amount < 0.0:
                 raise ValueError
         except ValueError:
             raise ProbeError("Codex purchased-credit balance is not confirmed zero") from None
-    return True
+        if amount > 0.0:
+            return "credits-available"
+    return "credits-confirmed-zero"
 
 
 def parse_codex(account: Any, limits: Any) -> dict:
@@ -281,18 +289,17 @@ def parse_codex(account: Any, limits: Any) -> dict:
             raise ProbeError("Codex expected 5h and weekly quota windows")
         # Even the backward-compatible view must not advertise paid credits.
         # Check both independently before accepting any absent/zero status.
-        base_zero = _paid_credit_check(base)
-        canonical_zero = _paid_credit_check(canonical)
-        known_zero = base_zero or canonical_zero
-        billing = "credits-confirmed-zero" if known_zero else "credits-unobservable; owner billing preflight required"
+        if any(not isinstance(snapshot, dict) for snapshot in snapshots):
+            raise ProbeError("Codex quota bucket invalid")
+        credit_observations = {_credit_observation(snapshot) for snapshot in [base, *snapshots]}
+        billing = next(observation for observation in (
+            "credits-available", "credits-confirmed-zero",
+            "credits-unobservable; owner billing preflight required",
+        ) if observation in credit_observations)
         reached_types = []
         for i, snapshot in enumerate(snapshots):
-            if not isinstance(snapshot, dict):
-                raise ProbeError("Codex quota bucket invalid")
             if snapshot.get("rateLimitReachedType") is not None:
                 reached_types.append(snapshot["rateLimitReachedType"])
-            if snapshot.get("credits") is not None:
-                _paid_credit_check(snapshot)
             for key in ("primary", "secondary"):
                 row = snapshot.get(key)
                 if row is None and snapshot is not canonical:
@@ -319,10 +326,14 @@ def parse_codex(account: Any, limits: Any) -> dict:
             raise ProbeError("Codex reports a non-baseline or unrecognized account limit")
         if (reached_types or limits.get("ordinaryUsageAllowed") is False) and not exhausted:
             raise ProbeError("Codex reports a reached account limit inconsistent with baseline windows")
-    except ProbeError as exc:
-        return _result(exc.state, exc.reason, windows, billing)
-    except (KeyError, AttributeError, TypeError):
-        return _result("UNKNOWN", "unrecognized Codex usage schema", windows, billing)
+    except (ProbeError, KeyError, AttributeError, TypeError) as exc:
+        if billing != "credits-available":
+            if isinstance(exc, ProbeError):
+                return _result(exc.state, exc.reason, windows, billing)
+            return _result("UNKNOWN", "unrecognized Codex usage schema", windows, billing)
+    if billing == "credits-available":
+        return _result("BILLING_BLOCKED", "Codex reports spendable credits; unattended launch disabled",
+                       windows, billing)
     return _result("OK", "baseline quota exhausted" if exhausted else "fresh subscription windows",
                    windows, billing)
 

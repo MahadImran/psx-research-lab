@@ -121,12 +121,17 @@ class QuotaParsing(unittest.TestCase):
 
     def test_codex_paid_credit_not_authorized(self):
         account, limits = codex_fixture()
-        for metadata in ("malformed", {"hasCredits": True, "unlimited": False, "balance": "20"}, {
+        for metadata in ({"hasCredits": True, "unlimited": False, "balance": "20"}, {
             "hasCredits": False, "unlimited": True}, {"hasCredits": False, "unlimited": False, "balance": "20"}):
             copy_limits = copy.deepcopy(limits)
             for row in (copy_limits["rateLimits"], copy_limits["rateLimitsByLimitId"]["codex"]):
                 row["credits"] = metadata
-            self.assertEqual(q.parse_codex(account, copy_limits)["state"], "UNKNOWN")
+            result = q.parse_codex(account, copy_limits)
+            self.assertEqual(result["state"], "BILLING_BLOCKED")
+            self.assertIsNone(result["remaining"])
+            self.assertEqual([window["remaining"] for window in result["windows"]], [93, 99])
+        limits["rateLimits"]["credits"] = "malformed"
+        self.assertEqual(q.parse_codex(account, limits)["state"], "UNKNOWN")
 
     def test_codex_optional_credits_observation_requires_manual_preflight(self):
         account, limits = codex_fixture()
@@ -139,7 +144,7 @@ class QuotaParsing(unittest.TestCase):
     def test_codex_paid_credits_in_duplicate_view_not_ignored(self):
         account, limits = codex_fixture()
         limits["rateLimits"]["credits"] = {"hasCredits": True, "unlimited": False, "balance": "100"}
-        self.assertEqual(q.parse_codex(account, limits)["state"], "UNKNOWN")
+        self.assertEqual(q.parse_codex(account, limits)["state"], "BILLING_BLOCKED")
 
     def test_codex_explicit_baseline_exhaustion(self):
         account, limits = codex_fixture()

@@ -92,6 +92,24 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual([w.provider for w in self.launched], ["antigravity"])
         self.assertEqual(s.report["providers"]["codex"]["reason"], "AUTH_REQUIRED")
 
+    def test_provider_billing_block_prevents_dispatch_and_preserves_reason(self):
+        self.quotas["codex"] = q(90, "BILLING_BLOCKED")
+        s = self.make(providers=("codex",))
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "BILLING_BLOCKED")
+
+    def test_billing_block_pauses_active_worker_and_keeps_healthy_peer(self):
+        s = self.make()
+        s.iteration()
+        codex = s.workers["codex"]
+        antigravity = s.workers["antigravity"]
+        self.quotas["codex"] = q(90, "BILLING_BLOCKED")
+        self.assertTrue(s.iteration())
+        self.assertEqual(o.read_json(codex.marker)["reason"], "BILLING_BLOCKED")
+        self.assertFalse(antigravity.marker.exists())
+        self.assertEqual(s.report["providers"]["antigravity"]["reason"], "RUNNING")
+
     def test_both_quota_pause_then_refresh(self):
         self.quotas = {"codex": q(0), "antigravity": q(24)}
         s = self.make()
@@ -236,6 +254,39 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(o.quota_reason(q(14)), "QUOTA_PAUSE")
         stale = q(); stale["observed_at"] = "2020-01-01T00:00:00Z"
         self.assertEqual(o.quota_reason(stale), "QUOTA_UNKNOWN")
+
+    def test_antigravity_launch_pins_credit_off_and_sandbox(self):
+        flags = "\n".join(f"  {flag}  Description" for flag in (
+            "--mode", "--add-dir", "--settings", "--sandbox", "--no-server",
+        ))
+        with (patch.object(o, "run_command"),
+              patch.object(o, "cli_help", return_value=flags),
+              patch.object(o.subprocess, "Popen") as popen):
+            worker = o.launch_worker(self.home, self.home, "antigravity", "agy", self.state,
+                                     "M0-01", q(), None)
+        argv = popen.call_args.args[0]
+        self.assertIn("--sandbox", argv)
+        self.assertIn("--no-server", argv)
+        self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"useG1Credits": False})
+        self.assertEqual(argv[argv.index("--add-dir") + 1], str(worker.root / "tasks"))
+
+    def test_cli_help_includes_stderr(self):
+        help_text = o.cli_help(sys.executable, ["-c", "import sys; print('--settings', file=sys.stderr)"],
+                               self.home)
+        self.assertEqual(help_text.strip(), "--settings")
+
+    def test_antigravity_launch_refuses_missing_safety_flags(self):
+        required_flags = {"--mode", "--add-dir", "--settings", "--sandbox", "--no-server"}
+        for missing in required_flags:
+            with self.subTest(flag=missing):
+                flags = "\n".join(f"  {flag}  Description" for flag in required_flags - {missing})
+                with (patch.object(o, "run_command"),
+                      patch.object(o, "cli_help", return_value=flags),
+                      patch.object(o.subprocess, "Popen") as popen,
+                      self.assertRaisesRegex(o.SupervisorError, "no unattended launch")):
+                    o.launch_worker(self.home, self.home, "antigravity", "agy", self.state,
+                                    "M0-01", q(), None)
+                popen.assert_not_called()
 
     def test_remote_stop_filters_only_exact_control_message(self):
         messages = {"messages": [{"id": "ignore", "to": "codex", "message": "STOP_ALL"},
