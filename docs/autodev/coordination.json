@@ -1548,6 +1548,12 @@
       "at": "2026-12-30T15:36:28Z",
       "message_id": "d37a5a8b834144b7aa38889c4cb02154",
       "session": "antigravity-overnight-6687aa5a650f4c1a"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:36:30Z",
+      "message_id": "8b93d166a547441db53b1cb60a38d988",
+      "session": "antigravity-overnight-6687aa5a650f4c1a"
     }
   ],
   "mailbox": [
@@ -2252,7 +2258,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:36:30Z",
+        "session": "antigravity-overnight-6687aa5a650f4c1a"
+      },
       "at": "2026-12-30T15:34:50Z",
       "from": "codex-overnight-2fcc1e0db8ea4e9b",
       "id": "8b93d166a547441db53b1cb60a38d988",
