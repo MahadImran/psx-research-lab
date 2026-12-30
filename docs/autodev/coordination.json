@@ -1307,6 +1307,13 @@
       "session": "antigravity-overnight-ec188c9466f84234",
       "status": "REVIEW",
       "task": "M3-01"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T09:47:30Z",
+      "session": "antigravity-overnight-ec188c9466f84234",
+      "status": "REVIEW",
+      "task": "M3-01"
     }
   ],
   "mailbox": [
@@ -1867,7 +1874,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T09:47:30Z",
+    "main_base": "08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77",
+    "note": "M3-01 reviewed PASS; ready for fast-forward integration",
+    "reviewed_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
+    "session": "antigravity-overnight-ec188c9466f84234",
+    "task": "M3-01"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2863,7 +2877,7 @@
       },
       "session": "antigravity-overnight-ec188c9466f84234",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T09:47:26Z"
+      "updated_at": "2026-12-30T09:47:30Z"
     }
   }
 }
