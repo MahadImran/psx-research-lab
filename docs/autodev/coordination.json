@@ -1034,6 +1034,13 @@
       "branch": "autodev/m2-07-antigravity-overnight-399c311e45e54b54",
       "session": "antigravity-overnight-399c311e45e54b54",
       "task": "M2-07"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T06:28:15Z",
+      "session": "antigravity-overnight-399c311e45e54b54",
+      "status": "IN_PROGRESS",
+      "task": "M2-07"
     }
   ],
   "mailbox": [
@@ -2239,10 +2246,16 @@
     "M2-07": {
       "base_commit": "56921f73e40dc9878bdcb951d6603fd55148b776",
       "branch": "autodev/m2-07-antigravity-overnight-399c311e45e54b54",
+      "checkpoint": {
+        "at": "2026-12-30T06:28:15Z",
+        "branch": "autodev/m2-07-antigravity-overnight-399c311e45e54b54",
+        "commit": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
+        "note": "M2-07 reconciliation, epoch tick fix, exact raw archive verifier, and 210/210 pytest passing; evidence docs/autodev/evidence/M2-07.md"
+      },
       "claimed_at": "2026-12-30T06:26:06Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "63%",
+      "quota": "60%",
       "review": null,
       "scope": {
         "paths": [
@@ -2267,7 +2280,7 @@
       },
       "session": "antigravity-overnight-399c311e45e54b54",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:26:06Z"
+      "updated_at": "2026-12-30T06:28:15Z"
     }
   }
 }
