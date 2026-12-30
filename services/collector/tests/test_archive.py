@@ -345,8 +345,13 @@ def test_corrupt_manifest_fails_closed_and_preserves_backup(tmp_path):
     assert len(corrupted_backups) >= 1
 
 
-def test_corrupt_manifest_attempts_remote_backup_when_token_available():
-    mgr = DurableArchiveManager(token="test-token", repo_name="test/repo", require_remote=True)
+def test_corrupt_manifest_attempts_remote_backup_when_token_available(tmp_path):
+    mgr = DurableArchiveManager(
+        token="test-token",
+        repo_name="test/repo",
+        local_archive_dir=str(tmp_path / "archive"),
+        require_remote=True,
+    )
     trading_date = "2026-11-02"
     corrupt_bytes = b'{"corrupt": invalid_json'
 
@@ -358,4 +363,432 @@ def test_corrupt_manifest_attempts_remote_backup_when_token_available():
             call_kwargs = mock_commit.call_args[1]
             assert "corrupted_2026-11-02" in call_kwargs["rel_path"]
             assert call_kwargs["content_bytes"] == corrupt_bytes
+
+
+def _make_contents_get_response(content_bytes: bytes, sha: str):
+    resp = MagicMock(status=200)
+    resp.__enter__.return_value = resp
+    resp.read.return_value = json.dumps({
+        "sha": sha,
+        "size": len(content_bytes),
+        "content": base64.encodebytes(content_bytes).decode("ascii"),
+    }).encode("utf-8")
+    return resp
+
+
+def _make_put_response(sha: str, status: int = 200):
+    resp = MagicMock(status=status)
+    resp.__enter__.return_value = resp
+    resp.read.return_value = json.dumps({"content": {"sha": sha}}).encode("utf-8")
+    return resp
+
+
+def test_manifest_cas_uses_same_read_sha_and_retries_on_409_conflict(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", local_archive_dir=local_dir, require_remote=True)
+    trading_date = "2026-11-02"
+    rel_path = f"manifests/{trading_date}.json"
+
+    m_v1 = {
+        "manifestVersion": "1.0.0",
+        "generatedAtUtc": "2026-11-02T04:00:00Z",
+        "tradingDate": trading_date,
+        "source": "psx-dps",
+        "verifiedArchiveFiles": ["raw/2026/11/02/a.raw.gz"],
+        "cycles": [{"cycleId": "c-1", "cycleSha256": "s-1", "files": ["raw/2026/11/02/a.raw.gz"]}],
+    }
+    m_v2 = {
+        "manifestVersion": "1.0.0",
+        "generatedAtUtc": "2026-11-02T05:00:00Z",
+        "tradingDate": trading_date,
+        "source": "psx-dps",
+        "verifiedArchiveFiles": ["raw/2026/11/02/a.raw.gz", "raw/2026/11/02/b.raw.gz"],
+        "cycles": [
+            {"cycleId": "c-1", "cycleSha256": "s-1", "files": ["raw/2026/11/02/a.raw.gz"]},
+            {"cycleId": "c-2", "cycleSha256": "s-2", "files": ["raw/2026/11/02/b.raw.gz"]},
+        ],
+    }
+    v1_bytes = json.dumps(m_v1, indent=2, sort_keys=True).encode("utf-8")
+    v2_bytes = json.dumps(m_v2, indent=2, sort_keys=True).encode("utf-8")
+
+    # Track remote calls: GET(v1) -> PUT(sha-1 -> 409) -> GET(v2) -> PUT(sha-2 -> 200) -> readback GET(v3)
+    put_payloads = []
+
+    def fake_urlopen(req, timeout=15):
+        if req.get_method() == "GET":
+            if len(put_payloads) == 0:
+                return _make_contents_get_response(v1_bytes, "sha-1")
+            if len(put_payloads) == 1:
+                return _make_contents_get_response(v2_bytes, "sha-2")
+            last_content = base64.b64decode(put_payloads[-1]["content"])
+            return _make_contents_get_response(last_content, "sha-3")
+        body = json.loads(req.data.decode("utf-8"))
+        put_payloads.append(body)
+        if len(put_payloads) == 1:
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+        return _make_put_response("sha-3")
+
+    caller_payload = {
+        "manifestVersion": "1.0.0",
+        "generatedAtUtc": "2026-11-02T05:05:00Z",
+        "tradingDate": trading_date,
+        "source": "psx-dps",
+        "cycleId": "c-3",
+        "verifiedArchiveFiles": ["raw/2026/11/02/c.raw.gz"],
+    }
+    caller_snapshot = json.loads(json.dumps(caller_payload))
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        result_path = mgr.commit_daily_manifest(trading_date, caller_payload)
+
+    assert result_path == rel_path
+    # Same read SHA used on each PUT attempt (no fresh re-read overwrite!)
+    assert [p["sha"] for p in put_payloads] == ["sha-1", "sha-2"]
+    final_manifest = json.loads(base64.b64decode(put_payloads[-1]["content"]).decode("utf-8"))
+    assert final_manifest["verifiedArchiveFiles"] == [
+        "raw/2026/11/02/a.raw.gz",
+        "raw/2026/11/02/b.raw.gz",
+        "raw/2026/11/02/c.raw.gz",
+    ]
+    assert [c["cycleId"] for c in final_manifest["cycles"]] == ["c-1", "c-2", "c-3"]
+    # Caller dict was never mutated during retry
+    assert caller_payload == caller_snapshot
+    # Local mirror persisted after verified remote commit
+    local_manifest = json.loads((tmp_path / "archive" / rel_path).read_text(encoding="utf-8"))
+    assert local_manifest == final_manifest
+
+
+def test_manifest_cas_concurrent_create_422_retries_and_merges(tmp_path):
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", local_archive_dir=str(tmp_path), require_remote=True)
+    trading_date = "2026-11-02"
+    peer_manifest = {
+        "manifestVersion": "1.0.0",
+        "generatedAtUtc": "2026-11-02T04:00:00Z",
+        "tradingDate": trading_date,
+        "source": "psx-dps",
+        "verifiedArchiveFiles": ["raw/2026/11/02/peer.raw.gz"],
+        "cycles": [{"cycleId": "peer-1", "cycleSha256": "p-1", "files": ["raw/2026/11/02/peer.raw.gz"]}],
+    }
+    peer_bytes = json.dumps(peer_manifest, indent=2, sort_keys=True).encode("utf-8")
+    puts = []
+
+    def fake_urlopen(req, timeout=15):
+        if req.get_method() == "GET":
+            if len(puts) == 0:
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+            if len(puts) == 1:
+                return _make_contents_get_response(peer_bytes, "sha-peer")
+            return _make_contents_get_response(base64.b64decode(puts[-1]["content"]), "sha-merged")
+        body = json.loads(req.data.decode("utf-8"))
+        puts.append(body)
+        if len(puts) == 1:
+            assert "sha" not in body
+            err_fp = MagicMock()
+            err_fp.read.return_value = b'{"message":"Invalid request.\\n\\n\\"sha\\" wasn\'t supplied."}'
+            raise urllib.error.HTTPError(req.full_url, 422, "Unprocessable Entity", {}, err_fp)
+        assert body["sha"] == "sha-peer"
+        return _make_put_response("sha-merged")
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep"):
+        mgr.commit_daily_manifest(trading_date, {
+            "cycleId": "mine-1",
+            "verifiedArchiveFiles": ["raw/2026/11/02/mine.raw.gz"],
+        })
+
+    merged = json.loads(base64.b64decode(puts[-1]["content"]).decode("utf-8"))
+    assert merged["verifiedArchiveFiles"] == ["raw/2026/11/02/mine.raw.gz", "raw/2026/11/02/peer.raw.gz"]
+    assert [c["cycleId"] for c in merged["cycles"]] == ["peer-1", "mine-1"]
+
+
+def test_manifest_cas_retry_exhaustion_fails_closed_without_local_overwrite(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", local_archive_dir=local_dir, require_remote=True)
+    trading_date = "2026-11-02"
+    local_manifest_path = tmp_path / "archive" / "manifests" / f"{trading_date}.json"
+    local_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    sentinel = b'{"sentinel": true}'
+    local_manifest_path.write_bytes(sentinel)
+
+    existing = json.dumps({"verifiedArchiveFiles": ["raw/2026/11/02/a.raw.gz"], "cycles": []}).encode("utf-8")
+
+    def fake_urlopen(req, timeout=15):
+        if req.get_method() == "GET":
+            return _make_contents_get_response(existing, "sha-1")
+        raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(ArchiveCommitError, match="retry limit exhausted"):
+            mgr.commit_daily_manifest(
+                trading_date,
+                {"verifiedArchiveFiles": ["raw/2026/11/02/b.raw.gz"]},
+                max_retries=2,
+            )
+
+    # Failed remote CAS must NOT touch the local manifest mirror
+    assert local_manifest_path.read_bytes() == sentinel
+
+
+@pytest.mark.parametrize("existing_bytes", [b"", b"   \n\t  "])
+def test_manifest_empty_existing_bytes_fails_closed_and_preserves_forensic_backup(tmp_path, existing_bytes):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    manifest_path = tmp_path / "archive" / "manifests" / f"{trading_date}.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_bytes(existing_bytes)
+
+    with pytest.raises(ArchiveCommitError, match="empty"):
+        mgr.commit_daily_manifest(trading_date, {"verifiedArchiveFiles": ["raw/2026/11/02/new.raw.gz"]})
+
+    assert manifest_path.read_bytes() == existing_bytes
+    backups = [p for p in (tmp_path / "archive" / "manifests").iterdir() if p.name.startswith(f"corrupted_{trading_date}_")]
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == existing_bytes
+
+
+@pytest.mark.parametrize(
+    "bad_manifest",
+    [
+        {"verifiedArchiveFiles": [], "cycles": "corrupt"},
+        {"verifiedArchiveFiles": [], "cycles": {}},
+        {"verifiedArchiveFiles": [], "cycles": None},
+        {"verifiedArchiveFiles": [], "cycles": [123]},
+        {"verifiedArchiveFiles": [], "cycles": [{"files": "not-a-list"}]},
+        {"verifiedArchiveFiles": [], "cycles": [{"cycleId": ""}]},
+        {"verifiedArchiveFiles": [], "cycles": [{"cycleSha256": 99}]},
+        {"cycles": []},
+        {"verifiedArchiveFiles": "not-a-list", "cycles": []},
+        {"verifiedArchiveFiles": ["raw/ok.raw.gz", ""], "cycles": []},
+        {},
+    ],
+)
+def test_manifest_malformed_schema_fails_closed_and_preserves_backup(tmp_path, bad_manifest):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    manifest_path = tmp_path / "archive" / "manifests" / f"{trading_date}.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(bad_manifest).encode("utf-8")
+    manifest_path.write_bytes(raw)
+
+    with pytest.raises(ArchiveCommitError, match="Corrupt or unreadable existing manifest"):
+        mgr.commit_daily_manifest(trading_date, {"verifiedArchiveFiles": ["raw/2026/11/02/new.raw.gz"]})
+
+    assert manifest_path.read_bytes() == raw
+    backups = [p for p in (tmp_path / "archive" / "manifests").iterdir() if p.name.startswith(f"corrupted_{trading_date}_")]
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == raw
+
+
+def test_manifest_empty_and_legacy_cycles_are_valid(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    manifest_path = tmp_path / "archive" / "manifests" / f"{trading_date}.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # Empty cycles list is valid
+    manifest_path.write_text(json.dumps({"verifiedArchiveFiles": [], "cycles": []}), encoding="utf-8")
+    rel = mgr.commit_daily_manifest(trading_date, {
+        "cycleId": "c-empty-next",
+        "verifiedArchiveFiles": ["raw/2026/11/02/f1.raw.gz"],
+    })
+    m1 = json.loads(mgr.read_remote_file(rel)[0].decode("utf-8"))
+    assert len(m1["cycles"]) == 1
+    assert m1["cycles"][0]["cycleId"] == "c-empty-next"
+    assert len(m1["cycles"][0]["cycleSha256"]) == 64
+
+    # Legacy cycle without cycleId/cycleSha256 is preserved intact
+    legacy_cycle = {
+        "generatedAtUtc": "2026-11-02T03:00:00Z",
+        "source": "psx-dps",
+        "files": ["raw/2026/11/02/legacy.raw.gz"],
+        "totalBars": 0,
+        "totalSnapshots": 10,
+        "totalIndices": 2,
+        "payloadSha256": "legacy-hash",
+    }
+    manifest_path.write_text(
+        json.dumps({"verifiedArchiveFiles": ["raw/2026/11/02/legacy.raw.gz"], "cycles": [legacy_cycle]}),
+        encoding="utf-8",
+    )
+    mgr.commit_daily_manifest(trading_date, {
+        "cycleId": "c-after-legacy",
+        "verifiedArchiveFiles": ["raw/2026/11/02/new.raw.gz"],
+    })
+    m2 = json.loads(mgr.read_remote_file(rel)[0].decode("utf-8"))
+    assert m2["cycles"][0] == legacy_cycle
+    assert m2["cycles"][1]["cycleId"] == "c-after-legacy"
+    assert m2["verifiedArchiveFiles"] == ["raw/2026/11/02/legacy.raw.gz", "raw/2026/11/02/new.raw.gz"]
+
+
+def test_manifest_per_cycle_hashes_idempotency_and_no_invented_refs(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    f1 = "raw/2026/11/02/f1.raw.gz"
+    h1 = "a" * 64
+
+    payload = {
+        "cycleId": "run-001",
+        "generatedAtUtc": "2026-11-02T04:00:00Z",
+        "source": "psx-dps",
+        "verifiedArchiveFiles": [f1],
+        "fileHashes": {f1: h1},
+        "fileMetadata": {f1: {"raw_sha256": h1, "semantic_sha256": "b" * 64, "compressed_sha256": "c" * 64}},
+    }
+    rel = mgr.commit_daily_manifest(trading_date, payload)
+    # Repeating exact same cycleId + payload is idempotent
+    mgr.commit_daily_manifest(trading_date, payload)
+    m = json.loads(mgr.read_remote_file(rel)[0].decode("utf-8"))
+    assert len(m["cycles"]) == 1
+    assert m["cycles"][0]["cycleId"] == "run-001"
+    assert m["cycles"][0]["fileHashes"] == {f1: h1}
+    assert m["fileHashes"] == {f1: h1}
+    assert m["fileMetadata"][f1]["compressed_sha256"] == "c" * 64
+
+    # Same cycleId with different payload fails closed
+    with pytest.raises(ArchiveCommitError, match="Cycle ID conflict"):
+        mgr.commit_daily_manifest(trading_date, {
+            **payload,
+            "totalSnapshots": 999,
+        })
+
+    # Conflicting hash for same file fails closed
+    with pytest.raises(ArchiveCommitError, match="fileHashes conflict"):
+        mgr.commit_daily_manifest(trading_date, {
+            "cycleId": "run-002",
+            "verifiedArchiveFiles": [f1],
+            "fileHashes": {f1: "d" * 64},
+        })
+
+    # Rejects invented/unlisted file hash refs
+    with pytest.raises(ArchiveCommitError, match="not in verifiedArchiveFiles"):
+        mgr.commit_daily_manifest(trading_date, {
+            "cycleId": "run-003",
+            "verifiedArchiveFiles": [f1],
+            "fileHashes": {"raw/2026/11/02/unlisted.raw.gz": "e" * 64},
+        })
+
+
+def test_corrupt_backup_paths_unique_within_same_second(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    manifest_path = tmp_path / "archive" / "manifests" / f"{trading_date}.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with patch("collector.archive.datetime") as mock_dt:
+        mock_dt.now.return_value.strftime.return_value = "20261102T040000000000Z"
+        mock_dt.now.return_value = mock_dt.now.return_value
+
+        manifest_path.write_bytes(b"{corrupt-1")
+        with pytest.raises(ArchiveCommitError):
+            mgr.commit_daily_manifest(trading_date, {"verifiedArchiveFiles": []})
+
+        manifest_path.write_bytes(b"{corrupt-2")
+        with pytest.raises(ArchiveCommitError):
+            mgr.commit_daily_manifest(trading_date, {"verifiedArchiveFiles": []})
+
+    backups = sorted(p.name for p in (tmp_path / "archive" / "manifests").iterdir() if p.name.startswith("corrupted_"))
+    assert len(backups) == 2
+    assert backups[0] != backups[1]
+
+
+def test_immutable_raw_concurrent_create_409_checks_existing_content():
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", require_remote=True)
+    rel_path = "raw/2026/11/02/snap.json.gz"
+    content_a = b"immutable-a"
+    content_b = b"immutable-b"
+
+    def run_race(remote_bytes):
+        state = {"put_seen": False}
+
+        def fake_urlopen(req, timeout=15):
+            if req.get_method() == "GET":
+                if not state["put_seen"]:
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+                return _make_contents_get_response(remote_bytes, "sha-race")
+            state["put_seen"] = True
+            err_fp = MagicMock()
+            err_fp.read.return_value = b'{"message":"sha wasn\'t supplied"}'
+            raise urllib.error.HTTPError(req.full_url, 422, "Unprocessable Entity", {}, err_fp)
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep"):
+            return mgr.commit_file_to_archive(rel_path, content_a, "concurrent raw write")
+
+    assert run_race(content_a) is True
+    with pytest.raises(ArchiveCommitError, match="Immutability violation"):
+        run_race(content_b)
+
+
+def test_remote_read_omitted_large_file_content_fails_closed():
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", require_remote=True)
+    resp = MagicMock(status=200)
+    resp.__enter__.return_value = resp
+    resp.read.return_value = json.dumps({"sha": "sha-big", "size": 2000000, "content": ""}).encode("utf-8")
+
+    with patch("urllib.request.urlopen", return_value=resp):
+        with pytest.raises(ArchiveCommitError, match="omitted content"):
+            mgr.read_remote_file("manifests/2026-11-02.json")
+
+
+@pytest.mark.parametrize("bad_payload", [{"sha": "sha-1", "content": None}, {"sha": "sha-1"}])
+def test_remote_read_missing_or_null_content_fails_closed(bad_payload):
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", require_remote=True)
+    resp = MagicMock(status=200)
+    resp.__enter__.return_value = resp
+    resp.read.return_value = json.dumps(bad_payload).encode("utf-8")
+
+    with patch("urllib.request.urlopen", return_value=resp):
+        with pytest.raises(ArchiveCommitError, match="Missing or non-string content"):
+            mgr.read_remote_file("manifests/2026-11-02.json")
+
+
+def test_manifest_null_file_hashes_and_metadata_do_not_brick_next_commit(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    f1 = "raw/2026/11/02/f1.raw.gz"
+    f2 = "raw/2026/11/02/f2.raw.gz"
+
+    rel = mgr.commit_daily_manifest(trading_date, {
+        "cycleId": "c-null-1",
+        "verifiedArchiveFiles": [f1],
+        "fileHashes": None,
+        "fileMetadata": None,
+    })
+    m1 = json.loads(mgr.read_remote_file(rel)[0].decode("utf-8"))
+    assert "fileHashes" not in m1
+    assert "fileMetadata" not in m1
+
+    mgr.commit_daily_manifest(trading_date, {
+        "cycleId": "c-null-2",
+        "verifiedArchiveFiles": [f2],
+        "fileHashes": None,
+        "fileMetadata": None,
+    })
+    m2 = json.loads(mgr.read_remote_file(rel)[0].decode("utf-8"))
+    assert "fileHashes" not in m2
+    assert "fileMetadata" not in m2
+    assert [c["cycleId"] for c in m2["cycles"]] == ["c-null-1", "c-null-2"]
+
+
+def test_manifest_conflicting_file_metadata_fails_closed(tmp_path):
+    local_dir = str(tmp_path / "archive")
+    mgr = DurableArchiveManager(token=None, local_archive_dir=local_dir, require_remote=False)
+    trading_date = "2026-11-02"
+    f1 = "raw/2026/11/02/f1.raw.gz"
+
+    mgr.commit_daily_manifest(trading_date, {
+        "cycleId": "meta-1",
+        "verifiedArchiveFiles": [f1],
+        "fileMetadata": {f1: {"raw_sha256": "a" * 64, "compressed_sha256": "b" * 64}},
+    })
+    with pytest.raises(ArchiveCommitError, match="fileMetadata conflict"):
+        mgr.commit_daily_manifest(trading_date, {
+            "cycleId": "meta-2",
+            "verifiedArchiveFiles": [f1],
+            "fileMetadata": {f1: {"raw_sha256": "c" * 64, "compressed_sha256": "b" * 64}},
+        })
 

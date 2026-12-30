@@ -446,3 +446,245 @@ def test_transport_retry_exhaustion_and_atomic_node_state_crash_safety(tmp_path)
 
     assert cd.is_in_cooldown() is True
     assert transport.breaker.remaining() > 0
+
+
+def test_two_writer_manifest_collision_cas_preserves_both_writers(tmp_path):
+    """
+    Chaos Test 11: Two DurableArchiveManager writers concurrently merge into the same
+    daily manifest against a stateful fake GitHub Contents API enforcing real SHA checks.
+    Writer A reads v1, Writer B reads v1 and commits v2 first. Writer A sends its stale
+    PUT with v1's SHA, receives HTTP 409, re-reads v2, re-merges, and commits v3.
+    No cycle or file reference from any writer may be lost.
+    """
+    trading_date = "2026-11-02"
+    rel_path = f"manifests/{trading_date}.json"
+    v1_obj = {
+        "manifestVersion": "1.0.0",
+        "generatedAtUtc": "2026-11-02T04:00:00Z",
+        "tradingDate": trading_date,
+        "source": "psx-dps",
+        "verifiedArchiveFiles": ["raw/2026/11/02/v1.raw.gz"],
+        "cycles": [{"cycleId": "cycle-1", "cycleSha256": "1" * 64, "files": ["raw/2026/11/02/v1.raw.gz"]}],
+    }
+    remote_store = {
+        rel_path: (json.dumps(v1_obj, indent=2, sort_keys=True).encode("utf-8"), "sha-v1")
+    }
+    version_counter = [1]
+    a_put_shas = []
+    writer_a_paused_after_read = [False]
+
+    writer_a = DurableArchiveManager(
+        token="tok-a",
+        repo_name="test/repo",
+        local_archive_dir=str(tmp_path / "a"),
+        require_remote=True,
+    )
+    writer_b = DurableArchiveManager(
+        token="tok-b",
+        repo_name="test/repo",
+        local_archive_dir=str(tmp_path / "b"),
+        require_remote=True,
+    )
+
+    def make_urlopen(owner: str):
+        def fake_urlopen(req, timeout=15):
+            path = req.full_url.split("/contents/", 1)[1]
+            if req.get_method() == "GET":
+                if path not in remote_store:
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+                content, sha = remote_store[path]
+                resp = MagicMock(status=200)
+                resp.__enter__.return_value = resp
+                resp.read.return_value = json.dumps({
+                    "sha": sha,
+                    "size": len(content),
+                    "content": base64.encodebytes(content).decode("ascii"),
+                }).encode("utf-8")
+                return resp
+
+            body = json.loads(req.data.decode("utf-8"))
+            if owner == "A":
+                a_put_shas.append(body.get("sha"))
+                # On Writer A's first PUT, let Writer B commit first right before A's PUT lands
+                if not writer_a_paused_after_read[0]:
+                    writer_a_paused_after_read[0] = True
+                    with patch("urllib.request.urlopen", side_effect=make_urlopen("B")):
+                        writer_b.commit_daily_manifest(trading_date, {
+                            "cycleId": "cycle-B",
+                            "generatedAtUtc": "2026-11-02T05:00:00Z",
+                            "source": "psx-dps",
+                            "verifiedArchiveFiles": ["raw/2026/11/02/b.raw.gz"],
+                        })
+
+            current = remote_store.get(path)
+            current_sha = current[1] if current else None
+            if body.get("sha") != current_sha:
+                raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+
+            new_content = base64.b64decode(body["content"])
+            version_counter[0] += 1
+            new_sha = f"sha-v{version_counter[0]}"
+            remote_store[path] = (new_content, new_sha)
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({"content": {"sha": new_sha}}).encode("utf-8")
+            return resp
+        return fake_urlopen
+
+    with patch("urllib.request.urlopen", side_effect=make_urlopen("A")):
+        writer_a.commit_daily_manifest(trading_date, {
+            "cycleId": "cycle-A",
+            "generatedAtUtc": "2026-11-02T05:01:00Z",
+            "source": "psx-dps",
+            "verifiedArchiveFiles": ["raw/2026/11/02/a.raw.gz"],
+        })
+
+    assert a_put_shas == ["sha-v1", "sha-v2"]
+    final_manifest = json.loads(remote_store[rel_path][0].decode("utf-8"))
+    assert final_manifest["verifiedArchiveFiles"] == [
+        "raw/2026/11/02/a.raw.gz",
+        "raw/2026/11/02/b.raw.gz",
+        "raw/2026/11/02/v1.raw.gz",
+    ]
+    assert [c["cycleId"] for c in final_manifest["cycles"]] == ["cycle-1", "cycle-B", "cycle-A"]
+    assert all(isinstance(c.get("cycleSha256"), str) and len(c["cycleSha256"]) == 64 for c in final_manifest["cycles"])
+
+
+def test_manifest_readback_superseded_by_concurrent_writer(tmp_path):
+    """
+    Chaos Test 12: Writer A's PUT succeeds (sha-A), then Writer B commits sha-B before
+    Writer A's readback GET runs. If sha-B preserves Writer A's cycle/files, succeed.
+    If readback is tampered or drops Writer A's cycle, fail closed with ArchiveCommitError.
+    """
+    trading_date = "2026-11-02"
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", local_archive_dir=str(tmp_path), require_remote=True)
+    cycle_a_file = "raw/2026/11/02/a.raw.gz"
+    cycle_b_file = "raw/2026/11/02/b.raw.gz"
+
+    def run_scenario(drop_cycle_a: bool):
+        captured = {}
+
+        def fake_urlopen(req, timeout=15):
+            if req.get_method() == "GET":
+                if "committed" not in captured:
+                    raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+                superseded = json.loads(json.dumps(captured["committed"]))
+                if drop_cycle_a:
+                    superseded["cycles"] = [{"cycleId": "cycle-B", "cycleSha256": "b" * 64, "files": [cycle_b_file]}]
+                    superseded["verifiedArchiveFiles"] = [cycle_b_file]
+                else:
+                    superseded["cycles"].append({"cycleId": "cycle-B", "cycleSha256": "b" * 64, "files": [cycle_b_file]})
+                    superseded["verifiedArchiveFiles"] = sorted(superseded["verifiedArchiveFiles"] + [cycle_b_file])
+                content = json.dumps(superseded, indent=2, sort_keys=True).encode("utf-8")
+                resp = MagicMock(status=200)
+                resp.__enter__.return_value = resp
+                resp.read.return_value = json.dumps({
+                    "sha": "sha-B",
+                    "size": len(content),
+                    "content": base64.encodebytes(content).decode("ascii"),
+                }).encode("utf-8")
+                return resp
+
+            body = json.loads(req.data.decode("utf-8"))
+            captured["committed"] = json.loads(base64.b64decode(body["content"]).decode("utf-8"))
+            resp = MagicMock(status=201)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({"content": {"sha": "sha-A"}}).encode("utf-8")
+            return resp
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen), patch("time.sleep"):
+            return mgr.commit_daily_manifest(trading_date, {
+                "cycleId": "cycle-A",
+                "generatedAtUtc": "2026-11-02T05:00:00Z",
+                "source": "psx-dps",
+                "verifiedArchiveFiles": [cycle_a_file],
+            })
+
+    assert run_scenario(drop_cycle_a=False) == f"manifests/{trading_date}.json"
+    # Local mirror must store the verified newer superseded manifest containing both cycles
+    local_manifest = json.loads((tmp_path / "manifests" / f"{trading_date}.json").read_text(encoding="utf-8"))
+    assert [c["cycleId"] for c in local_manifest["cycles"]] == ["cycle-A", "cycle-B"]
+    assert local_manifest["verifiedArchiveFiles"] == [cycle_a_file, cycle_b_file]
+    with pytest.raises(ArchiveCommitError, match="Readback verification hash mismatch"):
+        run_scenario(drop_cycle_a=True)
+
+
+def test_manifest_readback_rejects_stale_expected_sha_and_mutated_cycle(tmp_path):
+    """
+    Chaos Test 13:
+    - A readback returning the pre-PUT expected_sha (edge replica lag) must NOT be accepted
+      as a newer superseding commit even if cycleId/cycleSha256 already exist on that SHA.
+    - A readback with a new SHA that mutates cycle content or top-level fileHashes while
+      keeping the same cycleId/cycleSha256 strings must fail closed.
+    """
+    trading_date = "2026-11-02"
+    mgr = DurableArchiveManager(token="tok", repo_name="test/repo", local_archive_dir=str(tmp_path), require_remote=True)
+    f1 = "raw/2026/11/02/a.raw.gz"
+    h1 = "a" * 64
+    base_payload = {
+        "cycleId": "cycle-same",
+        "generatedAtUtc": "2026-11-02T05:00:00Z",
+        "source": "psx-dps",
+        "verifiedArchiveFiles": [f1],
+        "fileHashes": {f1: h1},
+    }
+    cycle_obj = mgr._build_new_cycle(base_payload, [f1])
+
+    # Case 1: stale replica returns expected_sha ("sha-prev") after update modifying top-level field
+    prev_manifest = {
+        "manifestVersion": "1.0.0",
+        "verifiedArchiveFiles": [f1],
+        "fileHashes": {f1: h1},
+        "cycles": [cycle_obj],
+    }
+    prev_bytes = json.dumps(prev_manifest, indent=2, sort_keys=True).encode("utf-8")
+
+    def fake_stale_urlopen(req, timeout=15):
+        if req.get_method() == "GET":
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({
+                "sha": "sha-prev",
+                "size": len(prev_bytes),
+                "content": base64.encodebytes(prev_bytes).decode("ascii"),
+            }).encode("utf-8")
+            return resp
+        resp = MagicMock(status=200)
+        resp.__enter__.return_value = resp
+        resp.read.return_value = json.dumps({"content": {"sha": "sha-new"}}).encode("utf-8")
+        return resp
+
+    with patch("urllib.request.urlopen", side_effect=fake_stale_urlopen), patch("time.sleep"):
+        with pytest.raises(ArchiveCommitError, match="Readback verification hash mismatch"):
+            mgr.commit_daily_manifest(trading_date, {**base_payload, "manifestVersion": "1.0.1"})
+
+    # Case 2: new SHA mutates top-level fileHashes while keeping matching cycleId/cycleSha256
+    mutated_manifest = {
+        "verifiedArchiveFiles": [f1],
+        "fileHashes": {f1: "f" * 64},
+        "cycles": [cycle_obj],
+    }
+    mutated_bytes = json.dumps(mutated_manifest, indent=2, sort_keys=True).encode("utf-8")
+    seen_put = [False]
+
+    def fake_mutated_urlopen(req, timeout=15):
+        if req.get_method() == "GET":
+            if not seen_put[0]:
+                raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({
+                "sha": "sha-mutated",
+                "size": len(mutated_bytes),
+                "content": base64.encodebytes(mutated_bytes).decode("ascii"),
+            }).encode("utf-8")
+            return resp
+        seen_put[0] = True
+        resp = MagicMock(status=201)
+        resp.__enter__.return_value = resp
+        resp.read.return_value = json.dumps({"content": {"sha": "sha-committed"}}).encode("utf-8")
+        return resp
+
+    with patch("urllib.request.urlopen", side_effect=fake_mutated_urlopen), patch("time.sleep"):
+        with pytest.raises(ArchiveCommitError, match="Readback verification hash mismatch"):
+            mgr.commit_daily_manifest(trading_date, base_payload)
