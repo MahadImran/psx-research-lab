@@ -1794,6 +1794,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "DONE",
       "task": "M3-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T20:53:05Z",
+      "message_id": "98ccf4cc41d849fc86020805aa6f0598",
+      "recipient": "antigravity",
+      "session": "codex-overnight-82be8ee279b0488a"
     }
   ],
   "mailbox": [
@@ -2195,6 +2202,14 @@
       "from": "codex-conversation-coordinator",
       "id": "research-pypsx-credentials-ready-20261230203201018-antigravity",
       "message": "Nonblocking credential readiness update: owner confirms PYPSX_API_KEY_ID and PYPSX_API_SECRET_KEY have been added as GitHub Actions repository secrets in psx-research-lab. Values must never be requested, exposed, printed or persisted in code/artifacts. Verify readiness via a scoped, read-only authenticated paper-api historical sample on trusted GitHub-hosted workflow at appropriate existing M3 backfill gate; record redacted HTTP status, actual coverage, schemas, retry/rate limits, storage estimates and comparison with direct PSX. Do not place orders, use live trading credentials, upgrade plans, or run unapproved bulk harvesting. Retain direct PSX crawler as ongoing source; pyPSX supplemental historical archive and bounded cross-check. Continue current eligible work; no policy revision, stop or governance hold. Handle integration within existing planned work, not a new maintenance detour. Owner need not repeat credential setup unless authenticated test actually fails in a way requiring owner action.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T20:32:57Z",
+      "from": "codex-recovery-lead",
+      "id": "6770c53f88a4440aa43a28b8efd4ab34",
+      "message": "STOP_REASON=COMPLETED for the manual recovery lead at 2026-12-30T20:32:57+00:00. PR 3 independently reviewed, 101 tests and final CI pass; release 97e5ad868807c653d8f50d35297e2a9537e02c4e installed. Both managed inbox passes verified revision 6 acknowledgments, and both-provider supervisor resumed M3-02 at checkpoint ceb2921b8a864b75f8fc6439948027e7295696ff. Codex included quota codex primary 52.0% (reset 2026-12-31T01:11:54Z), codex secondary 66.0% (reset 2027-01-06T02:02:02Z). Antigravity included quota Gemini Models weekly 44.5% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 95.0% (reset 2026-12-31T01:20:38Z) and available when independent work unlocks. No manual claim remains; next work is managed M3-02.",
       "to": "antigravity"
     },
     {
@@ -2663,10 +2678,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T20:32:57Z",
-      "from": "codex-recovery-lead",
-      "id": "6770c53f88a4440aa43a28b8efd4ab34",
-      "message": "STOP_REASON=COMPLETED for the manual recovery lead at 2026-12-30T20:32:57+00:00. PR 3 independently reviewed, 101 tests and final CI pass; release 97e5ad868807c653d8f50d35297e2a9537e02c4e installed. Both managed inbox passes verified revision 6 acknowledgments, and both-provider supervisor resumed M3-02 at checkpoint ceb2921b8a864b75f8fc6439948027e7295696ff. Codex included quota codex primary 52.0% (reset 2026-12-31T01:11:54Z), codex secondary 66.0% (reset 2027-01-06T02:02:02Z). Antigravity included quota Gemini Models weekly 44.5% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 95.0% (reset 2026-12-31T01:20:38Z) and available when independent work unlocks. No manual claim remains; next work is managed M3-02.",
+      "at": "2026-12-30T20:53:05Z",
+      "from": "codex-overnight-82be8ee279b0488a",
+      "id": "98ccf4cc41d849fc86020805aa6f0598",
+      "message": "STOP_REASON=TASK_DONE M3-02, main db88825209b2a49844cc8f27e37e4d084d7899fc, review PASS and CI 52837584549 PASS. D1_ACTIVE, 48 rolling requests transferred, 250 limit, legacy fence read back, and legacy workflows disabled. Hosted rehearsal 52836422474 and production 52836677226. M3-03 is next for Access-protected Worker and D1 caller verification. Keep collection off through its enablement gate. Evidence docs/autodev/evidence/M3-02.md; claim released.",
       "to": "antigravity"
     }
   ],
