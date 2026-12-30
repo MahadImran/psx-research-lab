@@ -256,6 +256,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M1-01"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:08:22Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M1-01"
     }
   ],
   "mailbox": [
@@ -325,14 +332,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:08:12Z",
-    "main_base": "d84050e511903767d2463cfbf23a00a8d68e9d48",
-    "note": "Integrating reviewed M1-01 commit 723372164c63bb8e0444428db30cadbbe777fcf4 into main",
-    "reviewed_commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M1-01"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -516,6 +516,10 @@
         "note": "M1-01 adapter inventory, cache/fallback fixes, and probe isolation verified"
       },
       "claimed_at": "2026-12-30T01:03:38Z",
+      "completed_at": "2026-12-30T01:08:22Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M1-01 merged to main and verified; evidence in docs/autodev/evidence/M1-01.md",
+      "merged_commit": "723372164c63bb8e0444428db30cadbbe777fcf4",
       "platform": "antigravity",
       "quota": "68%",
       "review": {
@@ -541,9 +545,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:08:12Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:08:22Z"
     }
   }
 }
