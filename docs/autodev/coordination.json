@@ -129,6 +129,14 @@
       "message_id": "ec6a5537a2214c14abc7b4699861da71",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "recover",
+      "at": "2026-12-30T00:59:36Z",
+      "recovered_from": "codex-20261230T004907Z-cli",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -280,8 +288,10 @@
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
       "branch": "autodev/m0-03-codex-20261230t004907z-cli",
       "claimed_at": "2026-12-30T00:49:37Z",
-      "platform": "codex",
-      "quota": "UNKNOWN",
+      "platform": "antigravity",
+      "quota": "79%",
+      "recovered_from": "codex-20261230T004907Z-cli",
+      "recovery_note": "Verified task-133 codex-20261230T004907Z-cli exited rc=124 at 00:53:22Z (ps aux empty); preserving local WIP from ~/PSX-AutoDev/worktrees/M0-03-codex",
       "review": null,
       "scope": {
         "paths": [
@@ -294,9 +304,9 @@
           "cost-policy"
         ]
       },
-      "session": "codex-20261230T004907Z-cli",
+      "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T00:49:37Z"
+      "updated_at": "2026-12-30T00:59:36Z"
     }
   }
 }
