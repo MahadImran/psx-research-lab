@@ -950,7 +950,22 @@ async function runLiveVerify(cfg) {
       },
       body: signed.bodyText,
     });
-    return { pass: res.status === 401, status: res.status };
+    let workerError = null;
+    let workerReason = null;
+    try {
+      const data = await res.json();
+      workerError = typeof data?.error === 'string' ? sanitizeText(data.error, cfg).slice(0, 80) : null;
+      workerReason = typeof data?.reason === 'string' ? sanitizeText(data.reason, cfg).slice(0, 160) : null;
+    } catch {
+      workerError = null;
+    }
+    return {
+      pass: res.status === 401,
+      status: res.status,
+      content_type: res.headers.get('content-type'),
+      worker_error: workerError,
+      worker_reason: workerReason,
+    };
   });
 
   const passed = results.filter((r) => r.pass).length;
