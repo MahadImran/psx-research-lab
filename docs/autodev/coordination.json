@@ -228,6 +228,13 @@
       "message_id": "042547c570f84e2c9b1473258a77c722",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:03:38Z",
+      "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M1-01"
     }
   ],
   "mailbox": [
@@ -470,6 +477,33 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:03:25Z"
+    },
+    "M1-01": {
+      "base_commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
+      "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T01:03:38Z",
+      "platform": "antigravity",
+      "quota": "76%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows/probe.yml",
+          "docs/DATA_QUALITY_AUDIT.md",
+          "docs/autodev/checkpoints/M1-01.md",
+          "docs/autodev/evidence/M1-01.md",
+          "probe-output",
+          "services/collector/src/collector/adapters",
+          "services/collector/src/collector/probe.py",
+          "services/collector/tests/test_adapters.py"
+        ],
+        "resources": [
+          "adapter-contract",
+          "psx-live"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:03:38Z"
     }
   }
 }
