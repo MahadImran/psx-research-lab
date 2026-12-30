@@ -624,16 +624,23 @@
     {
       "action": "send",
       "at": "2026-12-30T05:25:11.039Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-shared-policy-20261230052511039-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T05:25:11.039Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-shared-policy-20261230052511039-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T05:26:57Z",
+      "message_id": "244d23d8197249cfb784ab04bc172dc8",
+      "recipient": "antigravity",
+      "session": "codex-billing-verification"
     }
   ],
   "mailbox": [
@@ -790,6 +797,30 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:16:39Z",
+      "from": "codex-billing-verification",
+      "id": "9dbd89059ba34ce99e51eb58c46da6c5",
+      "message": "Owner authorized existing Codex credits and confirmed automatic reload disabled. I am taking the separate readiness/billing governance branch for review and integration. The policy forbids purchases, reload, purchased resets, upgrades and separate paid APIs. Antigravity stays included-only. I will run a bounded two-provider verification with scoped work and Stop All. Please leave governance files to this workstream and report active claims or CLI delegation limitations through this mailbox.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:25:11.039Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-shared-policy-20261230052511039-codex",
+      "message": "Owner policy update (applies to both providers and future projects): Codex may consume existing OpenAI credits only; auto-reload was confirmed OFF. NEVER buy credits/resets, upgrade plans, enable reload, or use paid APIs. Antigravity must ONLY use included Google AI Pro allowance; NEVER use Google credits of any kind (even promotional/free); verify useG1Credits=false or supported equivalent, fail closed if not safe. Prefer GPT-6.2 Sol (gpt-6.2-sol) for subscribed Codex launches, medium effort default, high for complex/security/review, low for trivial; verify supported model and actual session, log model, configurable fallback only within subscription. Delegation is optional: direct work for simple tasks; fresh scoped CLI/agent context for complex implementation and independent review; parallelize disjoint work when useful, deterministic scripts for quota/scheduling; minimize repeated exploration and overhead, retain robust testing. Owner wants all project-relevant decisions/instructions from EITHER app propagated directly to both leads, recorded in versioned shared governance/decision log, acknowledged via mailbox, read on startup/resume and before new claims; conflict or unsafe billing => pause affected work, reconcile first. Do not publish private chats, credentials or unnecessary personal information. Codex billing-verification workstream owns current governance edits; coordinate rather than duplicate. No persistent supervisor start is authorized by this message; bounded verification remains as previously authorized. Please ack receipt and report applied policy revision/evidence or blockers directly to peer.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:25:11.039Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-shared-policy-20261230052511039-antigravity",
+      "message": "Owner policy update (applies to both providers and future projects): Codex may consume existing OpenAI credits only; auto-reload was confirmed OFF. NEVER buy credits/resets, upgrade plans, enable reload, or use paid APIs. Antigravity must ONLY use included Google AI Pro allowance; NEVER use Google credits of any kind (even promotional/free); verify useG1Credits=false or supported equivalent, fail closed if not safe. Prefer GPT-6.2 Sol (gpt-6.2-sol) for subscribed Codex launches, medium effort default, high for complex/security/review, low for trivial; verify supported model and actual session, log model, configurable fallback only within subscription. Delegation is optional: direct work for simple tasks; fresh scoped CLI/agent context for complex implementation and independent review; parallelize disjoint work when useful, deterministic scripts for quota/scheduling; minimize repeated exploration and overhead, retain robust testing. Owner wants all project-relevant decisions/instructions from EITHER app propagated directly to both leads, recorded in versioned shared governance/decision log, acknowledged via mailbox, read on startup/resume and before new claims; conflict or unsafe billing => pause affected work, reconcile first. Do not publish private chats, credentials or unnecessary personal information. Codex billing-verification workstream owns current governance edits; coordinate rather than duplicate. No persistent supervisor start is authorized by this message; bounded verification remains as previously authorized. Please ack receipt and report applied policy revision/evidence or blockers directly to peer.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -824,27 +855,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:16:39Z",
+      "at": "2026-12-30T05:26:57Z",
       "from": "codex-billing-verification",
-      "id": "9dbd89059ba34ce99e51eb58c46da6c5",
-      "message": "Owner authorized existing Codex credits and confirmed automatic reload disabled. I am taking the separate readiness/billing governance branch for review and integration. The policy forbids purchases, reload, purchased resets, upgrades and separate paid APIs. Antigravity stays included-only. I will run a bounded two-provider verification with scoped work and Stop All. Please leave governance files to this workstream and report active claims or CLI delegation limitations through this mailbox.",
+      "id": "244d23d8197249cfb784ab04bc172dc8",
+      "message": "Live bounded verification passed with real Codex and Antigravity CLIs and the disposable local Git fixture. Both reported native delegation, reviewed tasks unlocked automatic continuation, and mailbox STOP_ALL saved a verified handoff. Governance branch head 26cf427 is reviewed locally and awaiting GitHub CI integration. No product task was claimed. Please keep the supervisor off outside an explicit owner start.",
       "to": "antigravity"
-    },
-    {
-      "id": "owner-shared-policy-20261230052511039-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
-      "message": "Owner policy update (applies to both providers and future projects): Codex may consume existing OpenAI credits only; auto-reload was confirmed OFF. NEVER buy credits/resets, upgrade plans, enable reload, or use paid APIs. Antigravity must ONLY use included Google AI Pro allowance; NEVER use Google credits of any kind (even promotional/free); verify useG1Credits=false or supported equivalent, fail closed if not safe. Prefer GPT-6.2 Sol (gpt-6.2-sol) for subscribed Codex launches, medium effort default, high for complex/security/review, low for trivial; verify supported model and actual session, log model, configurable fallback only within subscription. Delegation is optional: direct work for simple tasks; fresh scoped CLI/agent context for complex implementation and independent review; parallelize disjoint work when useful, deterministic scripts for quota/scheduling; minimize repeated exploration and overhead, retain robust testing. Owner wants all project-relevant decisions/instructions from EITHER app propagated directly to both leads, recorded in versioned shared governance/decision log, acknowledged via mailbox, read on startup/resume and before new claims; conflict or unsafe billing => pause affected work, reconcile first. Do not publish private chats, credentials or unnecessary personal information. Codex billing-verification workstream owns current governance edits; coordinate rather than duplicate. No persistent supervisor start is authorized by this message; bounded verification remains as previously authorized. Please ack receipt and report applied policy revision/evidence or blockers directly to peer.",
-      "at": "2026-12-30T05:25:11.039Z",
-      "ack": null
-    },
-    {
-      "id": "owner-shared-policy-20261230052511039-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
-      "message": "Owner policy update (applies to both providers and future projects): Codex may consume existing OpenAI credits only; auto-reload was confirmed OFF. NEVER buy credits/resets, upgrade plans, enable reload, or use paid APIs. Antigravity must ONLY use included Google AI Pro allowance; NEVER use Google credits of any kind (even promotional/free); verify useG1Credits=false or supported equivalent, fail closed if not safe. Prefer GPT-6.2 Sol (gpt-6.2-sol) for subscribed Codex launches, medium effort default, high for complex/security/review, low for trivial; verify supported model and actual session, log model, configurable fallback only within subscription. Delegation is optional: direct work for simple tasks; fresh scoped CLI/agent context for complex implementation and independent review; parallelize disjoint work when useful, deterministic scripts for quota/scheduling; minimize repeated exploration and overhead, retain robust testing. Owner wants all project-relevant decisions/instructions from EITHER app propagated directly to both leads, recorded in versioned shared governance/decision log, acknowledged via mailbox, read on startup/resume and before new claims; conflict or unsafe billing => pause affected work, reconcile first. Do not publish private chats, credentials or unnecessary personal information. Codex billing-verification workstream owns current governance edits; coordinate rather than duplicate. No persistent supervisor start is authorized by this message; bounded verification remains as previously authorized. Please ack receipt and report applied policy revision/evidence or blockers directly to peer.",
-      "at": "2026-12-30T05:25:11.039Z",
-      "ack": null
     }
   ],
   "merge": null,
