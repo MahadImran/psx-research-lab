@@ -13,6 +13,7 @@ Validates system resilience against:
 """
 
 from datetime import datetime, timezone, timedelta
+from email.utils import format_datetime
 import base64
 import json
 import os
@@ -24,6 +25,7 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
 from collector.archive import DurableArchiveManager, ArchiveCommitError, ArchiveCredentialsError
+from collector.cooldown import CooldownManager, CircuitBreakerTrippedError
 from collector.healthchecks import HealthchecksNotifier
 from collector.persistent_budget import (
     PersistentCoordinator,
@@ -33,7 +35,12 @@ from collector.persistent_budget import (
 )
 from collector.pipeline import CollectorPipeline
 from collector.quarantine import QuarantineAuditor, DataQualityGrade
+from collector.session_token import PSXTokenProvider
+from collector.vendor.psx_dps.cache import Cache
+from collector.vendor.psx_dps.errors import CoolingDown, TransportError
 from collector.vendor.psx_dps.parsing import parse_table, table_records
+from collector.vendor.psx_dps.ratelimit import Breaker, Throttle
+from collector.vendor.psx_dps.transport import Transport
 
 
 def test_concurrent_runners_racing_for_lease_fails_loser_closed():
@@ -310,3 +317,132 @@ def test_false_positive_heartbeat_prevention():
 
         mock_success.assert_not_called()
         mock_fail.assert_called_once()
+
+
+def test_transport_429_poisons_shared_cooldown_and_blocks_successor_runner(tmp_path):
+    """
+    Chaos Test 9: Runner 1's Transport hits HTTP 429 with an HTTP-date Retry-After.
+    Cooldown must propagate atomically to CooldownManager and PersistentCoordinator so
+    a successor runner's Transport (request/select_node/probe) and PSXTokenProvider
+    fail closed before opening any socket or consuming budget.
+    """
+    shared_coord_file = str(tmp_path / "shared_budget_lease.json")
+    shared_cd_file = str(tmp_path / "shared_cooldown.json")
+    shared_cache_dir = str(tmp_path / "shared_dps_cache")
+
+    coord1 = PersistentCoordinator(local_state_file=shared_coord_file, require_remote=False)
+    coord1.acquire_lease_and_sync()
+    cd1 = CooldownManager(state_file=shared_cd_file, coordinator=coord1)
+
+    t1 = Transport(
+        cache=Cache(shared_cache_dir),
+        throttle=Throttle(min_interval=0.0, directory=shared_cache_dir),
+        breaker=Breaker(directory=shared_cache_dir),
+        retries=2,
+        state_dir=shared_cache_dir,
+        cooldown_manager=cd1,
+    )
+    t1.budget_recorder = coord1
+    t1._node = "52.128.23.16"
+
+    retry_date = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=160), usegmt=True)
+    resp_429 = MagicMock()
+    resp_429.status = 429
+    resp_429.will_close = False
+    resp_429.read.return_value = b"Too Many Requests"
+    resp_429.getheader.side_effect = lambda key, default=None: {"Retry-After": retry_date}.get(key, default)
+    conn_429 = MagicMock()
+    conn_429.getresponse.return_value = resp_429
+
+    with patch.object(t1, "_open", return_value=conn_429):
+        with pytest.raises(CoolingDown):
+            t1.request("/market-watch")
+
+    assert len(coord1.history) == 1
+    coord1.release_lease()
+
+    # Successor runner starts in a fresh context
+    coord2 = PersistentCoordinator(local_state_file=shared_coord_file, require_remote=False)
+    coord2.acquire_lease_and_sync()
+    cd2 = CooldownManager(state_file=shared_cd_file, coordinator=coord2)
+    tp2 = PSXTokenProvider(budget_recorder=coord2, cooldown_manager=cd2)
+    t2 = Transport(
+        cache=Cache(shared_cache_dir),
+        throttle=Throttle(min_interval=0.0, directory=shared_cache_dir),
+        breaker=Breaker(directory=shared_cache_dir),
+        retries=2,
+        state_dir=shared_cache_dir,
+        cooldown_manager=cd2,
+    )
+    t2.token_provider = tp2
+    t2.budget_recorder = coord2
+
+    with (
+        patch("socket.create_connection", side_effect=AssertionError("socket must not be opened")),
+        patch("urllib.request.urlopen", side_effect=AssertionError("urlopen must not be called")),
+    ):
+        with pytest.raises(CoolingDown):
+            t2.request("/indices")
+        with pytest.raises(CoolingDown):
+            t2.select_node(force=True)
+        with pytest.raises(CoolingDown):
+            t2.probe("52.128.23.16")
+        with pytest.raises(CircuitBreakerTrippedError):
+            tp2.get_token()
+
+    # Budget was NOT incremented by any of the blocked attempts
+    assert len(coord2.history) == 1
+
+
+def test_transport_retry_exhaustion_and_atomic_node_state_crash_safety(tmp_path):
+    """
+    Chaos Test 10:
+    - Exhausted 504 retries on Transport trip both Breaker and CooldownManager.
+    - Simulated crash during os.replace while saving node.json leaves prior valid
+      node state intact without leftover temp files.
+    """
+    cache_dir = str(tmp_path / "dps_cache")
+    cd = CooldownManager(
+        max_consecutive_errors=1,
+        default_cooldown_seconds=120,
+        state_file=str(tmp_path / "cd.json"),
+    )
+    transport = Transport(
+        cache=Cache(cache_dir),
+        throttle=Throttle(min_interval=0.0, directory=cache_dir),
+        breaker=Breaker(directory=cache_dir),
+        retries=2,
+        state_dir=cache_dir,
+        cooldown_manager=cd,
+    )
+    transport._save_state("52.128.23.16", candidates=["52.128.23.16", "52.128.23.6"])
+    transport.record_observation("52.128.23.16", True)
+    before_node_json = (tmp_path / "dps_cache" / "node.json").read_text(encoding="utf-8")
+
+    # Simulate crash during atomic replace on record_observation
+    with patch("collector.vendor.psx_dps.transport.os.replace", side_effect=OSError("disk full")):
+        transport.record_observation("52.128.23.6", False)
+    after_node_json = (tmp_path / "dps_cache" / "node.json").read_text(encoding="utf-8")
+    assert after_node_json == before_node_json
+    assert [p for p in os.listdir(cache_dir) if p.startswith(".node_state_")] == []
+
+    # Simulate 504 Gateway Timeout across all retries
+    resp_504 = MagicMock()
+    resp_504.status = 504
+    resp_504.will_close = False
+    resp_504.read.return_value = b"Gateway Timeout"
+    resp_504.getheader.return_value = None
+    conn_504 = MagicMock()
+    conn_504.getresponse.return_value = resp_504
+
+    transport._node = "52.128.23.16"
+    with (
+        patch("collector.vendor.psx_dps.transport.time.sleep"),
+        patch.object(transport, "select_node", return_value="52.128.23.16"),
+        patch.object(transport, "_open", return_value=conn_504),
+    ):
+        with pytest.raises(TransportError):
+            transport.request("/indices")
+
+    assert cd.is_in_cooldown() is True
+    assert transport.breaker.remaining() > 0

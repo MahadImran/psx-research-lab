@@ -32,8 +32,8 @@ from collector.adapters.fixture_adapter import FixtureAdapter
 from collector.adapters.psx_dps_adapter import PSXDPSAdapter
 from collector.budget import RequestBudgetManager
 from collector.calendar import MarketCalendar, label_intraday_response
-from collector.cooldown import CooldownManager
-from collector.vendor.psx_dps.errors import NoData
+from collector.cooldown import CircuitBreakerTrippedError, CooldownManager
+from collector.vendor.psx_dps.errors import CoolingDown, NoData
 
 
 def latest_completed_weekday_pkt(trading_date_pkt_str: str) -> str:
@@ -124,6 +124,12 @@ def run_bounded_probe(
             cooldown = CooldownManager()
             print("[PROBE] Initializing LIVE PSXDPSAdapter...")
             adapter = PSXDPSAdapter(budget_manager=budget, cooldown_manager=cooldown)
+            token_provider_obj = getattr(adapter, "token_provider", None)
+            if token_provider_obj is not None and hasattr(token_provider_obj, "cooldown_manager"):
+                setattr(token_provider_obj, "cooldown_manager", cooldown)
+            transport_obj_init = getattr(getattr(adapter, "client", None), "transport", None)
+            if transport_obj_init is not None and hasattr(transport_obj_init, "cooldown_manager"):
+                setattr(transport_obj_init, "cooldown_manager", cooldown)
         else:
             budget = RequestBudgetManager(
                 daily_limit=250,
@@ -140,6 +146,8 @@ def run_bounded_probe(
             "mode": mode,
             "adapter": adapter.source_name,
             "session_context": session_context,
+            "cooldown_active": False,
+            "remaining_cooldown_seconds": 0.0,
             "requests_executed": 0,
             "actual_upstream_requests": 0,
             "cached_calls": 0,
@@ -189,6 +197,7 @@ def run_bounded_probe(
                 before_reqs = 0
 
             try:
+                cooldown.check_preflight()
                 resp = probe_fn()
                 upstream_delta = getattr(resp, "upstream_requests_delta", 0)
                 if not isinstance(upstream_delta, int) or isinstance(upstream_delta, bool):
@@ -278,6 +287,40 @@ def run_bounded_probe(
                     }
                 print(f"    ~ PENDING_SETTLEMENT_OR_NODATA [{src_cls}]: {str(e)}")
 
+            except (CircuitBreakerTrippedError, CoolingDown) as e:
+                breaker_rem = 0.0
+                breaker_obj = getattr(transport_obj, "breaker", None)
+                if breaker_obj is not None and hasattr(breaker_obj, "remaining"):
+                    try:
+                        breaker_rem = float(breaker_obj.remaining())
+                    except Exception:
+                        breaker_rem = 0.0
+                rem_sec = round(max(float(cooldown.remaining_cooldown_seconds()), breaker_rem), 2)
+                probe_results["cooldown_active"] = True
+                probe_results["remaining_cooldown_seconds"] = max(
+                    probe_results["remaining_cooldown_seconds"],
+                    rem_sec,
+                )
+                label_info = label_intraday_response(dt_utc=probe_now_utc, record_count=0)
+                call_record["status"] = "COOLDOWN_ACTIVE"
+                call_record["source_classification"] = "cooldown"
+                call_record["session_label"] = label_info["classification"]
+                call_record["provenance_label"] = (
+                    f"COOLDOWN_ACTIVE ({label_info['session']}; {rem_sec:.1f}s remaining; {e})"
+                )
+                call_record["error"] = str(e)
+                if probe_id == "history_date":
+                    probe_results["history_date_check"] = {
+                        "target_date": target_history_date,
+                        "status": "COOLDOWN_ACTIVE",
+                        "record_count": 0,
+                        "sha256": None,
+                        "session_label": call_record["session_label"],
+                        "provenance_label": call_record["provenance_label"],
+                        "error": str(e),
+                    }
+                print(f"    ! COOLDOWN_ACTIVE: {str(e)}")
+
             except Exception as e:
                 label_info = label_intraday_response(dt_utc=probe_now_utc, record_count=0)
                 call_record["status"] = "ERROR"
@@ -297,9 +340,16 @@ def run_bounded_probe(
                 print(f"    ✗ ERROR: {str(e)}")
 
             probe_results["calls"].append(call_record)
-            # Polite spacing between live requests
-            if mode == "live":
+            # Polite spacing between live requests (skip when cooled down)
+            if mode == "live" and call_record["status"] != "COOLDOWN_ACTIVE":
                 time.sleep(1.0)
+
+        if cooldown.is_in_cooldown():
+            probe_results["cooldown_active"] = True
+            probe_results["remaining_cooldown_seconds"] = max(
+                probe_results["remaining_cooldown_seconds"],
+                round(float(cooldown.remaining_cooldown_seconds()), 2),
+            )
 
         probe_results["budget_used_24h"] = budget.get_used_count()
         probe_results["budget_remaining_24h"] = budget.get_remaining_count()
@@ -334,6 +384,10 @@ def generate_markdown_report(res: Dict[str, Any]) -> str:
         f"is_cached={res.get('cached_calls', 0)}, fixture-offline={res.get('fixture_calls', 0)}"
     )
     md.append(f"- **Remaining 24h Budget:** {res['budget_remaining_24h']}")
+    if res.get("cooldown_active"):
+        md.append(
+            f"- **Cooldown Active:** `True` ({res.get('remaining_cooldown_seconds', 0.0)}s remaining)"
+        )
     md.append("\n## Endpoint Results\n")
     md.append("| Endpoint | Status | Source | Session Label | Upstream Δ | Count | Duration (ms) | SHA-256 (prefix) | Field Coverage |")
     md.append("|---|---|---|---|---|---|---|---|---|")

@@ -4,14 +4,16 @@ Extracts and refreshes the mandatory window.__ps._k token embedded in PSX HTML p
 Since 2026-09-24, PSX enforces X-Req-Id headers matching this token on data/XHR requests.
 """
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 import json
 import logging
 import re
 import ssl
-import time
+import urllib.error
 import urllib.request
 from typing import Any, Dict, Optional
+
+from .cooldown import CircuitBreakerTrippedError, parse_retry_after_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +27,12 @@ class PSXTokenProvider:
         ttl_seconds: int = 3600,
         timeout_seconds: float = 10.0,
         budget_recorder: Optional[Any] = None,
+        cooldown_manager: Optional[Any] = None,
     ):
         self.ttl_seconds = ttl_seconds
         self.timeout_seconds = timeout_seconds
         self.budget_recorder = budget_recorder
+        self.cooldown_manager = cooldown_manager
         self._cached_token: Optional[str] = None
         self._cached_at: Optional[datetime] = None
 
@@ -37,9 +41,21 @@ class PSXTokenProvider:
             return False
         return (datetime.now(timezone.utc) - self._cached_at).total_seconds() < self.ttl_seconds
 
+    @staticmethod
+    def _extract_retry_after(headers: Any) -> Optional[int]:
+        if not headers or not hasattr(headers, "get"):
+            return None
+        raw = headers.get("Retry-After")
+        if raw is None:
+            raw = headers.get("retry-after")
+        return parse_retry_after_seconds(raw)
+
     def get_token(self, force_refresh: bool = False) -> Optional[str]:
         if not force_refresh and self.is_token_valid():
             return self._cached_token
+
+        if self.cooldown_manager is not None:
+            self.cooldown_manager.check_preflight()
 
         if self.budget_recorder is not None:
             self.budget_recorder.record_request("GET / (session token)")
@@ -67,7 +83,29 @@ class PSXTokenProvider:
             else:
                 logger.warning("Extracted token failed validation: %s", token)
                 return None
+        except urllib.error.HTTPError as e:
+            retry_after = self._extract_retry_after(getattr(e, "headers", None))
+            reason = f"PSX session token HTTP {e.code}: {getattr(e, 'reason', None) or e}"
+            if self.cooldown_manager is not None:
+                self.cooldown_manager.record_error(
+                    e.code,
+                    retry_after=retry_after,
+                    reason=reason,
+                )
+                if e.code in (429, 503) or self.cooldown_manager.is_in_cooldown():
+                    raise CircuitBreakerTrippedError(
+                        f"Session token fetch failed with HTTP {e.code}; failing closed."
+                    ) from e
+            elif e.code in (429, 503):
+                raise CircuitBreakerTrippedError(
+                    f"Session token fetch failed with HTTP {e.code}; failing closed."
+                ) from e
+            logger.warning("Failed to refresh PSX session token (HTTP %s): %s", e.code, e)
+            return self._cached_token
         except Exception as e:
+            if self.cooldown_manager is not None:
+                self.cooldown_manager.record_error(500, reason=str(e))
+                self.cooldown_manager.check_preflight()
             logger.warning("Failed to refresh PSX session token: %s", e)
             return self._cached_token  # Return last known token if available
 

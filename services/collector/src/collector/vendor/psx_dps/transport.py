@@ -12,12 +12,16 @@ Connections are kept alive (PSX supports it; verified) so a burst of calls
 costs one TLS handshake instead of N.
 """
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import gzip
 import http.client
 import json
+import math
 import os
 import socket
 import ssl
+import tempfile
 import threading
 import time
 import zlib
@@ -30,6 +34,11 @@ from .errors import (
     UpstreamError,
 )
 from .ratelimit import Breaker, Throttle, backoff_delays
+
+try:
+    from ...cooldown import parse_retry_after_seconds as _parse_retry_after_seconds
+except ImportError:  # pragma: no cover - standalone vendor usage
+    _parse_retry_after_seconds = None
 
 HOST = "dps.psx.com.pk"
 USER_AGENT = os.environ.get(
@@ -53,6 +62,7 @@ class Transport:
         state_dir=None,
         user_agent=None,
         breaker=None,
+        cooldown_manager=None,
     ):
         self.cache = cache if cache is not None else Cache()
         self.throttle = throttle if throttle is not None else Throttle()
@@ -64,6 +74,7 @@ class Transport:
         self.user_agent = user_agent or USER_AGENT
         self.token_provider = None
         self.budget_recorder = None
+        self.cooldown_manager = cooldown_manager
         self.state_dir = os.path.expanduser(state_dir or self.cache.dir)
         self.node_path = os.path.join(self.state_dir, "node.json")
         self._node = None
@@ -81,6 +92,32 @@ class Transport:
             return state if isinstance(state, dict) else {}
         except (OSError, ValueError):
             return {}
+
+    def _write_node_state(self, data):
+        abs_path = os.path.abspath(self.node_path)
+        target_dir = os.path.dirname(abs_path)
+        os.makedirs(target_dir, exist_ok=True)
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=target_dir,
+                prefix=".node_state_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tmp_path = tf.name
+                json.dump(data, tf)
+                tf.flush()
+                os.fsync(tf.fileno())
+            os.replace(tmp_path, abs_path)
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
     def record_observation(self, ip, serves_data):
         """Keep a dated record of what each address was doing.
@@ -102,9 +139,7 @@ class Transport:
         history[ip] = entry
         state["history"] = history
         try:
-            os.makedirs(os.path.dirname(self.node_path), exist_ok=True)
-            with open(self.node_path, "w") as fh:
-                json.dump(state, fh)
+            self._write_node_state(state)
         except OSError:
             pass
 
@@ -118,9 +153,7 @@ class Transport:
             if cand and cand not in known:
                 known.append(cand)
         try:
-            os.makedirs(os.path.dirname(self.node_path), exist_ok=True)
-            with open(self.node_path, "w") as fh:
-                json.dump({"ip": ip, "at": time.time(), "known": known}, fh)
+            self._write_node_state({"ip": ip, "at": time.time(), "known": known})
         except OSError:
             pass
 
@@ -157,8 +190,15 @@ class Transport:
             return None
         return state.get("ip")
 
+    def _check_cooldown_preflight(self):
+        """Ensure neither local breaker nor CooldownManager is in cooldown."""
+        self.breaker.check()
+        if self.cooldown_manager is not None:
+            self.cooldown_manager.check_preflight()
+
     def probe(self, ip):
         """Does this node serve the data routes? Returns (ok, status_or_err)."""
+        self._check_cooldown_preflight()
         try:
             status = self._raw(ip, "GET", PROBE_PATH, None, timeout=12,
                                reuse=False)[0]
@@ -186,6 +226,7 @@ class Transport:
             return False, exc
 
     def select_node(self, force=False, report=None):
+        self._check_cooldown_preflight()
         with self._lock:
             if not force:
                 pinned = self.pinned_node()
@@ -243,6 +284,39 @@ class Transport:
         return conn
 
     @staticmethod
+    def _normalize_retry_after(value):
+        """Normalize Retry-After (seconds or HTTP-date string) into int seconds or None."""
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, (int, float)):
+            if not math.isfinite(value):
+                return None
+            return max(0, int(math.ceil(value)))
+        if _parse_retry_after_seconds is not None:
+            return _parse_retry_after_seconds(value)
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return None
+            try:
+                return max(0, int(raw))
+            except ValueError:
+                pass
+            try:
+                target = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, IndexError):
+                return None
+            if target is None:
+                return None
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=timezone.utc)
+            else:
+                target = target.astimezone(timezone.utc)
+            delta = (target - datetime.now(timezone.utc)).total_seconds()
+            return max(0, int(math.ceil(delta)))
+        return None
+
+    @staticmethod
     def _retry_after(resp):
         """Seconds PSX asked us to wait, if it said so. Supports both forms."""
         raw = resp.getheader("Retry-After")
@@ -252,14 +326,16 @@ class Transport:
         if raw.isdigit():
             return float(raw)
         try:  # HTTP-date form
-            from email.utils import parsedate_to_datetime
-
             target = parsedate_to_datetime(raw)
-            import datetime as _dt
-
-            now = _dt.datetime.now(tz=target.tzinfo)
+            if target is None:
+                return None
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=timezone.utc)
+            else:
+                target = target.astimezone(timezone.utc)
+            now = datetime.now(timezone.utc)
             return max(0.0, (target - now).total_seconds())
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, IndexError):
             return None
 
     @staticmethod
@@ -276,7 +352,8 @@ class Transport:
         return raw.decode("utf-8", "replace")
 
     def _raw(self, ip, method, path, body, timeout=None, reuse=True):
-        """One HTTP round trip. Returns (status, text)."""
+        """One HTTP round trip. Returns (status, text, retry_after)."""
+        self._check_cooldown_preflight()
         timeout = timeout or self.timeout
         headers = {
             "User-Agent": self.user_agent,
@@ -343,7 +420,7 @@ class Transport:
                 return cached
 
         # Stand down before spending a request if PSX pushed back recently.
-        self.breaker.check()
+        self._check_cooldown_preflight()
 
         node = self._node or self.select_node()
         last_error = None
@@ -363,11 +440,17 @@ class Transport:
                 last_status = None
                 self._close()
                 if not reprobed:
-                    node, reprobed = self.select_node(force=True), True
+                    reprobed = True
+                    try:
+                        node = self.select_node(force=True)
+                    except NoHealthyNode:
+                        pass
                 continue
 
             if status == 200:
                 self.breaker.record_success()
+                if self.cooldown_manager is not None:
+                    self.cooldown_manager.record_success()
                 if ttl > 0:
                     self.cache.set(method, path, body, text)
                 return text
@@ -383,8 +466,15 @@ class Transport:
                 # An explicit "you are asking too much". Do not burn the
                 # remaining retries on it -- stand down so the next poll,
                 # and every other project on this machine, backs off too.
-                waited = self.breaker.record_failure(f"HTTP {status} on {path}",
-                                                     retry_after)
+                normalized_retry_after = self._normalize_retry_after(retry_after)
+                reason = f"HTTP {status} on {path}"
+                waited = self.breaker.record_failure(reason, normalized_retry_after)
+                if self.cooldown_manager is not None:
+                    self.cooldown_manager.record_error(
+                        status,
+                        retry_after=normalized_retry_after,
+                        reason=reason,
+                    )
                 raise CoolingDown(
                     f"{path}: PSX returned HTTP {status}. Standing down for "
                     f"{int(waited)}s across all psx-dps processes here."
@@ -411,10 +501,15 @@ class Transport:
 
         # Repeated failure is itself a signal; cool down rather than let the
         # next scheduled run walk straight back into it.
-        self.breaker.record_failure(
+        reason = (
             f"{self.retries} failed attempts on {path}"
-            + (f" (last: HTTP {last_status})" if last_status else ""),
+            + (f" (last: HTTP {last_status})" if last_status else "")
+        )
+        self.breaker.record_failure(
+            reason,
             gateway=last_status in (502, 504))
+        if self.cooldown_manager is not None:
+            self.cooldown_manager.record_error(last_status or 503, reason=reason)
         raise TransportError(
             f"{path} failed after {self.retries} attempts: {last_error}"
         )
