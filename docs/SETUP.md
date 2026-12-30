@@ -61,15 +61,15 @@
 | :--- | :--- | :--- |
 | `MahadImran/psx-research-lab` visibility | **READY** | Confirmed `PUBLIC`; `0` deployments, `0` environments |
 | `MahadImran/psx-research-data` visibility | **READY** | Confirmed `PRIVATE` |
-| `CLOUDFLARE_CLIENT_ID` & `CLOUDFLARE_CLIENT_SECRET` (GH secrets) | **PRESENT** | Configured ~1 month ago; live Access check in M3-03 |
+| `CLOUDFLARE_CLIENT_ID` & `CLOUDFLARE_CLIENT_SECRET` (GH secrets) | **READY (VERIFIED M3-03)** | Matched active unexpired service token on Cloudflare account (`52838293895` attempt 2, `52856071667`); verified end-to-end against live Access + Worker + HMAC + D1 (`52857482724`). |
 | `DATA_REPO_TOKEN` (GH secret) | **PRESENT** | Configured ~1 month ago; live archive proven in M2-11 |
-| `INGEST_HMAC_SECRET` (GH secret) | **PRESENT** | Configured ~1 month ago; live ingest check in M3-04 |
+| `INGEST_HMAC_SECRET` (GH secret) | **READY (VERIFIED M3-03)** | Length `>= 32` confirmed; live HMAC v2 + D1 replay check verified (`52857482724`: `200` fresh, `401` replay, `401` missing). Live ingest check in M3-04. |
 | `HEALTHCHECKS_PING_URL` (GH secret) | **PRESENT** | Configured ~1 month ago; live alert drill in M3-06 |
-| `apps/api/wrangler.toml` pre-deploy guard (`FR-22`) | **READY** | `workers_dev = false`, `triggers.crons = []`, placeholder IDs |
-| `CLOUDFLARE_ACCOUNT_ID` | **MISSING (owner action)** | Unset in runtime env and absent from GH repo secrets |
-| `CLOUDFLARE_API_TOKEN` (least-privilege deploy token) | **MISSING (owner action)** | Unset in runtime env and absent from GH repo secrets; scope to Workers Scripts Edit, D1 Edit, Workers KV Storage Edit, Account Settings Read (no billing/global admin) |
-| Owner-only billing & plan confirmations (`FR-23`) | **MISSING (owner action)** | Redacted confirmation per [COST_LIMITS.md](COST_LIMITS.md): GitHub $0 Actions overage budget with stop-usage, Cloudflare Workers Free + Zero Trust Free (no R2/paid add-ons), Healthchecks Hobbyist headroom (`GEMINI` deferred to M5) |
-| Cloudflare Access staging route/hostname | **DEFERRED TO M3-03** | Confirm protected route or custom domain before enabling traffic; keep `workers_dev = false` |
+| `apps/api/wrangler.toml` pre-deploy guard (`FR-22`, `M3-03`) | **READY** | `workers_dev = false`, `preview_urls = false`, `triggers.crons = []`, `[vars] REQUIRE_ACCESS = "true"`, placeholder IDs (resolved at deploy time via API lookup; never committed) |
+| `CLOUDFLARE_ACCOUNT_ID` | **READY** | Verified in M3-02 (`52783784250`, `52836677226`) and M3-03 (`52838293895`, `52856071667`, `52857255081`) |
+| `CLOUDFLARE_API_TOKEN` | **READY (VERIFIED M3-03)** | Reads/deploys Workers, D1, KV, zones, custom domains, Access org, Access apps, and Access service tokens (`52856071667`, `52857255081`). |
+| Owner-only billing & plan confirmations (`FR-23`) | **CONFIRMED IN M3-02** | Owner dashboard evidence recorded in M3-02 (`$0` GH budget, Workers Free, Zero Trust Free, Healthchecks Hobbyist); `GEMINI` deferred to M5 |
+| Cloudflare Access staging route/hostname & IdP | **READY (DEPLOYED & VERIFIED M3-03)** | Deployed `psx-research-lab-api` on Custom Domain `psx-research-lab.mahadimran.me` behind 2 Zero Trust Access `self_hosted` apps (`/` Browser allow email; `/v1/admin/*` Admin allow email + token-scoped `non_identity` Service Auth; zero `bypass`/`everyone` policies). `workers.dev` unconfigured (`enabled: false`, `previews_enabled: false`), 5 Worker secrets uploaded, 0 crons. Live verification run `52857482724`: 20/20 PASS. |
 
 **Phased M3 Rollout & Rollback Plan:**
 1. **M3-02 (D1/KV & Coordination Cutover):** Stop all collection; create Free D1 (`psx-research-d1`) and KV namespace; apply versioned schema/migrations to disposable local DB then D1; transfer active 24h budget/cooldown/lease state without resetting counters or creating split authority. *Rollback:* revert collector coordination pointer to GitHub state and retain D1 export.
