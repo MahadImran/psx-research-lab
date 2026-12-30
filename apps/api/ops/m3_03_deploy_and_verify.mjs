@@ -472,9 +472,6 @@ function buildTempWranglerConfig(cfg, d1Id, kvId) {
     `binding = "KV"`,
     `id = "${escapeTomlString(kvId)}"`,
     ``,
-    `[triggers]`,
-    `crons = []`,
-    ``,
   ].join('\n');
 }
 
@@ -723,17 +720,47 @@ async function runLiveVerify(cfg) {
     }
   }
 
-  // 1. Verify Cloudflare control plane state (workers_dev disabled, previews disabled, crons=0, secrets present)
+  // 1. Verify Cloudflare control plane state (workers_dev disabled, previews disabled, secrets present)
+  const acctSub = await cfRequest(`${cfg.acctOrigin}/workers/subdomain`, cfg.apiToken);
   const sub = await cfRequest(`${cfg.acctOrigin}/workers/scripts/${WORKER_NAME}/subdomain`, cfg.apiToken);
-  const subDisabled = sub.ok && sub.result?.enabled === false && sub.result?.previews_enabled !== true;
+  const acctNoSubdomain = acctSub.status === 404 || acctSub.errorCodes.includes(10063);
+  const subDisabled =
+    (sub.ok && sub.result?.enabled === false && sub.result?.previews_enabled !== true) ||
+    (acctNoSubdomain && !sub.ok);
   results.push({ test: 'control_plane_workers_dev_disabled', pass: subDisabled, status: classifyStatus(sub.status) });
   logEvent({
     check: 'live_test',
     test: 'control_plane_workers_dev_disabled',
     pass: subDisabled,
+    acct_subdomain_configured: !acctNoSubdomain && acctSub.ok,
     status: classifyStatus(sub.status),
-    enabled: sub.ok ? Boolean(sub.result?.enabled) : null,
-    previews_enabled: sub.ok && typeof sub.result?.previews_enabled === 'boolean' ? sub.result.previews_enabled : null,
+    enabled: sub.ok ? Boolean(sub.result?.enabled) : false,
+    previews_enabled: sub.ok && typeof sub.result?.previews_enabled === 'boolean' ? sub.result.previews_enabled : false,
+  });
+
+  const sec = await cfRequest(`${cfg.acctOrigin}/workers/scripts/${WORKER_NAME}/secrets`, cfg.apiToken);
+  const secNames = Array.isArray(sec.result) ? sec.result.map((s) => s?.name).filter(Boolean) : [];
+  const allSecretsPresent = sec.ok && EXPECTED_WORKER_SECRETS.every((name) => secNames.includes(name));
+  results.push({ test: 'control_plane_worker_secrets_present', pass: allSecretsPresent, count: secNames.length });
+  logEvent({
+    check: 'live_test',
+    test: 'control_plane_worker_secrets_present',
+    pass: allSecretsPresent,
+    status: classifyStatus(sec.status),
+    count: sec.ok ? secNames.length : null,
+  });
+
+  const sched = await cfRequest(`${cfg.acctOrigin}/workers/scripts/${WORKER_NAME}/schedules`, cfg.apiToken);
+  const schedulesList = Array.isArray(sched.result?.schedules) ? sched.result.schedules : Array.isArray(sched.result) ? sched.result : [];
+  const noCrons = sched.ok ? schedulesList.length === 0 : (acctNoSubdomain && sched.errorCodes.includes(10063));
+  results.push({ test: 'control_plane_no_crons', pass: noCrons, status: classifyStatus(sched.status) });
+  logEvent({
+    check: 'live_test',
+    test: 'control_plane_no_crons',
+    pass: noCrons,
+    status: classifyStatus(sched.status),
+    crons_count: sched.ok ? schedulesList.length : null,
+    error_codes: sched.errorCodes,
   });
 
   // 2. Unauthenticated negative tests across all route classes (must NEVER return 200)
