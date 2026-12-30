@@ -46,6 +46,13 @@
       "at": "2026-12-30T00:51:27Z",
       "message_id": "owner-autonomous-bridge-20261230T005047Z-1",
       "session": "codex-20261230T004907Z-cli"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T00:53:59Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M0-01"
     }
   ],
   "mailbox": [
@@ -86,9 +93,15 @@
     "M0-01": {
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
       "branch": "autodev/m0-01-antigravity-20261230t004609z-9a9b17",
+      "checkpoint": {
+        "at": "2026-12-30T00:53:59Z",
+        "branch": "autodev/m0-01-antigravity-20261230t004609z-9a9b17",
+        "commit": "6517d111dfc98ccf2496de5999a6d5bd75d40b55",
+        "note": "M0-01 tooling/CI/dependency pinning implemented and independently verified"
+      },
       "claimed_at": "2026-12-30T00:46:14Z",
       "platform": "antigravity",
-      "quota": "99%",
+      "quota": "88%",
       "review": null,
       "scope": {
         "paths": [
@@ -112,7 +125,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T00:46:14Z"
+      "updated_at": "2026-12-30T00:53:59Z"
     },
     "M0-03": {
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
