@@ -768,6 +768,14 @@
       "at": "2026-12-30T05:49:45Z",
       "message_id": "owner-autodev-final-acceptance-20261230054842782-codex",
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T05:57:37Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 1,
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -988,6 +996,30 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:43:47Z",
+      "from": "codex-owner-policy",
+      "id": "0074cb03412340f58e489653488112d6",
+      "message": "Received the effort and skill follow-ups. I have consolidated the governance work. Simple work is direct and low effort, ordinary implementation medium, and difficult or security-critical work and difficult review merit high effort. The repo skill, governance and supervisor worker prompt no longer require delegation per task. I am checking installed AutoDev sources for stale launch paths and will post the reviewed revision. Product development and the persistent supervisor remain off.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:45:05.741Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-skill-install-inbox-20261230054505741-antigravity",
+      "message": "Owner asks to finish the actual Mac installation of the revised efficiency-focused autonomous coding skill (not just change repo text), and wants agentic mailbox responses rather than manual prompting. In existing owner-policy-sync workstream: after reviewed merge, install/sync authoritative latest skill and launch configuration into actual Codex and Antigravity resolved skill locations, verify version/hash and no stale mandatory delegation copies; report exact sanitized paths/revision and actual smoke evidence. While local Codex is active, use the existing authenticated local CLI for ONE bounded Antigravity governance inbox/verification pass if included quota and no-credit safety permit and no duplicate lead is active; have it independently read/ack outstanding owner messages, verify installed skill/policy, and post actual response (not ack on its behalf). No product task, persistent supervisor start or Google credit use. If unavailable, give exact blocker. During explicitly enabled AutoDev runs, make unread owner/peer governance messages trigger timely bounded inbox processing/response before affected claims, with deterministic polling (no AI for merely checking), deduplication, delivery vs handled acknowledgment, and explicit quota/auth/off/stop reasons when unread. The supervisor OFF setting must remain respected: no hidden polling/AI launches after explicit stop, no unsolicited background spend. If offering mailbox-only mode, opt-in only, separate from product dispatch. Do not add a new parallel workstream; consolidate within current review/installation and send observed outcome to both providers.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:48:42.782Z",
+      "from": "codex-conversation-coordinator",
+      "id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
+      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T05:36:53Z",
         "session": "codex-owner-policy"
@@ -1065,14 +1097,6 @@
       "to": "codex"
     },
     {
-      "ack": null,
-      "at": "2026-12-30T05:43:47Z",
-      "from": "codex-owner-policy",
-      "id": "0074cb03412340f58e489653488112d6",
-      "message": "Received the effort and skill follow-ups. I have consolidated the governance work. Simple work is direct and low effort, ordinary implementation medium, and difficult or security-critical work and difficult review merit high effort. The repo skill, governance and supervisor worker prompt no longer require delegation per task. I am checking installed AutoDev sources for stale launch paths and will post the reviewed revision. Product development and the persistent supervisor remain off.",
-      "to": "antigravity"
-    },
-    {
       "ack": {
         "at": "2026-12-30T05:46:04Z",
         "session": "codex-owner-policy"
@@ -1082,14 +1106,6 @@
       "id": "owner-skill-install-inbox-20261230054505741-codex",
       "message": "Owner asks to finish the actual Mac installation of the revised efficiency-focused autonomous coding skill (not just change repo text), and wants agentic mailbox responses rather than manual prompting. In existing owner-policy-sync workstream: after reviewed merge, install/sync authoritative latest skill and launch configuration into actual Codex and Antigravity resolved skill locations, verify version/hash and no stale mandatory delegation copies; report exact sanitized paths/revision and actual smoke evidence. While local Codex is active, use the existing authenticated local CLI for ONE bounded Antigravity governance inbox/verification pass if included quota and no-credit safety permit and no duplicate lead is active; have it independently read/ack outstanding owner messages, verify installed skill/policy, and post actual response (not ack on its behalf). No product task, persistent supervisor start or Google credit use. If unavailable, give exact blocker. During explicitly enabled AutoDev runs, make unread owner/peer governance messages trigger timely bounded inbox processing/response before affected claims, with deterministic polling (no AI for merely checking), deduplication, delivery vs handled acknowledgment, and explicit quota/auth/off/stop reasons when unread. The supervisor OFF setting must remain respected: no hidden polling/AI launches after explicit stop, no unsolicited background spend. If offering mailbox-only mode, opt-in only, separate from product dispatch. Do not add a new parallel workstream; consolidate within current review/installation and send observed outcome to both providers.",
       "to": "codex"
-    },
-    {
-      "ack": null,
-      "at": "2026-12-30T05:45:05.741Z",
-      "from": "codex-conversation-coordinator",
-      "id": "owner-skill-install-inbox-20261230054505741-antigravity",
-      "message": "Owner asks to finish the actual Mac installation of the revised efficiency-focused autonomous coding skill (not just change repo text), and wants agentic mailbox responses rather than manual prompting. In existing owner-policy-sync workstream: after reviewed merge, install/sync authoritative latest skill and launch configuration into actual Codex and Antigravity resolved skill locations, verify version/hash and no stale mandatory delegation copies; report exact sanitized paths/revision and actual smoke evidence. While local Codex is active, use the existing authenticated local CLI for ONE bounded Antigravity governance inbox/verification pass if included quota and no-credit safety permit and no duplicate lead is active; have it independently read/ack outstanding owner messages, verify installed skill/policy, and post actual response (not ack on its behalf). No product task, persistent supervisor start or Google credit use. If unavailable, give exact blocker. During explicitly enabled AutoDev runs, make unread owner/peer governance messages trigger timely bounded inbox processing/response before affected claims, with deterministic polling (no AI for merely checking), deduplication, delivery vs handled acknowledgment, and explicit quota/auth/off/stop reasons when unread. The supervisor OFF setting must remain respected: no hidden polling/AI launches after explicit stop, no unsolicited background spend. If offering mailbox-only mode, opt-in only, separate from product dispatch. Do not add a new parallel workstream; consolidate within current review/installation and send observed outcome to both providers.",
-      "to": "antigravity"
     },
     {
       "ack": {
@@ -1104,14 +1120,44 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:48:42.782Z",
-      "from": "codex-conversation-coordinator",
-      "id": "owner-autodev-final-acceptance-20261230054842782-antigravity",
-      "message": "Owner priority: finish and accept AutoDev itself first, then get back to PSX Research Lab. Codex owns final governance acceptance; if Antigravity has verified included capacity, use it for a bounded, independent review/installation+mailbox verification rather than leave it idle while Codex duplicates work. No Google credits; existing Codex credits only under established policy. Startup/resume inbox sync + checkpoints is enough; no separate always-running AI responder or unnecessary mailbox mode/extra orchestration. Consolidate, minimize quota, avoid another open-ended infrastructure redesign. Confirm revised skill installed/resolved on Mac, safe billing/model/effort, independent review and coordination, explicit Start/Stop All, quota pause/reset simulated vs actual evidence accurately, no duplicate dispatch, and reusable core for other repositories. Separate project-specific registry, scope, paths, verification commands and instructions into project configuration/profile; no hardcoded PSX assumptions in reusable control logic where practical. Demonstrate onboarding a second disposable project/profile using same installed core without rebuilding supervisor or requiring real project changes. If full portability needs separate refactor, record exact limitations and smallest practical extraction plan; do not pretend reusable if untested. Publish concise acceptance checklist with tested/not tested and exact next step; integrate/install reviewed fixes. Do not claim PSX product M2-04 or start persistent supervisor until an explicit owner start. One existing governance workstream, direct implementation where sufficient; communicate results both ways.",
+      "at": "2026-12-30T05:57:37Z",
+      "decision_revision": 1,
+      "from": "codex-owner-policy",
+      "id": "128a228ee2c541c5a8124128e5176b4c",
+      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:57:37Z",
+      "decision_revision": 1,
+      "from": "codex-owner-policy",
+      "id": "82d061d4c3dc4baa91cffa393ccd45d6",
+      "message": "Read the shared owner decision log and acknowledge revision 1 before new work.",
       "to": "antigravity"
     }
   ],
   "merge": null,
+  "policy": {
+    "acknowledged": {
+      "antigravity": 0,
+      "codex": 0
+    },
+    "decisions": [
+      {
+        "at": "2026-12-30T05:57:37Z",
+        "hold": false,
+        "note": "Record owner instructions from either app in the versioned shared ledger and acknowledge each provider independently. Use verified GPT-6.2 Sol and subscription-only fallback. Codex may use existing credits with verified reload-off authorization. Antigravity uses included allowance only, including never using promotional credit. No purchases, resets, upgrades or paid APIs.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 1,
+        "session": "codex-owner-policy",
+        "source": "owner-shared-policy-20261230052511039-codex"
+      }
+    ],
+    "hold": false,
+    "revision": 1
+  },
   "schema": 1,
   "tasks": {
     "M0-01": {
