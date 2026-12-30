@@ -38,6 +38,7 @@ CODEX_BILLING_FILENAME = "codex-billing.json"
 CODEX_FINGERPRINT = re.compile(r"[a-f0-9]{64}")
 DISPATCH_QUOTA = {"QUOTA_AVAILABLE", "CREDITS_AVAILABLE"}
 POLICY_STOPS = {"POLICY_PENDING", "POLICY_HOLD", "POLICY_CHANGED", "GOVERNANCE_PENDING"}
+RECOVERY_PAUSES = POLICY_STOPS | {"COORDINATION_UNAVAILABLE", "QUOTA_UNKNOWN", "QUOTA_EXHAUSTED", "QUOTA_PAUSE"}
 REASONING_EFFORTS = ("low", "medium", "high")
 INBOX_SECONDS = 180
 INBOX_ATTEMPTS = 2
@@ -333,6 +334,10 @@ def disjoint(state: dict, first: str, second: str) -> bool:
                                   for x in a[0] for y in b[0]))
 
 
+def checkpoint_commit(state: dict, task: str) -> str | None:
+    return (state["tasks"][task].get("checkpoint") or {}).get("commit")
+
+
 def choose_task(state: dict, reserved: list[str], avoid: set[str],
                 blocked: tuple[str, ...] = ()) -> str | None:
     for task in (*state["eligible"], *blocked):
@@ -522,6 +527,7 @@ class Worker:
     observed_effort: str | None = None
     inbox_ids: tuple[str, ...] = ()
     inbox_needs_decision: bool = False
+    start_checkpoint: str | None = None
 
     @property
     def marker(self) -> Path:
@@ -645,7 +651,8 @@ def launch_worker(repo: Path, state_dir: Path, provider: str, executable: str,
     return Worker(provider, session, task, root, process, time.monotonic(),
                   start_funding="EXISTING_CODEX_CREDITS" if credits else "INCLUDED",
                   policy_revision=policy["revision"], model=model, effort=effort,
-                  inbox_ids=pending, inbox_needs_decision=needs_decision)
+                  inbox_ids=pending, inbox_needs_decision=needs_decision,
+                  start_checkpoint=checkpoint_commit(state, task) if task is not None else None)
 
 
 def trim_private_log(worker: Worker, limit: int = 8 * 1024 * 1024) -> None:
@@ -729,7 +736,7 @@ class Supervisor:
         self.retired_sessions: set[str] = set()
         self.halted: dict[str, str] = {}
         self.unknown_streak: dict[str, int] = dict.fromkeys(PROVIDERS, 0)
-        self.attempts: dict[tuple[str, str], int] = {}
+        self.attempts: dict[tuple[str, str, str | None], int] = {}
         self.inbox_attempts: dict[str, tuple[tuple, int, float]] = {}
         self.blocked_checks: dict[str, tuple[int, str | None]] = {}
         self.coordination_failures = 0
@@ -839,12 +846,15 @@ class Supervisor:
             self.retired_sessions.add(worker.session)
         elif row.get("status") == "DONE":
             reason = "TASK_DONE"
-        elif row.get("status") == "PARTIAL" and row.get("checkpoint") and row.get("last_owner") == worker.session:
-            reason = worker.pause_reason or "HANDOFF_SAVED"
-            self.attempts.pop((provider, worker.task), None)
         elif row.get("status") == "BLOCKED":
             reason = row.get("blocker_reason") or "TASK_BLOCKED"
             self.blocked_checks[worker.task] = self.blocker_evidence(state, worker.task)
+        elif worker.pause_reason in RECOVERY_PAUSES:
+            # A cooperative pause can arrive before a worker obtains a claim.
+            reason = worker.pause_reason
+            self.attempts.pop((provider, worker.task, worker.start_checkpoint), None)
+        elif row.get("status") == "PARTIAL" and row.get("checkpoint") and row.get("last_owner") == worker.session:
+            reason = worker.pause_reason or "HANDOFF_SAVED"
         else:
             reason = classify_exit(worker, code)
             # Failed/empty exits must not trigger a quota-burning relaunch loop.
@@ -898,11 +908,15 @@ class Supervisor:
 
     @staticmethod
     def blocker_evidence(state: dict, task: str) -> tuple[int, str | None]:
-        return owner_policy(state)["revision"], (state["tasks"][task].get("checkpoint") or {}).get("commit")
+        return owner_policy(state)["revision"], checkpoint_commit(state, task)
 
     def remaining_blocked(self, state: dict) -> tuple[str, ...]:
         return tuple(task for task in state.get("blocked_ready", ())
                      if self.blocked_checks.get(task) != self.blocker_evidence(state, task))
+
+    def exhausted_tasks(self, state: dict, provider: str) -> set[str]:
+        return {task for (owner, task, commit), count in self.attempts.items()
+                if owner == provider and count >= 3 and commit == checkpoint_commit(state, task)}
 
     def retired_claims(self, state: dict) -> list[str]:
         return [task for task, row in state["tasks"].items()
@@ -1068,11 +1082,12 @@ class Supervisor:
                     self.report["providers"][provider]["reason"] = reason
                     continue
             reserved = [w.task for w in self.workers.values() if w.task is not None] + retained
-            avoid = {t for (p, t), count in self.attempts.items() if p == provider and count >= 3}
+            avoid = self.exhausted_tasks(state, provider)
             task = None if key is not None else choose_task(state, reserved, avoid, self.remaining_blocked(state))
             if key is None and task is None:
                 self.report["providers"][provider]["reason"] = (
-                    "WAITING_FOR_DISJOINT_WORK" if reserved else "NO_ELIGIBLE_WORK")
+                    "WAITING_FOR_DISJOINT_WORK" if reserved else
+                    "RETRY_LIMIT" if avoid.intersection(state["eligible"]) else "NO_ELIGIBLE_WORK")
                 continue
             try:
                 limit = INBOX_SECONDS if key is not None else self.worker_limit
@@ -1089,7 +1104,8 @@ class Supervisor:
                 if task in state.get("blocked_ready", ()):
                     self.blocked_checks[task] = self.blocker_evidence(state, task)
                 if task is not None:
-                    self.attempts[provider, task] = self.attempts.get((provider, task), 0) + 1
+                    attempt = (provider, task, checkpoint_commit(state, task))
+                    self.attempts[attempt] = self.attempts.get(attempt, 0) + 1
                 if not self.workers[provider].pause_reason:
                     self.report["providers"][provider]["reason"] = "INBOX_RUNNING" if key is not None else "RUNNING"
                 self.save("RUNNING", "Bounded lead dispatched; awaiting verified outcome.")
@@ -1126,7 +1142,7 @@ class Supervisor:
             self.save("RUNNING", details)
             return True
         if retained and not any(p not in self.halted and choose_task(state, retained,
-                {t for (owner, t), count in self.attempts.items() if owner == p and count >= 3}, self.remaining_blocked(state))
+                self.exhausted_tasks(state, p), self.remaining_blocked(state))
                 for p in self.enabled):
             self.save("CHECKPOINT_PENDING", f"Exited worker(s) retain remote claims: {', '.join(retained)}. No healthy provider can safely dispatch independent work; claims preserved.", active=False)
             return False
@@ -1141,6 +1157,9 @@ class Supervisor:
         if any(r in {"GOVERNANCE_PENDING", "POLICY_PENDING", "INBOX_WAITING", "INBOX_LAUNCH_FAILED"}
                for r in reasons):
             self.save("WAITING_FOR_GOVERNANCE", "Governance must clear before affected claims. Inbox attempts are bounded.")
+            return True
+        if "RETRY_LIMIT" in reasons:
+            self.save("WAITING_FOR_TASK_EVIDENCE", "Retries exhausted at the recorded checkpoint. Waiting for changed evidence.")
             return True
         if all(r == "NO_ELIGIBLE_WORK" for r in reasons):
             if any(row["status"] == "BLOCKED" for row in state["tasks"].values()):
@@ -1161,7 +1180,7 @@ class Supervisor:
             return min(self.poll, 30) if any(w.task is None for w in self.workers.values()) else self.poll
         if not self.preflight_completed:
             return min(self.poll, 10)
-        if self.report["reason"] in {"WAITING_FOR_PREREQUISITES", "WAITING_FOR_DEPENDENCIES"}:
+        if self.report["reason"] in {"WAITING_FOR_PREREQUISITES", "WAITING_FOR_DEPENDENCIES", "WAITING_FOR_TASK_EVIDENCE"}:
             return max(self.poll, 120)
         # No model calls while waiting. Query account metadata at most every five
         # minutes, or near an actual reported reset. Never infer refreshed quota.

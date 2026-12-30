@@ -67,7 +67,8 @@ class SupervisorTests(unittest.TestCase):
                          policy_revision=o.owner_policy(state)["revision"],
                          inbox_ids=tuple(o.governance_pending(state)[provider]) if task is None else (),
                          inbox_needs_decision=(task is None and o.policy_blocker(o.owner_policy(state), provider)
-                                               == "POLICY_PENDING"))
+                                               == "POLICY_PENDING"),
+                         start_checkpoint=o.checkpoint_commit(state, task) if task is not None else None)
             self.launched.append(w)
             return w
         return o.Supervisor(self.home, self.home, hours, 60, 45, 1,
@@ -131,6 +132,38 @@ class SupervisorTests(unittest.TestCase):
         self.assertTrue(s.iteration())
         self.assertEqual(self.launched[-1].task, codex.task)
         self.assertEqual(s.report["providers"]["codex"]["last_inbox"]["outcome"], "HANDLED_VERIFIED")
+
+    def test_governance_pause_before_claim_does_not_halt_provider_after_inbox(self):
+        s = self.make(providers=("codex",))
+        s.iteration()
+        first = self.launched[-1]
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
+        first.process.code = 0
+        s.iteration()
+        inbox = self.launched[-1]
+        self.assertIsNone(inbox.task)
+        self.state["governance_pending"]["codex"] = []
+        self.state["governance_receipts"] = {"notice": inbox.session}
+        inbox.process.code = 0
+        s.iteration()
+        self.assertEqual(self.launched[-1].task, first.task)
+
+    def test_repeated_handoffs_at_unchanged_checkpoint_are_bounded(self):
+        task = "M0-01"
+        self.state["eligible"] = [task]
+        self.state["tasks"][task] = {"status": "PARTIAL", "checkpoint": {"commit": "a" * 40}}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        for _ in range(3):
+            worker = self.launched[-1]
+            self.state["tasks"][task]["last_owner"] = worker.session
+            worker.process.code = 0
+            self.assertTrue(s.iteration())
+        self.assertEqual(len(self.launched), 3)
+        self.assertEqual(s.report["reason"], "WAITING_FOR_TASK_EVIDENCE")
+        self.state["tasks"][task]["checkpoint"]["commit"] = "b" * 40
+        s.iteration()
+        self.assertEqual(len(self.launched), 4)
 
     def test_inbox_exit_without_receipt_waits_and_retries_only_once(self):
         self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
