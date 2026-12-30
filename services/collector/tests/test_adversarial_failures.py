@@ -688,3 +688,218 @@ def test_manifest_readback_rejects_stale_expected_sha_and_mutated_cycle(tmp_path
     with patch("urllib.request.urlopen", side_effect=fake_mutated_urlopen), patch("time.sleep"):
         with pytest.raises(ArchiveCommitError, match="Readback verification hash mismatch"):
             mgr.commit_daily_manifest(trading_date, base_payload)
+
+
+def test_409_cas_semantic_hashes_and_pending_cycles_no_resurrection():
+    """
+    Chaos Test 14: Concurrent HTTP 409 conflicts on remote state must:
+    - Preserve both peers' keys in _cas_update mutators (record_pending_cycle,
+      complete_manifest_and_advance_dedup, clear_pending_cycle).
+    - NEVER resurrect a cleared pending_cycles entry when a peer updates another entry.
+    - Keep authoritative remote semantic_hashes and pending_cycles on legacy
+      save_remote_state HTTP 409 conflicts.
+    """
+    def make_fake_api(initial_state):
+        store = {"state": json.loads(json.dumps(initial_state)), "sha": "sha-1", "seq": 1}
+
+        def get_resp():
+            b64 = base64.b64encode(json.dumps(store["state"]).encode("utf-8")).decode("utf-8")
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({"sha": store["sha"], "content": b64}).encode("utf-8")
+            return resp
+
+        def put_ok(new_state):
+            store["state"] = new_state
+            store["seq"] += 1
+            store["sha"] = f"sha-{store['seq']}"
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({"content": {"sha": store["sha"]}}).encode("utf-8")
+            return resp
+
+        return store, get_resp, put_ok
+
+    # 1. complete_manifest_and_advance_dedup hits 409 after peer adds run-B + indices hash
+    base = {
+        "history": [],
+        "lease": None,
+        "lease_epoch": 1,
+        "cooldown_until": None,
+        "snapshot_hashes": {},
+        "semantic_hashes": {},
+        "pending_cycles": {"run-A": {"stage": "MANIFEST_PENDING", "cycleId": "run-A"}},
+    }
+    store, get_resp, put_ok = make_fake_api(base)
+    injected = [False]
+
+    def fake_complete_urlopen(req, timeout=10):
+        if req.get_method() == "GET":
+            return get_resp()
+        body = json.loads(req.data.decode("utf-8"))
+        if not injected[0]:
+            injected[0] = True
+            store["state"]["semantic_hashes"]["psx-dps:indices:2026-12-30:REGULAR_SESSION"] = "1" * 64
+            store["state"]["pending_cycles"]["run-B"] = {"stage": "INGEST_PENDING", "cycleId": "run-B"}
+            store["seq"] += 1
+            store["sha"] = f"sha-{store['seq']}"
+        if body.get("sha") != store["sha"]:
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+        return put_ok(json.loads(base64.b64decode(body["content"]).decode("utf-8")))
+
+    coord = PersistentCoordinator(token="tok", require_remote=True)
+    with patch("urllib.request.urlopen", side_effect=fake_complete_urlopen), patch("time.sleep"):
+        coord.complete_manifest_and_advance_dedup(
+            "run-A",
+            {"psx-dps:snapshot:2026-12-30:REGULAR_SESSION": "2" * 64},
+            next_pending_entry=None,
+        )
+    assert store["state"]["semantic_hashes"] == {
+        "psx-dps:indices:2026-12-30:REGULAR_SESSION": "1" * 64,
+        "psx-dps:snapshot:2026-12-30:REGULAR_SESSION": "2" * 64,
+    }
+    assert set(store["state"]["pending_cycles"].keys()) == {"run-B"}
+
+    # 2. clear_pending_cycle hits 409 after peer adds run-C -> run-B stays cleared, run-C preserved
+    injected[0] = False
+
+    def fake_clear_urlopen(req, timeout=10):
+        if req.get_method() == "GET":
+            return get_resp()
+        body = json.loads(req.data.decode("utf-8"))
+        if not injected[0]:
+            injected[0] = True
+            store["state"]["pending_cycles"]["run-C"] = {"stage": "MANIFEST_PENDING", "cycleId": "run-C"}
+            store["seq"] += 1
+            store["sha"] = f"sha-{store['seq']}"
+        if body.get("sha") != store["sha"]:
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+        return put_ok(json.loads(base64.b64decode(body["content"]).decode("utf-8")))
+
+    with patch("urllib.request.urlopen", side_effect=fake_clear_urlopen), patch("time.sleep"):
+        coord.clear_pending_cycle("run-B")
+    assert set(store["state"]["pending_cycles"].keys()) == {"run-C"}
+
+    # 3. record_pending_cycle hits 409 after peer adds run-D -> both run-D and run-E preserved
+    injected[0] = False
+
+    def fake_record_urlopen(req, timeout=10):
+        if req.get_method() == "GET":
+            return get_resp()
+        body = json.loads(req.data.decode("utf-8"))
+        if not injected[0]:
+            injected[0] = True
+            store["state"]["pending_cycles"]["run-D"] = {"stage": "INGEST_PENDING", "cycleId": "run-D"}
+            store["seq"] += 1
+            store["sha"] = f"sha-{store['seq']}"
+        if body.get("sha") != store["sha"]:
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+        return put_ok(json.loads(base64.b64decode(body["content"]).decode("utf-8")))
+
+    with patch("urllib.request.urlopen", side_effect=fake_record_urlopen), patch("time.sleep"):
+        coord.record_pending_cycle("run-E", {"stage": "MANIFEST_PENDING", "cycleId": "run-E"})
+    assert set(store["state"]["pending_cycles"].keys()) == {"run-C", "run-D", "run-E"}
+
+    # 4. Legacy save_remote_state 409 keeps authoritative remote semantic_hashes and pending_cycles
+    # (does not resurrect cleared entries or overwrite newer remote semantic hashes)
+    legacy_coord = PersistentCoordinator(token="tok", require_remote=True)
+    legacy_coord._file_sha = "sha-stale"
+    fresh = {
+        "history": [],
+        "lease": None,
+        "lease_epoch": 1,
+        "cooldown_until": None,
+        "snapshot_hashes": {},
+        "semantic_hashes": {"psx-dps:snapshot:2026-12-30:REGULAR_SESSION": "f" * 64},
+        "pending_cycles": {"run-live": {"stage": "INGEST_PENDING", "cycleId": "run-live"}},
+    }
+    captured_put = {}
+
+    def fake_legacy_urlopen(req, timeout=10):
+        if req.get_method() == "GET":
+            b64 = base64.b64encode(json.dumps(fresh).encode("utf-8")).decode("utf-8")
+            resp = MagicMock(status=200)
+            resp.__enter__.return_value = resp
+            resp.read.return_value = json.dumps({"sha": "sha-fresh", "content": b64}).encode("utf-8")
+            return resp
+        body = json.loads(req.data.decode("utf-8"))
+        if body.get("sha") == "sha-stale":
+            raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, None)
+        captured_put["state"] = json.loads(base64.b64decode(body["content"]).decode("utf-8"))
+        resp = MagicMock(status=200)
+        resp.__enter__.return_value = resp
+        resp.read.return_value = json.dumps({"content": {"sha": "sha-next"}}).encode("utf-8")
+        return resp
+
+    stale_desired = {
+        "history": [],
+        "lease": None,
+        "lease_epoch": 1,
+        "cooldown_until": None,
+        "snapshot_hashes": {},
+        "semantic_hashes": {"psx-dps:snapshot:2026-12-30:REGULAR_SESSION": "0" * 64},
+        "pending_cycles": {"run-cleared": {"stage": "MANIFEST_PENDING", "cycleId": "run-cleared"}},
+    }
+    with patch("urllib.request.urlopen", side_effect=fake_legacy_urlopen), patch("time.sleep"):
+        assert legacy_coord.save_remote_state(stale_desired, max_retries=2) is True
+
+    assert captured_put["state"]["semantic_hashes"] == {"psx-dps:snapshot:2026-12-30:REGULAR_SESSION": "f" * 64}
+    assert captured_put["state"]["pending_cycles"] == {"run-live": {"stage": "INGEST_PENDING", "cycleId": "run-live"}}
+
+
+def test_crash_before_manifest_rerun_does_not_false_dedup(tmp_path):
+    """
+    Chaos Test 15: Process crashes immediately after committing raw snapshot file
+    and before committing the daily manifest (and before advancing dedup).
+    A fresh pipeline process receiving identical snapshot data MUST NOT skip as
+    DATA_UNCHANGED; it must commit the daily manifest and only then advance semantic dedup.
+    """
+    archive_dir = str(tmp_path / "archive")
+    state_file = str(tmp_path / "state.json")
+
+    snap_data = {"rows": [{"symbol": "OGDC", "current": 136.5, "volume": 50000}]}
+    snap_raw = json.dumps(snap_data).encode("utf-8")
+
+    # Run 1 crashes right after raw snapshot commit, before manifest
+    coord1 = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=250, require_remote=False)
+    archive1 = DurableArchiveManager(token=None, local_archive_dir=archive_dir, require_remote=False)
+    adapter1 = MagicMock()
+    adapter1.get_snapshot.return_value = MagicMock(
+        source="psx-dps", endpoint="snapshot", data=snap_data,
+        raw_bytes=snap_raw, raw_sha256=archive1.compute_sha256(snap_raw),
+    )
+    adapter1.get_indices.return_value = MagicMock(
+        source="psx-dps", endpoint="indices", data=[], raw_bytes=None, raw_sha256="0" * 64,
+    )
+    p1 = CollectorPipeline(adapter=adapter1, coordinator=coord1, archive_manager=archive1, healthchecks=HealthchecksNotifier(ping_url=None))
+
+    with patch.object(archive1, "commit_daily_manifest", side_effect=RuntimeError("SIGKILL simulation")), \
+         patch("collector.pipeline.MarketCalendar.get_market_session", return_value=("REGULAR_SESSION", True)):
+        with pytest.raises(RuntimeError, match="SIGKILL simulation"):
+            p1.run(force=False, dry_run=False)
+
+    # Fresh successor process sees NO advanced semantic dedup
+    coord2 = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=250, require_remote=False)
+    archive2 = DurableArchiveManager(token=None, local_archive_dir=archive_dir, require_remote=False)
+    adapter2 = MagicMock()
+    adapter2.get_snapshot.return_value = MagicMock(
+        source="psx-dps", endpoint="snapshot", data=snap_data,
+        raw_bytes=snap_raw, raw_sha256=archive2.compute_sha256(snap_raw),
+    )
+    adapter2.get_indices.return_value = MagicMock(
+        source="psx-dps", endpoint="indices", data=[], raw_bytes=None, raw_sha256="0" * 64,
+    )
+    p2 = CollectorPipeline(adapter=adapter2, coordinator=coord2, archive_manager=archive2, healthchecks=HealthchecksNotifier(ping_url=None))
+
+    with patch("collector.pipeline.MarketCalendar.get_market_session", return_value=("REGULAR_SESSION", True)):
+        res2 = p2.run(force=False, dry_run=False)
+
+    # Pending cycle recovered manifest from archive cleanly, so current poll sees DATA_UNCHANGED
+    # AND daily manifest exists with the archived snapshot AND semantic dedup is now recorded!
+    assert res2["pendingRecovery"]["recoveredManifests"]
+    assert res2["status"] == "DATA_UNCHANGED"
+    manifest_bytes, _ = archive2.read_remote_file(f"manifests/{res2['tradingDate']}.json")
+    manifest_obj = json.loads(manifest_bytes.decode("utf-8"))
+    assert any("snapshot" in f and f.endswith(".raw.gz") for f in manifest_obj["verifiedArchiveFiles"])
+    assert coord2.get_last_semantic_hash("psx-dps", "snapshot", res2["tradingDate"], "REGULAR_SESSION") is not None
+    assert coord2.get_pending_cycles() == {}

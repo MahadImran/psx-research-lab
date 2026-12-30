@@ -78,6 +78,8 @@ class PersistentCoordinator:
         self.remote_lease: Optional[Dict[str, Any]] = None
         self.lease_epoch: int = 0
         self.snapshot_hashes: Dict[str, str] = {}
+        self.semantic_hashes: Dict[str, str] = {}
+        self.pending_cycles: Dict[str, Dict[str, Any]] = {}
         self.cooldown_until: Optional[str] = None
         self.lease_manager = CollectorLease(ttl_seconds=lease_ttl_seconds)
 
@@ -92,6 +94,8 @@ class PersistentCoordinator:
             "lease_epoch": 0,
             "cooldown_until": None,
             "snapshot_hashes": {},
+            "semantic_hashes": {},
+            "pending_cycles": {},
         }
 
     @staticmethod
@@ -159,6 +163,8 @@ class PersistentCoordinator:
         now_utc = now or datetime.now(timezone.utc)
         self.history = list(state.get("history", []) or [])
         self.snapshot_hashes = dict(state.get("snapshot_hashes", {}) or {})
+        self.semantic_hashes = dict(state.get("semantic_hashes", {}) or {})
+        self.pending_cycles = copy.deepcopy(state.get("pending_cycles", {}) or {})
         self.remote_lease = state.get("lease")
         self.cooldown_until = state.get("cooldown_until")
 
@@ -329,6 +335,12 @@ class PersistentCoordinator:
                     **(state.get("snapshot_hashes", {}) or {}),
                 }
                 state["snapshot_hashes"] = merged_hashes
+                # Keep authoritative remote semantic_hashes and pending_cycles on legacy
+                # save_remote_state 409 conflicts so stale snapshots cannot overwrite newer
+                # hashes or resurrect cleared pending cycles. Callers mutating those fields
+                # must use the dedicated _cas_update methods.
+                state["semantic_hashes"] = dict(fresh_state.get("semantic_hashes", {}) or {})
+                state["pending_cycles"] = copy.deepcopy(fresh_state.get("pending_cycles", {}) or {})
                 state["cooldown_until"] = self._merge_cooldown_until(
                     fresh_state.get("cooldown_until"),
                     state.get("cooldown_until"),
@@ -401,6 +413,10 @@ class PersistentCoordinator:
             state_to_write = dict(state)
             if "snapshot_hashes" not in state_to_write:
                 state_to_write["snapshot_hashes"] = dict(self.snapshot_hashes)
+            if "semantic_hashes" not in state_to_write:
+                state_to_write["semantic_hashes"] = dict(self.semantic_hashes)
+            if "pending_cycles" not in state_to_write:
+                state_to_write["pending_cycles"] = copy.deepcopy(self.pending_cycles)
             if "lease_epoch" not in state_to_write:
                 parsed = FencedLease.from_dict(state_to_write.get("lease"))
                 state_to_write["lease_epoch"] = max(self.lease_epoch, parsed.epoch if parsed else 0)
@@ -463,6 +479,129 @@ class PersistentCoordinator:
             hashes = dict(state.get("snapshot_hashes") or {})
             hashes[key] = sha256_hash
             state["snapshot_hashes"] = hashes
+            return state
+
+        self._cas_update(mutator)
+
+    @staticmethod
+    def build_semantic_dedup_key(source: str, endpoint: str, trading_date: str, session: str) -> str:
+        """Build canonical per-source/endpoint/date/session semantic dedup key."""
+        parts = (source, endpoint, trading_date, session)
+        cleaned: List[str] = []
+        for name, val in zip(("source", "endpoint", "trading_date", "session"), parts):
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"Semantic dedup key component {name!r} must be a non-empty string")
+            text = val.strip()
+            if ":" in text:
+                raise ValueError(f"Semantic dedup key component {name!r} must not contain ':'")
+            cleaned.append(text)
+        return ":".join(cleaned)
+
+    def get_last_semantic_hash(
+        self,
+        source: str,
+        endpoint: str,
+        trading_date: str,
+        session: str,
+    ) -> Optional[str]:
+        """Returns the last durably accepted semantic SHA-256 for source/endpoint/date/session."""
+        key = self.build_semantic_dedup_key(source, endpoint, trading_date, session)
+        return self.semantic_hashes.get(key)
+
+    def record_semantic_hash(
+        self,
+        source: str,
+        endpoint: str,
+        trading_date: str,
+        session: str,
+        semantic_sha256: str,
+    ) -> None:
+        """Durably records a single semantic dedup hash via CAS."""
+        key = self.build_semantic_dedup_key(source, endpoint, trading_date, session)
+        self.record_semantic_hashes({key: semantic_sha256})
+
+    def record_semantic_hashes(self, entries: Dict[str, str]) -> None:
+        """Durably records one or more semantic dedup hashes in a single CAS write."""
+        if not entries:
+            return
+        validated: Dict[str, str] = {}
+        for k, v in entries.items():
+            if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
+                raise ValueError(f"Invalid semantic dedup entry: {k!r} -> {v!r}")
+            validated[k] = v
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            hashes = dict(state.get("semantic_hashes") or {})
+            hashes.update(validated)
+            state["semantic_hashes"] = hashes
+            return state
+
+        self._cas_update(mutator)
+
+    def get_pending_cycles(self) -> Dict[str, Dict[str, Any]]:
+        """Return a deep copy of pending recovery/ingest cycle metadata."""
+        return copy.deepcopy(self.pending_cycles)
+
+    def record_pending_cycle(self, cycle_id: str, entry: Dict[str, Any]) -> None:
+        """Durably upsert a pending recovery/ingest cycle entry via CAS (no raw market rows)."""
+        if not isinstance(cycle_id, str) or not cycle_id.strip():
+            raise ValueError(f"cycle_id must be a non-empty string, got {cycle_id!r}")
+        if not isinstance(entry, dict):
+            raise ValueError("pending cycle entry must be a dict")
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            pending = copy.deepcopy(state.get("pending_cycles") or {})
+            pending[cycle_id] = copy.deepcopy(entry)
+            state["pending_cycles"] = pending
+            return state
+
+        self._cas_update(mutator)
+
+    def complete_manifest_and_advance_dedup(
+        self,
+        cycle_id: str,
+        semantic_entries: Dict[str, str],
+        *,
+        next_pending_entry: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """
+        Atomically advance semantic dedup hashes and transition/clear the pending cycle
+        in a single CAS write after durable manifest verification.
+        """
+        if not isinstance(cycle_id, str) or not cycle_id.strip():
+            raise ValueError(f"cycle_id must be a non-empty string, got {cycle_id!r}")
+        validated: Dict[str, str] = {}
+        for k, v in (semantic_entries or {}).items():
+            if not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip():
+                raise ValueError(f"Invalid semantic dedup entry: {k!r} -> {v!r}")
+            validated[k] = v
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
+            hashes = dict(state.get("semantic_hashes") or {})
+            hashes.update(validated)
+            state["semantic_hashes"] = hashes
+
+            pending = copy.deepcopy(state.get("pending_cycles") or {})
+            if next_pending_entry is not None:
+                pending[cycle_id] = copy.deepcopy(next_pending_entry)
+            else:
+                pending.pop(cycle_id, None)
+            state["pending_cycles"] = pending
+            return state
+
+        self._cas_update(mutator)
+
+    def clear_pending_cycle(self, cycle_id: str) -> None:
+        """Remove a pending cycle entry via CAS once recovery/ingestion succeeds."""
+        if not isinstance(cycle_id, str) or not cycle_id.strip():
+            return
+
+        def mutator(state: Dict[str, Any], _attempt: int) -> Optional[Dict[str, Any]]:
+            pending = copy.deepcopy(state.get("pending_cycles") or {})
+            if cycle_id not in pending:
+                return None
+            pending.pop(cycle_id, None)
+            state["pending_cycles"] = pending
             return state
 
         self._cas_update(mutator)
@@ -545,6 +684,8 @@ class PersistentCoordinator:
             state["lease"] = fenced.to_dict()
             state["history"] = self._filter_active_history(state.get("history", []), now)
             state.setdefault("snapshot_hashes", {})
+            state.setdefault("semantic_hashes", {})
+            state.setdefault("pending_cycles", {})
             state.setdefault("cooldown_until", None)
             return state
 
@@ -769,6 +910,7 @@ class PersistentCoordinator:
         """Safely merges local history, snapshot hashes, and cooldown into remote state via CAS."""
         local_history = list(self.history)
         local_hashes = dict(self.snapshot_hashes)
+        local_semantic_hashes = dict(self.semantic_hashes)
         local_cooldown = self.cooldown_until
 
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
@@ -781,6 +923,8 @@ class PersistentCoordinator:
                 )
             state["history"] = merged_history
             state["snapshot_hashes"] = {**(state.get("snapshot_hashes") or {}), **local_hashes}
+            state["semantic_hashes"] = {**(state.get("semantic_hashes") or {}), **local_semantic_hashes}
+            state.setdefault("pending_cycles", {})
             state["cooldown_until"] = self._merge_cooldown_until(state.get("cooldown_until"), local_cooldown)
             return state
 
