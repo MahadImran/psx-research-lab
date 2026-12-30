@@ -596,6 +596,43 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     expect(cdAfterRb.status).toBe(409);
   });
 
+  it('rejects reordered and conflicting lease imports without moving the existing fence', async () => {
+    const { db } = await makeMigratedDb();
+    const env = makeEnv(db);
+    const now = Date.now();
+    const path = '/v1/admin/coord/cutover';
+    const cutoverId = 'lease-fence';
+    const lease = {
+      owner: 'current-runner',
+      epoch: 8,
+      acquired_at: new Date(now - 1_000).toISOString(),
+      expires_at: new Date(now + 120_000).toISOString(),
+    };
+    const importLease = (leaseState: typeof lease | null, epoch: number, sourceSha: string) =>
+      callCoord(env, path, {
+        action: 'import',
+        cutoverId,
+        sourceSha,
+        state: { history: [], lease_epoch: epoch, lease: leaseState, snapshot_hashes: { fence: sourceSha } },
+      });
+
+    expect((await callCoord(env, path, { action: 'freeze', cutoverId })).status).toBe(200);
+    expect((await importLease(lease, 8, 'current')).status).toBe(200);
+    expect((await importLease(lease, 8, 'current')).status).toBe(200);
+    expect((await importLease({ ...lease, owner: 'stale-runner', epoch: 7 }, 7, 'stale')).status).toBe(409);
+    expect((await importLease({ ...lease, owner: 'another-runner' }, 8, 'collision')).status).toBe(409);
+    expect((await importLease(lease, 9, 'mismatched')).status).toBe(400);
+    expect((await importLease(null, 9, 'fence-without-lease')).status).toBe(409);
+
+    const response = await callCoord(env, '/v1/admin/coord/state', {});
+    expect(await response.json()).toMatchObject({
+      lease: { owner: 'current-runner', epoch: 8 },
+      leaseEpoch: 8,
+      cutoverSourceSha: 'current',
+      snapshotHashes: { fence: 'current' },
+    });
+  });
+
   it('blocks reused cutover IDs, stale rollbacks, and incomplete/conflicting imports without partial writes', async () => {
     const { db } = await makeMigratedDb();
     const env = makeEnv(db);

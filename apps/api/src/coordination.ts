@@ -1276,9 +1276,13 @@ export async function executeCutoverActionD1(
       }
       maxImportedEpoch = Math.max(maxImportedEpoch, leaseEpoch);
       if (expMs > nowMs) {
+        const acquiredMs = parseUtcMs(acqRaw);
+        if (leaseEpoch === 0 || leaseEpoch < rawEpoch || acquiredMs === null || acquiredMs >= expMs) {
+          return { ok: false, status: 400, body: { error: 'Invalid active lease epoch or acquisition time' } };
+        }
         transferLease = true;
         nextLeaseOwner = ownerRaw.trim();
-        nextLeaseAcq = acqRaw;
+        nextLeaseAcq = new Date(acquiredMs).toISOString();
         nextLeaseExpIso = new Date(expMs).toISOString();
         nextLeaseExpMs = expMs;
       }
@@ -1408,6 +1412,15 @@ export async function executeCutoverActionD1(
            WHERE id = 1
              AND authority_mode = 'FROZEN_FOR_CUTOVER'
              AND cutover_id = ?
+             AND (
+               (? = 0 AND (lease_owner IS NULL OR lease_expires_at_ms <= ? OR ? <= lease_epoch))
+               OR
+               (? = 1 AND (
+                 ? > lease_epoch
+                 OR (? = lease_epoch AND lease_owner = ? AND lease_acquired_at_utc = ?
+                     AND lease_expires_at_ms = ?)
+               ))
+             )
              AND NOT EXISTS (
                SELECT 1 FROM json_each(?) expected
                WHERE NOT EXISTS (
@@ -1433,6 +1446,8 @@ export async function executeCutoverActionD1(
           sourceSha,
           nowIso,
           cutoverId,
+          transferLease ? 1 : 0, nowMs, maxImportedEpoch,
+          transferLease ? 1 : 0, maxImportedEpoch, maxImportedEpoch, nextLeaseOwner, nextLeaseAcq, nextLeaseExpMs,
           expectedHistory
         )
     );
@@ -1476,7 +1491,7 @@ export async function executeCutoverActionD1(
           status: 409,
           body: {
             error: 'CUTOVER_CONFLICT',
-            reason: 'Cutover state changed or an active reservation conflicted during import; entire batch rolled back',
+            reason: 'Cutover state, lease fence or active reservation conflicted during import; entire batch rolled back',
           },
         };
       }

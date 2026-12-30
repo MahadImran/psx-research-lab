@@ -200,7 +200,7 @@ def verify_database_id(result):
         raise StorageError("Cloudflare returned an invalid D1 database identifier") from None
 
 
-def provision(client, account_id, owner_confirmation):
+def provision(client, account_id, owner_confirmation, *, existing_only=False):
     account = client.request("Cloudflare account identity", "").get("result")
     if not isinstance(account, dict) or account.get("id") != account_id:
         raise StorageError("Cloudflare returned an unexpected account identity")
@@ -210,6 +210,8 @@ def provision(client, account_id, owner_confirmation):
     namespaces = client.inventory("KV inventory", KV, "id", 100, 1_000)
     d1 = get_named(databases, "name", DB_NAME)
     kv = get_named(namespaces, "title", KV_TITLE)
+    if existing_only and (d1 is None or kv is None):
+        raise StorageError("Existing project storage is required")
     file_sizes = [row.get("file_size") for row in databases]
     if (
         any(type(size) is not int or size < 0 or size > 500_000_000 for size in file_sizes)
@@ -238,7 +240,7 @@ def provision(client, account_id, owner_confirmation):
     return database_id
 
 
-def verify_and_apply(client, database_id, plan):
+def verify_and_apply(client, database_id, plan, *, existing_only=False):
     def rows(label, sql):
         result = client.query(database_id, label, [{"sql": sql}])[0].get("results")
         if not isinstance(result, list) or any(not isinstance(row, dict) for row in result):
@@ -258,6 +260,8 @@ def verify_and_apply(client, database_id, plan):
         raise StorageError("Remote migration ledger has unknown, missing or mismatched checksums")
     if schema != (plan[len(actual) - 1][3] if actual else set()):
         raise StorageError("Remote database schema does not match its recorded migration stage")
+    if existing_only and actual != expected:
+        raise StorageError("Existing project storage is missing reviewed migrations")
 
     for index, (version, _, statements, expected_schema) in enumerate(plan[len(actual):], start=len(actual)):
         client.query(database_id, f"D1 migration {version}", statements)
@@ -265,16 +269,21 @@ def verify_and_apply(client, database_id, plan):
             raise StorageError("D1 migration readback did not reconcile")
         print(f"D1 migration {version} applied and verified.", flush=True)
 
-    if rows("D1 authority readback", "SELECT authority_mode, daily_limit FROM coordination_state") != [
-        {"authority_mode": "LEGACY_GITHUB", "daily_limit": 250}
-    ]:
+    authority = rows("D1 authority readback", "SELECT authority_mode, daily_limit FROM coordination_state")
+    supported_modes = {"LEGACY_GITHUB", "FROZEN_FOR_CUTOVER", "D1_ACTIVE", "ROLLED_BACK"}
+    if (
+        len(authority) != 1
+        or authority[0]["daily_limit"] != 250
+        or authority[0]["authority_mode"] not in (supported_modes if existing_only else {"LEGACY_GITHUB"})
+    ):
         raise StorageError("Remote D1 has unexpected authority state or request ceiling")
-    print("Remote D1 schema, migration checksums and legacy authority verified.", flush=True)
+    print("Remote D1 schema, migration checksums and request ceiling verified.", flush=True)
 
 
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--check-local", action="store_true")
+    parser.add_argument("--verify-existing", action="store_true")
     parser.add_argument("--owner-workers-free-confirmed", action="store_true")
     args = parser.parse_args()
     try:
@@ -286,8 +295,8 @@ def main():
         if not re.fullmatch(r"[0-9a-fA-F]{32}", account) or not re.fullmatch(r"[\x21-\x7e]+", token):
             raise StorageError("Cloudflare credentials are missing or malformed")
         client = Cloudflare(account, token)
-        database_id = provision(client, account, args.owner_workers_free_confirmed)
-        verify_and_apply(client, database_id, plan)
+        database_id = provision(client, account, args.owner_workers_free_confirmed, existing_only=args.verify_existing)
+        verify_and_apply(client, database_id, plan, existing_only=args.verify_existing)
     except StorageError as error:
         print(f"Storage verification failed: {error}", flush=True)
         return 1
