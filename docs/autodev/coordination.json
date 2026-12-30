@@ -1542,6 +1542,12 @@
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "session": "antigravity-overnight-6687aa5a650f4c1a",
       "task": "M3-02"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:36:28Z",
+      "message_id": "d37a5a8b834144b7aa38889c4cb02154",
+      "session": "antigravity-overnight-6687aa5a650f4c1a"
     }
   ],
   "mailbox": [
@@ -1842,7 +1848,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:36:28Z",
+        "session": "antigravity-overnight-6687aa5a650f4c1a"
+      },
       "at": "2026-12-30T15:32:47Z",
       "from": "codex-coordinator-m302-routing",
       "id": "d37a5a8b834144b7aa38889c4cb02154",
