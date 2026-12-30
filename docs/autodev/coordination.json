@@ -550,6 +550,13 @@
       "session": "codex-20261230T020135Z-cli",
       "status": "REVIEW",
       "task": "M2-03"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T02:09:57Z",
+      "session": "codex-20261230T020135Z-cli",
+      "status": "REVIEW",
+      "task": "M2-03"
     }
   ],
   "mailbox": [
@@ -683,7 +690,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T02:09:57Z",
+    "main_base": "1a09a3fa856c70a461680de005c7fae02449333e",
+    "note": "Acquiring merge lock for ff-only M2-03 integration",
+    "reviewed_commit": "3bda55979df888ae0c2c040d1ff6403fb23e2220",
+    "session": "codex-20261230T020135Z-cli",
+    "task": "M2-03"
+  },
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -1187,7 +1201,7 @@
       },
       "session": "codex-20261230T020135Z-cli",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T02:09:53Z"
+      "updated_at": "2026-12-30T02:09:57Z"
     }
   }
 }
