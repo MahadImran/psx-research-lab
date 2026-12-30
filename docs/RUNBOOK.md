@@ -46,7 +46,32 @@ If the terminal UI displays `STALE DATA (LAST GOOD: YYYY-MM-DD HH:MM PKT)`:
    gh workflow run collector.yml -f force=true
    ```
 
-## 4. Disaster Recovery & Offline Mode
+## 4. Offline Restore & Replay from Verified Archive (M2-10)
+To reconstruct a fresh isolated local SQLite canonical store (matching `apps/api/src/db/schema.sql`) from a verified local copy of the private market archive **with zero PSX/network/Cloudflare calls**:
+
+```bash
+bash scripts/restore_archive.sh \
+  --archive-dir /path/to/psx-research-data \
+  --db-path /tmp/psx-restored.sqlite \
+  --report-out /tmp/psx-restore-report.json
+```
+
+Optional flags:
+- `--date YYYY-MM-DD` (repeatable): replay only specific trading-date manifests.
+- `--schema-path PATH`: override default `apps/api/src/db/schema.sql`.
+
+Guarantees:
+1. **Zero network access:** runs under an in-process socket guard (`socket.create_connection` and `socket.socket.connect` blocked).
+2. **Integrity verification:** enforces path traversal checks, gzip decompression checks, content-addressed `.raw.gz` SHA-256 verification, and manifest `fileHashes` / `fileMetadata` (`rawSha256`, `compressedSha256`) validation before starting each DB transaction. Any mismatch fails closed with exit code `1`.
+3. **Lineage & revision safety:** writes `raw_ingestions`, `data_publications`, `row_hash`, `payload_sha256`, and `ingestion_id`. Never uses `INSERT OR REPLACE`: identical replayed rows are skipped idempotently, while revised daily bars or index rows append `revision + 1` and deactivate strictly prior active revisions while preserving them immutably.
+4. **Nullable OHLC & tick ordering:** preserves nullable `high`/`low` daily bars (`GRADE_B`) and monotonic `sequence_id` intraday ticks (including identical consecutive ticks).
+
+Verify a restored database:
+```bash
+python3 -c "import json; r=json.load(open('/tmp/psx-restore-report.json')); assert r['status']=='OK' and r['networkCallsAttempted']==0; print(r['counts'], r['integrityDigest'])"
+```
+
+## 5. Disaster Recovery & Offline Mode
 If PSX upstream is completely unreachable:
 - Terminal continues serving the latest accepted snapshot from Cloudflare D1/KV.
 - Backtesting engine continues to operate offline in the browser using cached and historical datasets.
