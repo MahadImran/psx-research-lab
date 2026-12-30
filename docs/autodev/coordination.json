@@ -87,6 +87,13 @@
       "message_id": "095dabbf96ce4c159bb83d6c659e2d60",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T00:54:44Z",
+      "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M0-02"
     }
   ],
   "mailbox": [
@@ -181,6 +188,34 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T00:54:28Z"
+    },
+    "M0-02": {
+      "base_commit": "6517d111dfc98ccf2496de5999a6d5bd75d40b55",
+      "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T00:54:44Z",
+      "platform": "antigravity",
+      "quota": "88%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows",
+          ".gitignore",
+          "data/fixtures",
+          "docs/RISK_REGISTER.md",
+          "docs/SETUP.md",
+          "docs/THREAT_MODEL.md",
+          "docs/autodev/checkpoints/M0-02.md",
+          "docs/autodev/evidence/M0-02.md",
+          "probe-output"
+        ],
+        "resources": [
+          "ci-workflows",
+          "security-boundary"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T00:54:44Z"
     },
     "M0-03": {
       "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
