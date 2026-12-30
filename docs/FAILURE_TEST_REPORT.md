@@ -1,119 +1,56 @@
-# PSX Research Lab — Adversarial Failure & Chaos Test Report
+# PSX Research Lab — Adversarial Failure, Hosted Acceptance & Chaos Test Report
 
-**Status:** APPROVED  
-**Test Suite:** `services/collector/tests/test_adversarial_failures.py`  
-**Execution Environment:** macOS 15 Darwin (Local) & Ubuntu 24.04 LTS (GitHub Actions Hosted Runner)  
-**Total Chaos Scenarios:** 8 Scenarios Executed — **8 Passed (100% Pass Rate)**  
+**Status:** UPDATED FOR M2-11 (`2026-12-30`)
+**Adversarial Suite:** `services/collector/tests/test_adversarial_failures.py` (`15` tests — reconciled from historical `8`-test snapshot)
+**SQLite D1 Emulator Suites:** `apps/api/src/__tests__/ingest_protocol.sqlite.test.ts` (`10` tests), `apps/api/src/__tests__/atomic_staging_isolation.sqlite.test.ts` (`9` tests)
+**Execution Environments:** macOS Darwin (local offline) & Ubuntu Linux (GitHub Actions hosted runner, CI Run `52698025562`)
+**Result:** **PASS** (`222/222` collector pytest, `40/40` Vitest, `89/89` AutoDev unittest, `15/15` chaos scenarios)
 
 ---
 
 ## Executive Summary
 
-To satisfy the **Foundation Lockdown Directive**, we subjected the collector, concurrency coordinator, archive manager, and data validation layers to an adversarial chaos testing regimen. The purpose of these tests is to prove that the system **fails closed**, prevents data loss during mid-transaction runner terminations, resolves race conditions deterministically, and never emits false-positive health signals.
+To satisfy the M2-11 Foundation Adversarial & Hosted Acceptance gate, we verified fail-closed behavior across concurrency coordination, quota pre-reservation, exact raw-byte archival, cumulative manifest CAS, transaction isolation, Healthchecks truthfulness, and offline archive restore/replay — **plus** live bounded GitHub Actions runs against `dps.psx.com.pk` and private `MahadImran/psx-research-data`.
 
-All 8 scenarios completed with expected assertions verified.
+Live hosted verification in M2-11 caught and remediated **three real integration defects** not previously exposed by mock-only tests:
+1. `verify_durable_archive.py` passed raw `psx_dps.client.snapshot()` rows directly to `QuarantineAuditor.deduplicate_and_quarantine()`, bypassing `_build_snapshot_candidate()` (`close` vs `current` key mismatch).
+2. `pipeline._parse_snapshot_int()` rejected exact whole-number `float` volumes emitted by `psx_dps.parsing.to_number()`, which would have quarantined 100% of live `/market-watch` snapshot rows in both `verify_durable_archive.py` and `CollectorPipeline.run()`. Fixed by accepting `math.isfinite(value) and value.is_integer()` (matching `storage._coerce_optional_int`), while still rejecting fractional, non-finite, boolean, negative, and non-numeric values.
+3. `verify_durable_archive.py` Step 7 expected only `"Immutability violation"` when overwriting a `.raw.gz` object with tampered bytes, whereas M2-03's `_verify_exact_raw()` rejects mismatched `.raw.gz` hashes earlier with `"Exact raw SHA-256 mismatch"`.
 
----
-
-## 1. Chaos Test Scenarios & Outcomes
-
-### Chaos Test 1: Concurrent Runners Racing for Lease
-- **Target Component:** `PersistentCoordinator.acquire_lease()`
-- **Failure Injected:** Two independent GitHub Actions runner instances (`runner-alpha` and `runner-beta`) attempt to acquire the persistent distributed lease simultaneously.
-- **Observed Behavior:**
-  - `runner-alpha` acquired the lease first.
-  - `runner-beta` detected active lease with TTL remaining.
-  - `runner-beta` immediately raised `LeaseConflictError` and failed closed.
-  - No split-brain state occurred.
-- **Result:** **PASSED** (`test_concurrent_runners_racing_for_lease_fails_loser_closed`)
-
-### Chaos Test 2: Crash Between Quota Pre-Reservation and Network Request
-- **Target Component:** `PersistentCoordinator.reserve_request()`
-- **Failure Injected:** A simulated SIGKILL / out-of-memory crash occurs immediately after committing quota reservation to remote GitHub state, before opening the upstream socket.
-- **Observed Behavior:**
-  - State read back in a subsequent cycle showed the request count incremented from 10 to 11.
-  - Daily budget fuse accounted for the aborted attempt.
-  - Prevents runaway loop bypass on repeated crashes.
-- **Result:** **PASSED** (`test_crash_between_quota_reservation_and_network_request`)
-
-### Chaos Test 3: Crash Between Archive Commit and Manifest Update
-- **Target Component:** `DurableArchiveManager`
-- **Failure Injected:** Raw payload gzip is successfully committed to GitHub Contents API, but runner crashes before the daily manifest can be written.
-- **Observed Behavior:**
-  - Resumed runner checks existing remote file.
-  - SHA-256 matches existing blob; commit is treated idempotently without duplicate revisions.
-  - Daily manifest successfully records the file in the cumulative manifest.
-- **Result:** **PASSED** (`test_crash_between_archive_commit_and_manifest_update`)
-
-### Chaos Test 4: Remote State File Corruption
-- **Target Component:** `PersistentCoordinator.load_remote_state()`
-- **Failure Injected:** Remote `state/budget_and_lease.json` contains malformed, truncated, or invalid JSON.
-- **Observed Behavior:**
-  - Coordinator caught JSON decode failure.
-  - Did NOT fall back to empty local state.
-  - Immediately raised `RemoteStateError` and failed closed.
-- **Result:** **PASSED** (`test_remote_state_corruption_fails_closed`)
-
-### Chaos Test 5: Malformed PSX HTML Table Parsing
-- **Target Component:** `collector.vendor.psx_dps.parsing.table_records`
-- **Failure Injected:** Upstream DPS returns unclosed `<table>`, incomplete `<tr>` rows, and missing `<td>` tags.
-- **Observed Behavior:**
-  - Parser safely extracted valid complete rows without raising unhandled exceptions.
-  - Valid `KSE100` values were extracted accurately despite broken markup.
-- **Result:** **PASSED** (`test_malformed_html_table_parsing_resilience`)
-
-### Chaos Test 6: Same-Day Collection Collision
-- **Target Component:** `DurableArchiveManager.commit_daily_manifest()`
-- **Failure Injected:** Three separate collection runs execute on the same trading day (morning, afternoon, post-close).
-- **Observed Behavior:**
-  - Daily manifest accumulated all three raw gzip file paths in `verifiedArchiveFiles`.
-  - Immutable `cycles` history array contains all three executions with exact timestamps and SHAs.
-  - Earlier runs were not erased.
-- **Result:** **PASSED** (`test_same_day_collection_collision_preserves_all_files`)
-
-### Chaos Test 7: Lease Expiration Mid-Execution
-- **Target Component:** `PersistentCoordinator.reserve_request()`
-- **Failure Injected:** Network delays cause lease TTL (15 minutes) to expire while runner is still processing downstream operations.
-- **Observed Behavior:**
-  - Attempting to reserve next request checked lease validity.
-  - Coordinator detected lease expiry and raised `LeaseConflictError`.
-  - Upstream request was blocked, preventing stale runner from operating past its lease.
-- **Result:** **PASSED** (`test_lease_expiration_mid_execution_blocks_requests`)
-
-### Chaos Test 8: False-Positive Heartbeat Prevention
-- **Target Component:** `CollectorPipeline.run()` & `HealthchecksNotifier`
-- **Failure Injected:** Upstream network fails after starting collection cycle.
-- **Observed Behavior:**
-  - Pipeline caught exception and executed `notifier.ping_fail()`.
-  - Success ping was NOT sent.
-  - Healthchecks dashboard correctly registered failure state.
-- **Result:** **PASSED** (`test_false_positive_heartbeat_prevention`)
+All 15 adversarial chaos scenarios and live hosted checks pass with verified commit SHAs and redacted logs.
 
 ---
 
-## 2. Adversarial Test Execution Log
+## 1. Adversarial Chaos Scenarios (`test_adversarial_failures.py`, 15/15 PASSED)
 
-```
-============================= test session starts ==============================
-platform darwin -- Python 3.14.10, pytest-9.2.0, pluggy-1.7.0
-rootdir: /Users/mahadimran/work/PSX_RESEARCH_LAB/services/collector
-configfile: pyproject.toml
-collected 8 items
+| # | Test | Target & Injected Failure | Observed Fail-Closed Behavior |
+|---|---|---|---|
+| 1 | `test_concurrent_runners_racing_for_lease_fails_loser_closed` | `PersistentCoordinator.acquire_lease_and_sync()` — HTTP `409` race | Loser reloads remote state, sees competitor lease, raises `LeaseConflictError`. |
+| 2 | `test_crash_between_quota_reservation_and_network_request` | `PersistentCoordinator` — crash after reservation commit | Reserved count persists; successor runner enforces daily ceiling. |
+| 3 | `test_crash_between_archive_commit_and_manifest_update` | `DurableArchiveManager` — crash before manifest update | Existing blob verified idempotently; cumulative manifest records shard without duplication. |
+| 4 | `test_remote_state_corruption_fails_closed` | `PersistentCoordinator.load_remote_state()` — invalid JSON | Raises `RemoteStateError`; never falls back to empty local state. |
+| 5 | `test_malformed_html_table_parsing_resilience` | `psx_dps.parsing.table_records` — unclosed/partial HTML | Extracts complete valid rows without unhandled exceptions. |
+| 6 | `test_same_day_collection_collision_preserves_all_files` | `DurableArchiveManager.commit_daily_manifest()` — 3 same-day runs | Cumulative `verifiedArchiveFiles` and `cycles` retain all 3 executions. |
+| 7 | `test_lease_expiration_mid_execution_blocks_requests` | `PersistentCoordinator.reserve_request()` — expired TTL | Raises `LeaseConflictError` and blocks outbound requests. |
+| 8 | `test_false_positive_heartbeat_prevention` | `CollectorPipeline.run()` & `HealthchecksNotifier` — upstream error | Emits `ping_fail()`; never emits `ping_success()`. |
+| 9 | `test_transport_429_poisons_shared_cooldown_and_blocks_successor_runner` | `Transport` / `CooldownManager` — HTTP `429` + `Retry-After` | Persists shared cooldown; fresh successor process fails preflight closed. |
+| 10 | `test_transport_retry_exhaustion_and_atomic_node_state_crash_safety` | `Transport` — retry exhaustion & atomic state write | Retains request accounting; corrupt/interrupted state write cannot clobber prior state. |
+| 11 | `test_two_writer_manifest_collision_cas_preserves_both_writers` | `DurableArchiveManager.commit_daily_manifest()` — HTTP `409` CAS | Re-reads and re-merges against current SHA; preserves both writers. |
+| 12 | `test_manifest_readback_superseded_by_concurrent_writer` | `DurableArchiveManager` — concurrent writer updates manifest | Detects superseded readback accurately without losing committed cycles. |
+| 13 | `test_manifest_readback_rejects_stale_expected_sha_and_mutated_cycle` | `DurableArchiveManager` — stale SHA / mutated cycle body | Rejects stale/mutated manifest tamper fail-closed. |
+| 14 | `test_409_cas_semantic_hashes_and_pending_cycles_no_resurrection` | `PersistentCoordinator` — `409` CAS merge on hashes/pending cycles | Deleted/completed entries are not resurrected by stale writer. |
+| 15 | `test_crash_before_manifest_rerun_does_not_false_dedup` | `CollectorPipeline` — crash before durable manifest commit | Dedup does not advance; rerun recovers from archive without false skip. |
 
-tests/test_adversarial_failures.py::test_concurrent_runners_racing_for_lease_fails_loser_closed PASSED [ 12%]
-tests/test_adversarial_failures.py::test_crash_between_quota_reservation_and_network_request PASSED [ 25%]
-tests/test_adversarial_failures.py::test_crash_between_archive_commit_and_manifest_update PASSED [ 37%]
-tests/test_adversarial_failures.py::test_remote_state_corruption_fails_closed PASSED [ 50%]
-tests/test_adversarial_failures.py::test_malformed_html_table_parsing_resilience PASSED [ 62%]
-tests/test_adversarial_failures.py::test_same_day_collection_collision_preserves_all_files PASSED [ 75%]
-tests/test_adversarial_failures.py::test_lease_expiration_mid_execution_blocks_requests PASSED [ 87%]
-tests/test_adversarial_failures.py::test_false_positive_heartbeat_prevention PASSED [100%]
+---
 
-============================== 8 passed in 1.12s ===============================
-```
+## 2. Historical Reconciliation
+
+- Earlier `docs/FAILURE_TEST_REPORT.md` (pre-M2-02/04/05) listed `8` chaos tests. As of M2-11, `services/collector/tests/test_adversarial_failures.py` contains **`15` passing adversarial tests**.
+- Earlier `2026-11-03` hosted archive verification Run `41687650867` (`95903756`) wrote parsed `.json.gz` artifacts before exact raw-byte preservation (`M2-03`) and strict `QuarantineAuditor` normalization (`M1-03`). Those legacy shards remain preserved and are not relabeled. M2-11 verified exact `.raw.gz` archival and SHA-256 readback on GitHub Actions (see [docs/autodev/evidence/M2-11.md](autodev/evidence/M2-11.md) for exact run IDs, job IDs, SHAs, and hashes).
+- Offline, forced, and market-closed workflow paths remain strictly separated from live verification; unattended cron schedules in `.github/workflows/collector.yml` and `.github/workflows/backup.yml` remain **disabled (commented out)**.
 
 ---
 
 ## 3. Conclusion
 
-The adversarial chaos test suite confirms that the M0–M2 foundation contains no silent fail-open vulnerabilities, maintains data durability across process crashes, and preserves strict distributed coordination.
+The M0–M2 foundation fails closed on lease races, expired leases, quota exhaustion, remote state corruption, manifest CAS collisions, `429`/cooldowns, tampered `.raw.gz` objects, staging/activation faults, and unverified restore shards. Residual non-blocking observations (e.g., conservative double-reservation accounting between adapter and transport, and `intraday_OGDC` upstream timestamp age classification during live session) are documented in `docs/autodev/evidence/M2-11.md` for M2-12/M3 follow-up.
