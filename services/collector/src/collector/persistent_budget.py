@@ -1231,16 +1231,23 @@ class PersistentCoordinator:
                     f"Runner {self.runner_id} lost or does not hold lease ownership (no active lease). "
                     f"Cannot issue upstream request for {endpoint}."
                 )
-            request_id = uuid.uuid4().hex[:12]
-            status_code, data = self._d1_post(
-                "/v1/admin/coord/budget/reserve",
-                {
-                    "runnerId": self.runner_id,
-                    "expectedEpoch": int(expected_epoch or 0),
-                    "endpoint": endpoint,
-                    "requestId": request_id,
-                },
-            )
+            path = "/v1/admin/coord/budget/reserve"
+            payload = {
+                "runnerId": self.runner_id,
+                "expectedEpoch": int(expected_epoch or 0),
+                "endpoint": endpoint,
+                "requestId": uuid.uuid4().hex[:12],
+            }
+            status_code, data = self._d1_post(path, payload)
+            retry_delay = data.get("retryAfterMs")
+            if (
+                status_code == 429
+                and data.get("error") == "RATE_LIMITED"
+                and type(retry_delay) is int
+                and 0 < retry_delay <= 1000
+            ):
+                time.sleep(retry_delay / 1000)
+                status_code, data = self._d1_post(path, payload)
             if status_code != 200:
                 if data.get("error") == "LEASE_CONFLICT":
                     self.active_lease = None
@@ -1253,7 +1260,9 @@ class PersistentCoordinator:
         def mutator(state: Dict[str, Any], _attempt: int) -> Dict[str, Any]:
             now = datetime.now(timezone.utc)
 
-            # 0. Check circuit breaker cooldown on authoritative state
+            # Honor a latched breaker restored from D1 even after its timed cooldown expires.
+            if state.get("circuit_breaker_tripped"):
+                raise CircuitBreakerTrippedError("Source circuit breaker is latched in persistent state")
             effective_cooldown = self._merge_cooldown_until(state.get("cooldown_until"), self.cooldown_until)
             cooldown_dt = parse_utc_timestamp(effective_cooldown)
             if cooldown_dt is not None and now < cooldown_dt:

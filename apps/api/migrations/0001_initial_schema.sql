@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS daily_bars (
     FOREIGN KEY (ingestion_id) REFERENCES raw_ingestions (ingestion_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_daily_bars_lookup 
+CREATE INDEX IF NOT EXISTS idx_daily_bars_lookup
 ON daily_bars (symbol, trading_date, is_active);
 
 CREATE INDEX IF NOT EXISTS idx_daily_bars_ingestion

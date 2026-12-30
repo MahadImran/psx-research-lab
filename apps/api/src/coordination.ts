@@ -19,6 +19,7 @@
 import { MAX_UPSTREAM_REQUESTS_PER_24H } from '@psx/shared';
 
 export const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const MIN_REQUEST_SPACING_MS = 1000;
 export const DEFAULT_LEASE_TTL_SECONDS = 300;
 export const MAX_LEASE_TTL_SECONDS = 3600;
 export const MIN_LEASE_TTL_SECONDS = 10;
@@ -582,9 +583,11 @@ export async function reserveRequestD1(
            AND c.lease_epoch = ?
            AND c.lease_expires_at_ms IS NOT NULL
            AND c.lease_expires_at_ms > ?
-           AND (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?) < c.daily_limit`
+           AND (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?) < c.daily_limit
+           AND NOT EXISTS (SELECT 1 FROM upstream_request_history WHERE requested_at_ms > ?)`
       )
-      .bind(requestKey, requestId, nowIso, nowMs, endpoint, runnerId, nowIso, nowMs, runnerId, expectedEpoch, nowMs, cutoffMs),
+      .bind(requestKey, requestId, nowIso, nowMs, endpoint, runnerId, nowIso, nowMs, runnerId,
+        expectedEpoch, nowMs, cutoffMs, nowMs - MIN_REQUEST_SPACING_MS),
     db
       .prepare(
         `INSERT INTO upstream_budget (budget_date, requests_used, requests_limit, circuit_breaker_tripped, updated_at_utc)
@@ -718,6 +721,16 @@ export async function reserveRequestD1(
       .bind(cutoffMs)
       .first<{ cnt: number }>();
     const used = countRow?.cnt ?? 0;
+    if (used < current.daily_limit) {
+      const latest = await db
+        .prepare('SELECT MAX(requested_at_ms) AS last_ms FROM upstream_request_history')
+        .first<{ last_ms: number | null }>();
+      const retryAfterMs = latest?.last_ms == null ? 0 : latest.last_ms + MIN_REQUEST_SPACING_MS - nowMs;
+      if (retryAfterMs > 0) {
+        return { ok: false, status: 429, body: { error: 'RATE_LIMITED', retryAfterMs } };
+      }
+      return { ok: false, status: 409, body: { error: 'RESERVATION_CONFLICT', reason: 'Reservation guard no longer matches current state' } };
+    }
     return {
       ok: false,
       status: 429,
@@ -1006,10 +1019,14 @@ export async function executeCutoverActionD1(
           `UPDATE coordination_state
            SET authority_mode = 'FROZEN_FOR_CUTOVER',
                cutover_id = ?,
+               cutover_source_sha = NULL,
+               cutover_completed_at_utc = NULL,
+               rollback_reason = NULL,
                updated_at_utc = ?
-           WHERE id = 1 AND authority_mode IN ('LEGACY_GITHUB', 'ROLLED_BACK')`
+           WHERE id = 1 AND authority_mode = ?
+             AND NOT EXISTS (SELECT 1 FROM coordination_cutover_log WHERE cutover_id = ? AND action = 'FREEZE')`
         )
-        .bind(cutoverId, nowIso),
+        .bind(cutoverId, nowIso, current.authority_mode, cutoverId),
       db
         .prepare(
           `INSERT INTO coordination_cutover_log (
@@ -1017,12 +1034,12 @@ export async function executeCutoverActionD1(
            )
            SELECT ?, 'FREEZE', ?, 'FROZEN_FOR_CUTOVER', lease_epoch, cooldown_until_utc, ?, ?
            FROM coordination_state
-           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ? AND updated_at_utc = ?`
+           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ? AND changes() = 1`
         )
-        .bind(cutoverId, current.authority_mode, note, nowIso, cutoverId, nowIso),
+        .bind(cutoverId, current.authority_mode, note, nowIso, cutoverId),
     ]);
     if ((upd.meta?.changes ?? 0) !== 1) {
-      return { ok: false, status: 409, body: { error: 'CUTOVER_CONFLICT', reason: 'Concurrent cutover state transition' } };
+      return { ok: false, status: 409, body: { error: 'CUTOVER_CONFLICT', reason: 'Cutover ID was already used or authority changed concurrently' } };
     }
     return { ok: true, status: 200, body: { authorityMode: 'FROZEN_FOR_CUTOVER', cutoverId } };
   }
@@ -1267,6 +1284,10 @@ export async function executeCutoverActionD1(
       );
     }
 
+    // Record import provenance only if every active reservation matches inside the batch.
+    const expectedHistory = JSON.stringify(activeImported.map((entry) => [
+      entry.requestKey, entry.timestampMs, entry.endpoint, entry.runnerId, entry.status,
+    ]));
     const updateStateIdx = stmts.length;
     stmts.push(
       db
@@ -1310,7 +1331,18 @@ export async function executeCutoverActionD1(
                updated_at_utc = ?
            WHERE id = 1
              AND authority_mode = 'FROZEN_FOR_CUTOVER'
-             AND cutover_id = ?`
+             AND cutover_id = ?
+             AND NOT EXISTS (
+               SELECT 1 FROM json_each(?) expected
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM upstream_request_history actual
+                 WHERE actual.request_key = json_extract(expected.value, '$[0]')
+                   AND actual.requested_at_ms = json_extract(expected.value, '$[1]')
+                   AND actual.endpoint = json_extract(expected.value, '$[2]')
+                   AND actual.runner_id = json_extract(expected.value, '$[3]')
+                   AND actual.status = json_extract(expected.value, '$[4]')
+               )
+             )`
         )
         .bind(
           transferLease ? 1 : 0, nextLeaseOwner, nowMs,
@@ -1324,7 +1356,8 @@ export async function executeCutoverActionD1(
           importedBreaker,
           sourceSha,
           nowIso,
-          cutoverId
+          cutoverId,
+          expectedHistory
         )
     );
 
@@ -1339,9 +1372,9 @@ export async function executeCutoverActionD1(
                   (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?),
                   lease_epoch, cooldown_until_utc, ?, ?
            FROM coordination_state
-           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ? AND updated_at_utc = ?`
+           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ? AND changes() = 1`
         )
-        .bind(cutoverId, cutoffMs, note, nowIso, cutoverId, nowIso)
+        .bind(cutoverId, cutoffMs, note, nowIso, cutoverId)
     );
 
     const results = await db.batch(stmts);
@@ -1351,7 +1384,7 @@ export async function executeCutoverActionD1(
         status: 409,
         body: {
           error: 'CUTOVER_CONFLICT',
-          reason: 'Cutover state changed concurrently during import; no state was applied',
+          reason: 'Cutover changed or an active reservation did not match; import completion was not recorded',
         },
       };
     }
@@ -1414,8 +1447,8 @@ export async function executeCutoverActionD1(
     }
 
     const importLog = await db
-      .prepare("SELECT id FROM coordination_cutover_log WHERE cutover_id = ? AND action = 'IMPORT' LIMIT 1")
-      .bind(cutoverId)
+      .prepare("SELECT id FROM coordination_cutover_log WHERE cutover_id = ? AND action = 'IMPORT' AND source_sha = ? LIMIT 1")
+      .bind(cutoverId, current.cutover_source_sha)
       .first<{ id: number }>();
     if (!importLog) {
       return {
@@ -1436,9 +1469,11 @@ export async function executeCutoverActionD1(
                cutover_completed_at_utc = ?,
                rollback_reason = NULL,
                updated_at_utc = ?
-           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ?`
+           WHERE id = 1 AND authority_mode = 'FROZEN_FOR_CUTOVER' AND cutover_id = ?
+             AND EXISTS (SELECT 1 FROM coordination_cutover_log
+                         WHERE cutover_id = ? AND action = 'IMPORT' AND source_sha = cutover_source_sha)`
         )
-        .bind(nowIso, nowIso, cutoverId),
+        .bind(nowIso, nowIso, cutoverId, cutoverId),
       db
         .prepare(
           `INSERT INTO coordination_cutover_log (
@@ -1449,9 +1484,9 @@ export async function executeCutoverActionD1(
                   (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?),
                   lease_epoch, cooldown_until_utc, ?, ?
            FROM coordination_state
-           WHERE id = 1 AND authority_mode = 'D1_ACTIVE' AND cutover_id = ? AND updated_at_utc = ?`
+           WHERE id = 1 AND authority_mode = 'D1_ACTIVE' AND cutover_id = ? AND changes() = 1`
         )
-        .bind(cutoverId, cutoffMs, note, nowIso, cutoverId, nowIso),
+        .bind(cutoverId, cutoffMs, note, nowIso, cutoverId),
     ]);
 
     if ((upd.meta?.changes ?? 0) !== 1) {
@@ -1479,45 +1514,51 @@ export async function executeCutoverActionD1(
     };
   }
 
-  // rollback: safe reversal preserving ALL history/epoch/cooldown/breaker/hashes/pending_cycles
-  if (current.authority_mode === 'LEGACY_GITHUB') {
+  // Roll back only the named cutover. A delayed request cannot change a newer authority.
+  if (current.cutover_id !== cutoverId || current.authority_mode === 'LEGACY_GITHUB') {
     return {
       ok: false,
       status: 409,
-      body: { error: 'INVALID_STATE', reason: 'Cannot roll back when D1 cutover has never been initiated' },
+      body: { error: 'CUTOVER_CONFLICT', reason: 'Rollback requires the current cutover ID' },
     };
   }
 
-  const [upd] = await db.batch([
-    db
-      .prepare(
-        `UPDATE coordination_state
-         SET authority_mode = 'ROLLED_BACK',
-             rollback_reason = ?,
-             updated_at_utc = ?
-         WHERE id = 1 AND authority_mode != 'LEGACY_GITHUB'`
-      )
-      .bind(note || 'Controlled rollback requested', nowIso),
-    db
-      .prepare(
-        `INSERT INTO coordination_cutover_log (
-           cutover_id, action, previous_mode, next_mode, source_sha,
-           history_count, lease_epoch, cooldown_until_utc, note, recorded_at_utc
-         )
-         SELECT ?, 'ROLLBACK', ?, 'ROLLED_BACK', cutover_source_sha,
-                (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?),
-                lease_epoch, cooldown_until_utc, ?, ?
-         FROM coordination_state
-         WHERE id = 1 AND authority_mode = 'ROLLED_BACK' AND updated_at_utc = ?`
-      )
-      .bind(cutoverId, current.authority_mode, cutoffMs, note, nowIso, nowIso),
-  ]);
+  const idempotent = current.authority_mode === 'ROLLED_BACK';
+  if (!idempotent) {
+    const [upd] = await db.batch([
+      db
+        .prepare(
+          `UPDATE coordination_state
+           SET authority_mode = 'ROLLED_BACK',
+               rollback_reason = ?,
+               updated_at_utc = ?
+           WHERE id = 1 AND cutover_id = ? AND authority_mode = ?`
+        )
+        .bind(note || 'Controlled rollback requested', nowIso, cutoverId, current.authority_mode),
+      db
+        .prepare(
+          `INSERT INTO coordination_cutover_log (
+             cutover_id, action, previous_mode, next_mode, source_sha,
+             history_count, lease_epoch, cooldown_until_utc, note, recorded_at_utc
+           )
+           SELECT ?, 'ROLLBACK', ?, 'ROLLED_BACK', cutover_source_sha,
+                  (SELECT COUNT(*) FROM upstream_request_history h WHERE h.requested_at_ms >= ?),
+                  lease_epoch, cooldown_until_utc, ?, ?
+           FROM coordination_state
+           WHERE id = 1 AND authority_mode = 'ROLLED_BACK' AND cutover_id = ? AND changes() = 1`
+        )
+        .bind(cutoverId, current.authority_mode, cutoffMs, note, nowIso, cutoverId),
+    ]);
 
-  if ((upd.meta?.changes ?? 0) !== 1) {
-    return { ok: false, status: 409, body: { error: 'CUTOVER_CONFLICT', reason: 'Concurrent rollback conflict' } };
+    if ((upd.meta?.changes ?? 0) !== 1) {
+      return { ok: false, status: 409, body: { error: 'CUTOVER_CONFLICT', reason: 'Concurrent rollback conflict' } };
+    }
   }
 
   const snapshot = await readCoordSnapshot(db, nowMs);
+  if (!snapshot.ok || snapshot.body.authorityMode !== 'ROLLED_BACK' || snapshot.body.cutoverId !== cutoverId) {
+    return { ok: false, status: 409, body: { error: 'CUTOVER_CONFLICT', reason: 'Rollback export no longer matches the current cutover' } };
+  }
   return {
     ok: true,
     status: 200,
@@ -1525,7 +1566,8 @@ export async function executeCutoverActionD1(
       rolledBack: true,
       cutoverId,
       authorityMode: 'ROLLED_BACK',
-      exportState: snapshot.ok ? snapshot.body : null,
+      exportState: snapshot.body,
+      ...(idempotent ? { idempotent: true } : {}),
     },
   };
 }
