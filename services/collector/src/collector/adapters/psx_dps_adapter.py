@@ -91,7 +91,14 @@ class PSXDPSAdapter(PSXSourceAdapter):
             "upstream_path": "/historical",
             "cache_ttl_open_seconds": 300,
             "cache_ttl_closed_seconds": 86400,
-            "limitations": "Adapter method exposed; multi-date coverage and settlement parity verification deferred to M1-04.",
+            "limitations": "Market-wide daily settlement snapshot for a given date; raises NoData on pending settlement, holidays, or weekends.",
+        },
+        "get_index_constituents": {
+            "method": "GET",
+            "upstream_path": "/indices/{code}",
+            "cache_ttl_open_seconds": 60,
+            "cache_ttl_closed_seconds": "until_next_open_max_21600",
+            "limitations": "Current index constituent snapshot table only; historical point-in-time constituent membership is UNAVAILABLE from psx-dps.",
         },
     }
 
@@ -139,10 +146,10 @@ class PSXDPSAdapter(PSXSourceAdapter):
                 "respect_cooldown": True,
             },
             "known_limitations": [
-                "eod lacks high/low fields (GRADE_B daily bars).",
+                "eod lacks high/low fields (GRADE_B daily bars); high and low remain None.",
                 "intraday is current-session only; off-session returns prior session ticks without per-tick turnover.",
-                "index_constituents point-in-time history and delisted symbols are not provided by psx-dps.",
-                "history_by_date coverage and settlement parity verification are deferred to M1-04.",
+                "index_constituents returns current snapshot table only; historical point-in-time constituent membership and delisted symbols are UNAVAILABLE from psx-dps.",
+                "history_by_date (POST /historical) raises NoData on pending settlement, holidays, or weekends.",
                 "psxdata and PSXpert are NOT implemented or verified.",
             ],
             "unimplemented_sources": {
@@ -198,6 +205,11 @@ class PSXDPSAdapter(PSXSourceAdapter):
                 status_code=200,
                 upstream_requests_delta=upstream_requests_delta,
             )
+
+        except (NoData, UnknownSymbol):
+            # Semantic empty/unknown responses (pending settlement, holidays, unknown ticker)
+            # must NOT trip CooldownManager as 500 server errors; budget accounting remains recorded.
+            raise
 
         except RateLimited as e:
             duration_ms = (time.time() - start_time) * 1000
@@ -275,3 +287,11 @@ class PSXDPSAdapter(PSXSourceAdapter):
     def get_historical_date(self, trading_date: str) -> UpstreamResponse:
         """Fetch market-wide historical daily bars for a specific date (POST /historical)."""
         return self._execute_bounded_call(f"history_date/{trading_date}", lambda: self.client.history_by_date(trading_date))
+
+    def get_index_constituents(self, code: str) -> UpstreamResponse:
+        """Fetch current index constituent table snapshot (no point-in-time historical membership)."""
+        target_code = code.strip().upper()
+        return self._execute_bounded_call(
+            f"index_constituents/{target_code}",
+            lambda: self.client.index_constituents(target_code),
+        )

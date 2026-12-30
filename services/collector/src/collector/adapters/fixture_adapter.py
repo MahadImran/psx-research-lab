@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from .base import PSXSourceAdapter, UpstreamResponse
 from ..budget import RequestBudgetManager
 from ..cooldown import CooldownManager, CircuitBreakerTrippedError
+from ..vendor.psx_dps.errors import NoData
 
 
 class FixtureAdapter(PSXSourceAdapter):
@@ -46,6 +47,12 @@ class FixtureAdapter(PSXSourceAdapter):
             "upstream_path": "data/fixtures/intraday_ticks.json",
             "cache_ttl_seconds": 0,
             "limitations": "Synthetic offline fixture only; current-session shape only.",
+        },
+        "get_historical_date": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/eod_bars.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; filters eod_bars.json by tradingDate and raises NoData when absent.",
         },
     }
 
@@ -108,7 +115,7 @@ class FixtureAdapter(PSXSourceAdapter):
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
 
-    def _execute_mock_call(self, endpoint: str, filename: str) -> UpstreamResponse:
+    def _execute_mock_call(self, endpoint: str, filename: str, filter_fn=None) -> UpstreamResponse:
         # 1. Preflight check circuit breaker cooldown
         self.cooldown_manager.check_preflight()
 
@@ -164,6 +171,10 @@ class FixtureAdapter(PSXSourceAdapter):
 
         # Normal successful read
         data = self._read_fixture(filename)
+        if filter_fn is not None:
+            data = filter_fn(data)
+            if not data:
+                raise NoData(f"{endpoint}: no rows in offline fixture")
         self.cooldown_manager.record_success()
         duration = (time.time() - start_time) * 1000
 
@@ -192,3 +203,14 @@ class FixtureAdapter(PSXSourceAdapter):
 
     def get_intraday(self, symbol: str) -> UpstreamResponse:
         return self._execute_mock_call(f"intraday/{symbol}", "intraday_ticks.json")
+
+    def get_historical_date(self, trading_date: str) -> UpstreamResponse:
+        """Fetch synthetic market-wide historical bars for a specific date from offline fixtures."""
+        target_date = str(trading_date).strip()
+        return self._execute_mock_call(
+            f"history_date/{target_date}",
+            "eod_bars.json",
+            filter_fn=lambda rows: [
+                row for row in rows if isinstance(row, dict) and row.get("tradingDate") == target_date
+            ],
+        )
