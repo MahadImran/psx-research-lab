@@ -478,6 +478,44 @@ function buildTempWranglerConfig(cfg, d1Id, kvId) {
   ].join('\n');
 }
 
+function sanitizeText(text, cfg, extraRedactions = []) {
+  let out = String(text || '');
+  const secrets = [
+    cfg.accountId,
+    cfg.apiToken,
+    cfg.clientId,
+    cfg.clientSecret,
+    cfg.hmacSecret,
+    ...parseEmailList(cfg.browserEmailsRaw),
+    ...parseEmailList(cfg.adminEmailsRaw),
+    ...extraRedactions,
+  ].filter((s) => typeof s === 'string' && s.length >= 4);
+  for (const s of secrets) {
+    out = out.split(s).join('[REDACTED]');
+  }
+  return out.replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/gi, '[UUID]');
+}
+
+function runWrangler(args, cfg, wranglerEnv, extraRedactions = []) {
+  try {
+    return execFileSync('pnpm', ['--filter', '@psx/api', 'exec', 'wrangler', ...args], {
+      cwd: REPO_ROOT,
+      env: wranglerEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8',
+    });
+  } catch (err) {
+    const combined = `${err?.stdout || ''}\n${err?.stderr || ''}`.trim();
+    const lines = sanitizeText(combined, cfg, extraRedactions)
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-20);
+    logEvent({ check: 'wrangler_error', exit_status: err?.status ?? null, tail: lines });
+    throw new Error(`wrangler ${args[0]} failed`);
+  }
+}
+
 async function deployStaging(cfg) {
   const state = await inspectState(cfg);
   if (!state.preflightOk) {
@@ -499,12 +537,7 @@ async function deployStaging(cfg) {
     };
 
     logEvent({ check: 'wrangler_deploy', status: 'STARTING' });
-    execFileSync('pnpm', ['exec', 'wrangler', 'deploy', '--config', tempConfig], {
-      cwd: REPO_ROOT,
-      env: wranglerEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-    });
+    runWrangler(['deploy', '--config', tempConfig], cfg, wranglerEnv, [state.d1Id, state.kvId]);
     logEvent({ check: 'wrangler_deploy', status: 'OK' });
 
     const secretsPayload = JSON.stringify({
@@ -516,12 +549,7 @@ async function deployStaging(cfg) {
     });
     const secretsFile = path.join(tempDir, 'secrets.json');
     writeFileSync(secretsFile, secretsPayload, { mode: 0o600 });
-    execFileSync('pnpm', ['exec', 'wrangler', 'secret', 'bulk', secretsFile, '--config', tempConfig], {
-      cwd: REPO_ROOT,
-      env: wranglerEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-    });
+    runWrangler(['secret', 'bulk', secretsFile, '--config', tempConfig], cfg, wranglerEnv, [state.d1Id, state.kvId]);
     logEvent({ check: 'wrangler_secrets_bulk', status: 'OK', secret_count: EXPECTED_WORKER_SECRETS.length });
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
