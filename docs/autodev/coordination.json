@@ -1230,6 +1230,13 @@
       "session": "antigravity-overnight-f135b12f5be84612",
       "status": "REVIEW",
       "task": "M2-11"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T07:03:37Z",
+      "session": "antigravity-overnight-f135b12f5be84612",
+      "status": "DONE",
+      "task": "M2-11"
     }
   ],
   "mailbox": [
@@ -1774,14 +1781,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T07:03:20Z",
-    "main_base": "f1d5dce1c94cd6adadfdde799900786dacef809c",
-    "note": "Ready for fast-forward integration of reviewed M2-11 commit d591cf78873bcc2334b13773299cade40b1b569e",
-    "reviewed_commit": "d591cf78873bcc2334b13773299cade40b1b569e",
-    "session": "antigravity-overnight-f135b12f5be84612",
-    "task": "M2-11"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2659,6 +2659,10 @@
         "note": "M2-11 hosted verification & 3 real bug fixes complete (code 390f6c2, evidence d591cf7); 222 pytest, 40 vitest, 89 autodev, two consecutive live hosted verify_durable_archive runs passed; ready for independent review"
       },
       "claimed_at": "2026-12-30T06:52:40Z",
+      "completed_at": "2026-12-30T07:03:37Z",
+      "completed_by": "antigravity-overnight-f135b12f5be84612",
+      "integration_evidence": "Reviewed M2-11 fast-forwarded to main d591cf78873bcc2334b13773299cade40b1b569e (code 390f6c2, review d5de696c PASS); hosted verify_durable_archive Runs 52699052084 & 52699197832 PASSED; evidence docs/autodev/evidence/M2-11.md",
+      "merged_commit": "d591cf78873bcc2334b13773299cade40b1b569e",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "19%",
@@ -2690,9 +2694,9 @@
         ]
       },
       "scope_rationale": "Fix live psx_dps.client.snapshot float-integer volume quarantine bug discovered during M2-11 hosted verification",
-      "session": "antigravity-overnight-f135b12f5be84612",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T07:03:20Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T07:03:37Z"
     }
   }
 }
