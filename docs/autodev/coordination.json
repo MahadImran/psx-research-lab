@@ -410,6 +410,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
       "task": "M1-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-30T01:26:42Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M1-05"
     }
   ],
   "mailbox": [
@@ -865,7 +872,13 @@
       "claimed_at": "2026-12-30T01:25:10Z",
       "platform": "antigravity",
       "quota": "37%",
-      "review": null,
+      "review": {
+        "at": "2026-12-30T01:26:42Z",
+        "commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
+        "evidence": "M1 Gate ACCEPTED: 114/114 Pytest, 21/21 Vitest, 9/9 coord tests, and hosted probe 52654344935",
+        "result": "pass",
+        "session": "antigravity-20261230T004609Z-9a9b17"
+      },
       "scope": {
         "paths": [
           "docs/M0_M1_RESULTS.md",
@@ -879,8 +892,8 @@
         ]
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:26:38Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-30T01:26:42Z"
     }
   }
 }
