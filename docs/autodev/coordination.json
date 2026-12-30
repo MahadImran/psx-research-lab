@@ -382,6 +382,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M1-04"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:24:52Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M1-04"
     }
   ],
   "mailbox": [
@@ -475,14 +482,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:24:40Z",
-    "main_base": "4dd221a6f5cc982edf39bfbf0e288e98d55e36c3",
-    "note": "Integrating reviewed M1-04 commit 1a11750099287fcaefce47cd02a16afffd0ed424 into main",
-    "reviewed_commit": "1a11750099287fcaefce47cd02a16afffd0ed424",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M1-04"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -791,6 +791,10 @@
         "note": "M1-04 historical/intraday adapter verification, storage normalization, and probe session labeling verified"
       },
       "claimed_at": "2026-12-30T01:19:58Z",
+      "completed_at": "2026-12-30T01:24:52Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M1-04 merged to main and verified; evidence in docs/autodev/evidence/M1-04.md",
+      "merged_commit": "1a11750099287fcaefce47cd02a16afffd0ed424",
       "platform": "antigravity",
       "quota": "39%",
       "review": {
@@ -816,9 +820,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:24:40Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:24:52Z"
     }
   }
 }
