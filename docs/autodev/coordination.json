@@ -875,6 +875,12 @@
       "at": "2026-12-30T06:00:34Z",
       "message_id": "stop-reason-owner-20261230T043703Z-1",
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T06:00:36Z",
+      "message_id": "supervisor-published-codex-20261230T044542Z",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -994,7 +1000,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T06:00:36Z",
+        "session": "codex-owner-policy"
+      },
       "at": "2026-12-30T04:45:42Z",
       "from": "codex-conversation-coordinator",
       "id": "supervisor-published-codex-20261230T044542Z",
