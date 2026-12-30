@@ -68,3 +68,89 @@ def test_reconciliation_quarantines_defective_bars():
     assert res["quarantinedCount"] == 2
     assert res["bars"][0]["isQuarantined"] is True
     assert res["bars"][1]["isQuarantined"] is True
+
+
+def test_reconciliation_preserves_nullable_high_low_without_fabrication():
+    reconciler = EODReconciler()
+    official = [
+        {"symbol": "OGDC", "open": 135.0, "high": None, "low": None, "close": 136.2, "volume": 2450800},
+    ]
+    res = reconciler.reconcile_trading_day("2026-11-02", official, fetched_at_utc="2026-11-02T14:00:00Z")
+    assert res["quarantinedCount"] == 0
+    bar = res["bars"][0]
+    assert bar["high"] is None
+    assert bar["low"] is None
+    assert bar["dataGrade"] == "GRADE_B"
+    assert bar["isQuarantined"] is False
+
+
+def test_reconciliation_quarantines_missing_boolean_and_nonfinite_prices():
+    reconciler = EODReconciler()
+    official = [
+        {"symbol": "MISS", "open": None, "close": None, "volume": None},
+        {"symbol": "BOOL", "open": True, "close": 100.0, "volume": 10},
+        {"symbol": "STRBAD", "open": "bad", "close": 100.0, "volume": 10},
+        {"symbol": "NAN", "open": float("nan"), "close": 100.0, "volume": 10},
+    ]
+    res = reconciler.reconcile_trading_day("2026-11-02", official, fetched_at_utc="2026-11-02T14:00:00Z")
+    assert res["totalSymbols"] == 4
+    assert res["quarantinedCount"] == 4
+    assert all(b["isQuarantined"] is True for b in res["bars"])
+    assert all(b["dataGrade"] == "QUARANTINE" for b in res["bars"])
+    miss = next(b for b in res["bars"] if b["symbol"] == "MISS")
+    assert miss["open"] is None
+    assert miss["close"] is None
+    assert miss["volume"] is None
+
+
+def test_reconciliation_retains_revision_history_and_skips_invalid_preliminary():
+    reconciler = EODReconciler()
+    previous = [
+        {"symbol": "OGDC", "open": 135.0, "high": 137.0, "low": 134.0, "close": 136.0, "volume": 10000, "revision": 0},
+    ]
+    official = [
+        {"symbol": "OGDC", "open": 135.0, "high": 138.0, "low": 134.0, "close": 136.5, "volume": 10500},
+        {"symbol": "ENGROH", "open": 280.0, "high": 285.0, "low": 279.0, "close": 283.0, "volume": 5000},
+    ]
+    prelim = [
+        {"symbol": "ENGROH", "current": "invalid", "volume": None},
+    ]
+    res = reconciler.reconcile_trading_day(
+        "2026-11-02",
+        official,
+        preliminary_snapshots=prelim,
+        previous_bars=previous,
+        fetched_at_utc="2026-11-02T14:00:00Z",
+    )
+    assert res["revisionsCount"] == 1
+    assert res["discrepanciesCount"] == 0
+    ogdc = next(b for b in res["bars"] if b["symbol"] == "OGDC")
+    engroh = next(b for b in res["bars"] if b["symbol"] == "ENGROH")
+    assert ogdc["revision"] == 1
+    assert engroh["revision"] == 0
+    assert len(res["revisionHistory"]) == 1
+    assert res["revisionHistory"][0]["previousBar"]["close"] == 136.0
+    assert res["revisionHistory"][0]["supersededRevision"] == 0
+    assert res["revisionHistory"][0]["newRevision"] == 1
+
+
+def test_reconciliation_payload_hash_is_deterministic_across_timestamps():
+    reconciler = EODReconciler()
+    official = [
+        {"symbol": "OGDC", "open": 135.0, "high": 138.0, "low": 134.0, "close": 136.5, "volume": 10000},
+    ]
+    res1 = reconciler.reconcile_trading_day("2026-11-02", official, fetched_at_utc="2026-11-02T14:00:00Z")
+    res2 = reconciler.reconcile_trading_day("2026-11-02", official, fetched_at_utc="2026-11-02T18:30:00Z")
+    assert res1["payloadSha256"] == res2["payloadSha256"]
+    assert res1["bars"][0]["hash"] == res2["bars"][0]["hash"]
+
+
+def test_reconciliation_quarantines_invalid_trading_date():
+    reconciler = EODReconciler()
+    official = [
+        {"symbol": "OGDC", "open": 135.0, "high": 138.0, "low": 134.0, "close": 136.5, "volume": 10000},
+    ]
+    res = reconciler.reconcile_trading_day("not-a-date", official, fetched_at_utc="2026-11-02T14:00:00Z")
+    assert res["quarantinedCount"] == 1
+    assert res["bars"][0]["isQuarantined"] is True
+    assert "tradingDate" in res["bars"][0]["quarantineReason"]

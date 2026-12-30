@@ -92,7 +92,7 @@ def _resolve_tick_timestamps(
             else time_raw.astimezone(PKT_ZONE)
         )
     elif isinstance(time_raw, (int, float)) and not isinstance(time_raw, bool):
-        dt_pkt = datetime.fromtimestamp(time_raw, timezone.utc).replace(tzinfo=PKT_ZONE)
+        dt_pkt = datetime.fromtimestamp(time_raw, timezone.utc).astimezone(PKT_ZONE)
     elif isinstance(time_raw, str):
         text = time_raw.strip()
         if not text:

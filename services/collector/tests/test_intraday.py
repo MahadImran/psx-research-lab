@@ -164,3 +164,17 @@ def test_probe_intraday_labels_off_session_and_live_session(tmp_path, monkeypatc
     assert live_intraday["session_label"] == "LIVE_SESSION_DATA"
     assert "LIVE_SESSION_DATA" in live_intraday["provenance_label"]
     assert not (fake_home / ".psx_budget_state.json").exists()
+
+
+def test_storage_normalize_intraday_ticks_epoch_converts_utc_to_pkt():
+    # 2026-10-30T04:15:30Z == 2026-10-30 09:15:30 PKT (UTC+5)
+    epoch_sec = int(datetime(2026, 10, 30, 4, 15, 30, tzinfo=timezone.utc).timestamp())
+    raw_ticks = [
+        {"time": epoch_sec, "price": 135.0, "volume": 500},
+        {"time": epoch_sec, "price": 135.0, "volume": 500},
+    ]
+    normalized = StorageManager.normalize_intraday_ticks("OGDC", raw_ticks)
+    assert [t["sequenceId"] for t in normalized] == [0, 1]
+    assert normalized[0]["timestampUtc"] == "2026-10-30T04:15:30Z"
+    assert normalized[0]["marketTimeKarachi"] == "09:15:30"
+    assert normalized[0]["tradingDatePkt"] == "2026-10-30"

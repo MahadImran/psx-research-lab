@@ -375,3 +375,181 @@ def test_probe_mocked_live_pending_settlement_history_date_accounting(tmp_path, 
     assert res["history_date_check"]["target_date"] == "2026-10-30"
     assert res["history_date_check"]["status"] == "PENDING_SETTLEMENT_OR_NODATA"
     assert not (fake_home / ".psx_budget_state.json").exists()
+
+
+def _make_fake_archive_mgr(tmp_path):
+    from collector.archive import ArchiveCommitError, DurableArchiveManager
+    import gzip
+    import hashlib
+
+    mgr = DurableArchiveManager(
+        repo_name="MahadImran/psx-research-data",
+        token="fake-test-token",
+        local_archive_dir=str(tmp_path / "archive"),
+        require_remote=True,
+    )
+    store = {}
+
+    def _commit_file(rel_path, content_bytes, commit_message, expected_sha=None):
+        if rel_path.startswith("raw/") and rel_path in store and store[rel_path] != content_bytes:
+            raise ArchiveCommitError(
+                f"Immutability violation: raw archive object {rel_path} already exists with differing content"
+            )
+        store[rel_path] = content_bytes
+        return True
+
+    def _read_file(rel_path, retries=3, retry_delay=0.75):
+        data = store.get(rel_path)
+        if data is None:
+            return None, None
+        return data, hashlib.sha1(data).hexdigest()
+
+    def _commit_manifest(trading_date, payload):
+        rel = f"manifests/{trading_date}.json"
+        existing = store.get(rel)
+        merged = json.loads(existing.decode("utf-8")) if existing else {"verifiedArchiveFiles": [], "cycles": []}
+        merged.update(payload)
+        files = set(merged.get("verifiedArchiveFiles", []))
+        files.update(payload.get("verifiedArchiveFiles", []))
+        merged["verifiedArchiveFiles"] = sorted(files)
+        merged.setdefault("cycles", []).append({"generatedAtUtc": payload["generatedAtUtc"]})
+        store[rel] = json.dumps(merged, sort_keys=True).encode("utf-8")
+        return rel
+
+    mgr.commit_file_to_archive = MagicMock(side_effect=_commit_file)
+    mgr.read_remote_file = MagicMock(side_effect=_read_file)
+    mgr.commit_daily_manifest = MagicMock(side_effect=_commit_manifest)
+    return mgr, store
+
+
+def _make_raw_resp(endpoint, data, raw_bytes):
+    import hashlib
+
+    return UpstreamResponse(
+        source="psx-dps",
+        endpoint=endpoint,
+        data=data,
+        raw_sha256=hashlib.sha256(raw_bytes).hexdigest(),
+        semantic_sha256=hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest(),
+        record_count=len(data) if isinstance(data, list) else len(data.get("rows", [])),
+        duration_ms=2.0,
+        is_cached=False,
+        upstream_requests_delta=1,
+        raw_bytes=raw_bytes,
+    )
+
+
+def test_verify_durable_archive_exact_raw_eod_intraday_and_reconciliation(tmp_path):
+    from collector import verify_durable_archive
+
+    mgr, store = _make_fake_archive_mgr(tmp_path)
+    indices_list = [
+        {"Index": f"IDX{i}", "Current": 1000.0 + i, "High": 1010.0 + i, "Low": 990.0 + i, "Volume": 100}
+        for i in range(10)
+    ]
+    stock_rows = [
+        {"symbol": f"SYM{i:03d}", "current": 100.0 + i, "volume": 1000}
+        for i in range(400)
+    ]
+    stock_rows[0] = {"symbol": "OGDC", "current": 136.0, "volume": 2400000}
+    snapshot_obj = {"rows": stock_rows}
+
+    eod_ogdc = [{"date": "2026-10-30", "open": 135.0, "close": 136.2, "volume": 2450800}]
+    eod_engroh = [["2026-10-30", 287.0, 285.5, 680400]]
+    intraday_ogdc = [
+        {"time": "2026-10-30T09:15:30+05:00", "price": 135.0, "volume": 500},
+        {"time": "2026-10-30T09:15:30+05:00", "price": 135.0, "volume": 500},
+    ]
+    hist_date_bars = [
+        {"symbol": "OGDC", "open": 135.0, "high": 137.5, "low": 134.2, "close": 136.2, "volume": 2450800},
+    ]
+
+    mock_adapter = MagicMock()
+    mock_adapter.get_indices.return_value = _make_raw_resp("indices", indices_list, b'[{"Index":"IDX0"}]')
+    mock_adapter.get_snapshot.return_value = _make_raw_resp("snapshot", snapshot_obj, b'{"rows":[{"symbol":"OGDC"}]}')
+    mock_adapter.get_eod.side_effect = [
+        _make_raw_resp("eod/OGDC", eod_ogdc, b'[{"date":"2026-10-30","open":135.0}]'),
+        _make_raw_resp("eod/ENGROH", eod_engroh, b'[["2026-10-30",287.0,285.5,680400]]'),
+    ]
+    mock_adapter.get_intraday.return_value = _make_raw_resp(
+        "intraday/OGDC", intraday_ogdc, b'[{"time":"09:15:30","price":135.0,"volume":500}]'
+    )
+    mock_adapter.get_historical_date.return_value = _make_raw_resp(
+        "history_date/2026-10-30", hist_date_bars, b'[{"symbol":"OGDC","close":136.2}]'
+    )
+
+    remaining = {"val": 250}
+    mock_coord = MagicMock()
+    mock_coord.get_remaining_requests.side_effect = lambda: remaining["val"]
+    mock_coord.acquire_lease_and_sync.side_effect = lambda: None
+    mock_coord.sync_budget_to_remote.side_effect = lambda: remaining.__setitem__("val", 244)
+
+    with (
+        patch.object(verify_durable_archive, "PersistentCoordinator", return_value=mock_coord),
+        patch.object(verify_durable_archive, "PSXTokenProvider", return_value=MagicMock()),
+        patch.object(verify_durable_archive, "PSXDPSAdapter", return_value=mock_adapter),
+        patch.object(verify_durable_archive, "DurableArchiveManager", return_value=mgr),
+    ):
+        result = verify_durable_archive.run_verification(
+            token="fake-test-token",
+            include_history_date=True,
+            history_date="2026-10-30",
+            now_utc=datetime(2026, 10, 31, 8, 0, 0, tzinfo=timezone.utc),
+        )
+
+    assert result["status"] == "PASSED"
+    assert result["archivedFileCount"] == 6
+    assert result["budgetSpent"] == 6
+    assert result["eodSummary"]["OGDC"]["nullableHighLowBars"] == 1
+    assert result["eodSummary"]["ENGROH"]["nullableHighLowBars"] == 1
+    assert result["intradaySummary"]["OGDC"]["status"] == "ARCHIVED"
+    assert result["intradaySummary"]["OGDC"]["sequenceOrdered"] is True
+    assert result["intradaySummary"]["OGDC"]["totalTicks"] == 2
+    assert result["intradaySummary"]["OGDC"]["sessionLabel"]["status"] == "OFF_SESSION_PRIOR_DATA"
+    assert result["reconciliationSummary"]["status"] == "RECONCILED"
+    assert result["reconciliationSummary"]["revisionsCount"] == 1
+    assert all(p.endswith(".raw.gz") for p in store if p.startswith("raw/"))
+    mock_coord.release_lease.assert_called_once()
+
+
+def test_verify_durable_archive_handles_intraday_nodata_without_full_history_claim(tmp_path):
+    from collector import verify_durable_archive
+
+    mgr, store = _make_fake_archive_mgr(tmp_path)
+    indices_list = [
+        {"Index": f"IDX{i}", "Current": 1000.0 + i, "High": 1010.0 + i, "Low": 990.0 + i, "Volume": 100}
+        for i in range(10)
+    ]
+    stock_rows = [{"symbol": f"SYM{i:03d}", "current": 100.0 + i, "volume": 1000} for i in range(400)]
+
+    mock_adapter = MagicMock()
+    mock_adapter.get_indices.return_value = _make_raw_resp("indices", indices_list, b'[{"Index":"IDX0"}]')
+    mock_adapter.get_snapshot.return_value = _make_raw_resp("snapshot", {"rows": stock_rows}, b'{"rows":[]}')
+    mock_adapter.get_eod.return_value = _make_raw_resp(
+        "eod/OGDC", [{"date": "2026-10-30", "open": 135.0, "close": 136.2, "volume": 1000}], b'[]'
+    )
+    mock_adapter.get_intraday.side_effect = NoData("No intraday rows for session")
+
+    remaining = {"val": 250}
+    mock_coord = MagicMock()
+    mock_coord.get_remaining_requests.side_effect = lambda: remaining["val"]
+    mock_coord.sync_budget_to_remote.side_effect = lambda: remaining.__setitem__("val", 246)
+
+    with (
+        patch.object(verify_durable_archive, "PersistentCoordinator", return_value=mock_coord),
+        patch.object(verify_durable_archive, "PSXTokenProvider", return_value=MagicMock()),
+        patch.object(verify_durable_archive, "PSXDPSAdapter", return_value=mock_adapter),
+        patch.object(verify_durable_archive, "DurableArchiveManager", return_value=mgr),
+    ):
+        result = verify_durable_archive.run_verification(
+            token="fake-test-token",
+            eod_symbols=("OGDC",),
+            intraday_symbols=("OGDC",),
+            now_utc=datetime(2026, 10, 31, 8, 0, 0, tzinfo=timezone.utc),
+        )
+
+    assert result["status"] == "PASSED"
+    assert result["intradaySummary"]["OGDC"]["status"] == "UNAVAILABLE_FOR_SESSION"
+    manifest = json.loads(store[result["manifestPath"]].decode("utf-8"))
+    assert "not full historical backfill" in manifest["coverageNote"].lower()
+    mock_coord.release_lease.assert_called_once()
