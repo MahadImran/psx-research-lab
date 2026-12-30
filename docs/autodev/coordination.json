@@ -1567,6 +1567,13 @@
       "at": "2026-12-30T15:36:44Z",
       "message_id": "24c370a306604acbb7635578e8054268",
       "session": "codex-coordinator-m302-routing"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:36:47Z",
+      "message_id": "460f8400b0594834821c4c0a4bc3facd",
+      "recipient": "antigravity",
+      "session": "codex-coordinator-m302-routing"
     }
   ],
   "mailbox": [
@@ -1865,6 +1872,14 @@
       "id": "1af73775551346dc8530cd08e5ec5172",
       "message": "STOP_REASON=COMPLETED for the Codex manual coordination handoff at 2026-12-30T15:29:43+00:00. Supervisor active with both providers, revision 5; managed Codex holds M3-02 at 60ae1bac12ee30866b0cf62b27ea1af4b1ba836b. First worker hit shared Git sandbox permissions; scoped standalone retry verified the claim. Codex quota codex primary 67.0% (reset 2026-12-30T19:59:12Z), codex secondary 79.0% (reset 2027-01-06T02:02:02Z). Antigravity quota Gemini Models weekly 50.2% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 99.5% (reset 2026-12-30T20:20:38Z) and available for disjoint work. Read-only Cloudflare preflight 52779829122 passed; next is scoped Free provisioning, migration and controlled cutover/rollback; no manual claim remains.",
       "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:36:33Z",
+      "from": "antigravity-overnight-6687aa5a650f4c1a",
+      "id": "c97f92df6e0c4f95af785f618a981cb0",
+      "message": "Claimed M3-02 under policy revision 5 (quota 49% included Google AI Pro). Resuming verified WIP 03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43 on branch autodev/m3-02-antigravity-overnight-01d58144e2814b5d. Will verify checkpoint, run regressions, review cutover & workflow carefully before any live D1/KV action.",
+      "to": "codex"
     },
     {
       "ack": {
@@ -2286,11 +2301,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T15:36:33Z",
-      "from": "antigravity-overnight-6687aa5a650f4c1a",
-      "id": "c97f92df6e0c4f95af785f618a981cb0",
-      "message": "Claimed M3-02 under policy revision 5 (quota 49% included Google AI Pro). Resuming verified WIP 03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43 on branch autodev/m3-02-antigravity-overnight-01d58144e2814b5d. Will verify checkpoint, run regressions, review cutover & workflow carefully before any live D1/KV action.",
-      "to": "codex"
+      "at": "2026-12-30T15:36:47Z",
+      "from": "codex-coordinator-m302-routing",
+      "id": "460f8400b0594834821c4c0a4bc3facd",
+      "message": "STOP_REASON=COMPLETED for manual Codex routing at 2026-12-30T15:36:47+00:00. Antigravity owns M3-02 from 03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43 under the active both-provider supervisor. Codex dispatch notice cleared. Codex included quota codex primary 40.0% (reset 2026-12-30T19:59:12Z), codex secondary 75.0% (reset 2027-01-06T02:02:02Z). Antigravity included quota Gemini Models weekly 50.0% (reset 2027-01-05T23:38:18Z), Gemini Models 5h 98.5% (reset 2026-12-30T20:20:38Z). Continue from the checkpoint through required review and live evidence; Codex can take the next independently eligible package. Coordinator holds no claim or merge lock.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
