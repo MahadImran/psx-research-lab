@@ -1118,6 +1118,13 @@
       "branch": "autodev/m2-09-antigravity-overnight-99b48ff0603243fb",
       "session": "antigravity-overnight-99b48ff0603243fb",
       "task": "M2-09"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T06:45:51Z",
+      "session": "antigravity-overnight-99b48ff0603243fb",
+      "status": "IN_PROGRESS",
+      "task": "M2-09"
     }
   ],
   "mailbox": [
@@ -2431,10 +2438,16 @@
     "M2-09": {
       "base_commit": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
       "branch": "autodev/m2-09-antigravity-overnight-99b48ff0603243fb",
+      "checkpoint": {
+        "at": "2026-12-30T06:45:51Z",
+        "branch": "autodev/m2-09-antigravity-overnight-99b48ff0603243fb",
+        "commit": "284fbeaf3c2c6ecbd9f066798e4fea3d12abbbbe",
+        "note": "M2-09 atomic staging/activation, revision safety, read isolation, SQLite D1 tests, and evidence docs/autodev/evidence/M2-09.md"
+      },
       "claimed_at": "2026-12-30T06:39:55Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "44%",
+      "quota": "35%",
       "review": null,
       "scope": {
         "paths": [
@@ -2452,7 +2465,7 @@
       },
       "session": "antigravity-overnight-99b48ff0603243fb",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:39:55Z"
+      "updated_at": "2026-12-30T06:45:51Z"
     }
   }
 }
