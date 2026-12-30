@@ -7,6 +7,7 @@ Supports fault injection: 429 Retry-After, 503, duplicate responses, malformed r
 from datetime import datetime, timezone
 import json
 import os
+import tempfile
 import time
 from typing import Any, Dict, List, Optional
 from .base import PSXSourceAdapter, UpstreamResponse
@@ -15,6 +16,39 @@ from ..cooldown import CooldownManager, CircuitBreakerTrippedError
 
 
 class FixtureAdapter(PSXSourceAdapter):
+    ENDPOINT_INVENTORY: Dict[str, Dict[str, Any]] = {
+        "get_symbols": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/symbols.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; not live PSX market data.",
+        },
+        "get_snapshot": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/snapshot.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; not live PSX market data.",
+        },
+        "get_eod": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/eod_bars.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; eod bars omit high/low (GRADE_B).",
+        },
+        "get_indices": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/indices.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; not live PSX market data.",
+        },
+        "get_intraday": {
+            "method": "FILE",
+            "upstream_path": "data/fixtures/intraday_ticks.json",
+            "cache_ttl_seconds": 0,
+            "limitations": "Synthetic offline fixture only; current-session shape only.",
+        },
+    }
+
     def __init__(
         self,
         fixtures_dir: Optional[str] = None,
@@ -29,12 +63,43 @@ class FixtureAdapter(PSXSourceAdapter):
             base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../../data/fixtures"))
             self.fixtures_dir = base_dir
 
-        self.budget_manager = budget_manager or RequestBudgetManager()
-        self.cooldown_manager = cooldown_manager or CooldownManager()
+        self._temp_state_dir: Optional[tempfile.TemporaryDirectory] = None
+        if budget_manager is None or cooldown_manager is None:
+            self._temp_state_dir = tempfile.TemporaryDirectory(prefix="psx-fixture-state-")
+
+        self.budget_manager = budget_manager or RequestBudgetManager(
+            state_file=os.path.join(self._temp_state_dir.name, "budget_state.json")
+        )
+        self.cooldown_manager = cooldown_manager or CooldownManager(
+            state_file=os.path.join(self._temp_state_dir.name, "cooldown_state.json")
+        )
         self.simulate_429: bool = False
         self.simulate_503: bool = False
         self.simulate_malformed: bool = False
         self.simulate_delay_ms: float = 0.0
+
+    def describe_capabilities(self) -> Dict[str, Any]:
+        """Document offline fixture endpoints, limits, and non-live caveats."""
+        capabilities = super().describe_capabilities()
+        capabilities.update({
+            "mode": "offline",
+            "offline_only": True,
+            "rate_limits": {
+                "min_interval_seconds": 0.0,
+                "daily_budget_24h": self.budget_manager.daily_limit,
+                "respect_cooldown": True,
+            },
+            "known_limitations": [
+                "Synthetic offline fixtures only; never use as live market data.",
+                "eod fixture bars lack high/low fields (GRADE_B).",
+                "psxdata and PSXpert are NOT implemented or verified.",
+            ],
+            "unimplemented_sources": {
+                "psxdata": "unimplemented/unaudited secondary candidate (github.com/psxdata/psxdata)",
+                "PSXpert": "quarantined/unaudited historical seed (github.com/MuHamzaSheikh/PSXpert)",
+            },
+        })
+        return capabilities
 
     def _read_fixture(self, filename: str) -> Any:
         path = os.path.join(self.fixtures_dir, filename)

@@ -4,6 +4,7 @@ Enforces typed output, raw payload hashing, and uniform error semantics.
 """
 
 from abc import ABC, abstractmethod
+import copy
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 import hashlib
@@ -21,13 +22,24 @@ class UpstreamResponse:
     is_cached: bool = False
     status_code: int = 200
     headers: Optional[Dict[str, str]] = None
+    upstream_requests_delta: int = 0
 
 
 class PSXSourceAdapter(ABC):
     """Abstract base class for all PSX market data adapters."""
 
+    ENDPOINT_INVENTORY: Dict[str, Dict[str, Any]] = {}
+
     def __init__(self, source_name: str):
         self.source_name = source_name
+
+    def describe_capabilities(self) -> Dict[str, Any]:
+        """Return endpoint inventory, rate limits, caching policy, and caveats."""
+        return {
+            "source_name": self.source_name,
+            "adapter_class": type(self).__name__,
+            "endpoints": copy.deepcopy(self.ENDPOINT_INVENTORY),
+        }
 
     @staticmethod
     def compute_sha256(data: Any) -> str:

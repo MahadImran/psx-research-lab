@@ -1,22 +1,23 @@
 # PSX Research Lab — Data Quality Audit & Source Specification
 
-**Status:** AWAITING OWNER ACCEPTANCE  
-**Date:** 2026-11-03  
-**Target:** Pakistan Stock Exchange (PSX) Data Ingestion & Storage Pipeline  
+**Status:** M1-01 Reconciled — Lead Review
+**Date:** 2026-12-30 (Reconciled from 2026-11-03 historical baseline)
+**Target:** Pakistan Stock Exchange (PSX) Data Ingestion & Storage Pipeline
 
 ---
 
 ## 1. Upstream Data Sources & Format Reality
 
-PSX Research Lab interfaces with upstream PSX data interfaces to extract historical and intraday market observations.
+PSX Research Lab interfaces with upstream PSX data interfaces to extract historical and intraday market observations. Under `M1-01`, **only `psx-dps` (`PSXDPSAdapter`) is implemented for live PSX collection**, alongside `FixtureAdapter` for synthetic offline testing.
 
-### 1.1 Source Inventory & Endpoints
+### 1.1 Source Inventory & Implementation Status
 
-| Source Adapter | Upstream Host | Ingestion Mode | Data Granularity | Authentication |
+| Source / Adapter | Upstream / Origin | License & Pin | Implementation Status | Data Granularity & Limits |
 | :--- | :--- | :--- | :--- | :--- |
-| **`psx-dps` (Primary)** | `dps.psx.com.pk` | HTTP GET / POST | Intraday Snapshots, EOD Summary, Index Aggregates | Dynamic Session Token & Cookie |
-| **`psxdata` (Secondary)** | `psxdata.com` | HTTP GET | Historical Daily EOD Bars, Sector Breakdowns | Unauthenticated Web Endpoint |
-| **`psxpert` (Historical Seed)** | Offline Archive Fixtures | Static File Ingestion | Multi-Year Daily OHLCV Seed | Static / Local File Archive |
+| **`psx-dps` (`PSXDPSAdapter`)** | `dps.psx.com.pk` (`github.com/umairsandhu/psx-dps`) | **MIT** — pinned at `02001d8b744aeabe284513cd6a9898d7f7189561` | **Implemented (Sole Live Adapter)** | Symbols, whole-market snapshot (`/market-watch`, `ALLSHR` fallback), EOD (`open`, `close`, `volume`, no `high`/`low`), current-session intraday ticks, indices; bounded by `1.0s` min interval and `250/24h` fuse |
+| **`psxdata`** | `github.com/psxdata/psxdata` | Unaudited | **Unimplemented / Unaudited Secondary Candidate** | Not implemented in `services/collector`; requires independent access, license, and parser audit before any integration |
+| **`PSXpert`** | `github.com/MuHamzaSheikh/PSXpert` | Unaudited | **Quarantined / Unaudited Historical Seed** | Not implemented or ingested; quarantined until file licensing, provenance, completeness, nullability, and adjustment audits pass |
+| **`FixtureAdapter`** | `data/fixtures/*.json` | Repo-local synthetic | **Implemented (Synthetic Offline-Only)** | Deterministic offline test fixtures (`symbols`, `snapshot`, `eod_bars`, `indices`, `intraday_ticks`) + 429/503/malformed fault injection; never treated as live market data |
 
 ---
 
@@ -24,29 +25,40 @@ PSX Research Lab interfaces with upstream PSX data interfaces to extract histori
 
 A critical finding of our empirical source audit is that **upstream PSX feeds exhibit distinct payload structures across different endpoints and session timings**.
 
-### 2.1 Index Summary Table (`/dps_table.php`)
-- **Observed Behavior:** Upstream HTML table fragments for benchmark indices (`KSE100`, `KSE30`, `KMI30`, `ALLSHR`, etc.) provide High, Low, Current, and Change fields. However, secondary index rows and auxiliary feeds can intermittently omit or zero intraday High and Low values.
-- **Empirical Runner Extraction Example (Job ID `125086927135`, Timestamp `2026-11-02T04:00:28.190Z`):**
+### 2.1 Index Summary Table (`/indices` HTML Table Fragment)
+- **Observed Behavior:** Upstream HTML table fragments for benchmark indices (`KSE100`, `KSE30`, `KMI30`, `ALLSHR`, etc.) provide High, Low, Current, and Change fields as formatted strings. However, secondary index rows and auxiliary feeds can intermittently omit or zero intraday High and Low values.
+- **Sanitized Schema Example (Historical Runner Job ID `125086927135`, Timestamp `2026-11-02T04:00:28.190Z` — raw price values redacted):**
   ```json
   {
-    "Index": "KSE100",
-    "High": "167338.72",
-    "Low": "166326.69",
-    "Current": "166409.25",
-    "Change": "0",
-    "% Change": "0"
+    "Index": "<str: index_code (e.g. KSE100)>",
+    "High": "<numeric_str | null>",
+    "Low": "<numeric_str | null>",
+    "Current": "<numeric_str>",
+    "Change": "<numeric_str>",
+    "% Change": "<numeric_str>"
   }
   ```
-- **Architectural Decision:** To ensure resilience against auxiliary index feeds where High and Low are not published, schema definitions in `packages/shared/src/schemas/market.ts` and `QuarantineAuditor` treat `high` and `low` as `Optional[float]` (`dataGrade: GRADE_B`). When High and Low are provided, geometric invariants are strictly enforced.
+- **Architectural Decision:** To ensure resilience against auxiliary index feeds where High and Low are not published, schema definitions in `packages/shared/src/schemas/market.ts` and `QuarantineAuditor` treat `high` and `low` as `Optional[float]` (`dataGrade: GRADE_B`). When High and Low are provided, geometric invariants are strictly enforced. In `PSXDPSAdapter.get_snapshot()` `ALLSHR` fallback, unparseable `CURRENT`, `CHANGE`, and `VOLUME` strings resolve to `None` (never silently substituted with `0.0` or `0`), allowing `QuarantineAuditor` to isolate malformed records.
 
 ### 2.2 Whole-Market Equity Snapshot (`/market-watch`)
-- **Observed Behavior:** The PSX DPS whole-market equity watch endpoint reliably yields **500 active symbols** with complete OHLCV parameters (Open, High, Low, Current/Close, Volume).
+- **Observed Behavior:** The PSX DPS whole-market equity watch endpoint yields ~**500 active symbols** in an active/settled board snapshot with OHLCV parameters (Open, High, Low, Current/Close, Volume), whereas `symbols()` yields a broader directory (e.g. **771 non-debt symbols** observed in Run `41696589374`).
 - **Geometric Invariants Enforced (`GRADE_A`):**
   $$\text{High} \ge \max(\text{Open}, \text{Close})$$
   $$\text{Low} \le \min(\text{Open}, \text{Close})$$
   $$\text{High} \ge \text{Low}$$
   $$\text{Volume} \ge 0$$
   $$\text{Close} > 0 \quad \text{and} \quad \text{Open} > 0$$
+
+### 2.3 Historical Bounded Probe Evidence (Hosted vs Local)
+
+1. **Validated Historical Hosted Probe — GitHub Actions Run `41696589374`:**
+   - **Commit (`headSha`):** `3457d79ad3b93a3a34e67ee034e5c83518d1a501`
+   - **Timestamp:** `2026-11-03T18:43:56Z` (`23:43:56 PKT`, off-session)
+   - **Outcome:** 6 endpoints succeeded: `symbols` (`771`), `snapshot` (`500`), `eod_ogdc` (`1240`), `eod_engro` (`1223`, via `ENGRO -> ENGROH` alias), `indices` (`18`), `intraday_ogdc` (`1891`).
+   - **Scope Caveat:** Executed off-session; proves endpoint reachability and schema shapes at that timestamp, not active mid-session intraday turnover or unprobed endpoints (`history_by_date`, `index_constituents` history).
+2. **Local Metadata Artifact (`probe-output/probe_result.json`):**
+   - **Timestamp:** `2026-11-03T18:40:51.384054+00:00` (distinct earlier local live run, `adapter: psx-dps`, `requests_executed: 6`, `budget_used_24h: 64`, `budget_remaining_24h: 186`).
+   - **Distinction:** `probe-output/probe_result.json` (`18:40:51Z`) is the earlier local probe run with local cache/warm transport timing; Run `41696589374` (`18:43:56Z`) is the separate GitHub-hosted runner execution. Current `probe.py` tracks `source_classification` (`actual_upstream` vs `is_cached` vs `fixture-offline`) and `upstream_requests_delta` per call, and offline probes run with an isolated temporary budget state directory so `~/.psx_budget_state.json` is never mutated.
 
 ---
 
@@ -80,7 +92,7 @@ flowchart TD
 ## 4. Sanitization & Normalization Protocol
 
 Before validation and archiving, all raw inputs undergo deterministic normalization:
-1. **Number Formatting:** Pakistani numerical formatting (e.g. `166,409.25` with commas) is cleaned and parsed to standard IEEE 754 floating-point numbers.
+1. **Number Formatting:** Pakistani numerical formatting (e.g. `"1,234.56"` with commas) is cleaned and parsed to standard IEEE 754 floating-point numbers.
 2. **Timestamp Alignment:**
    - Raw dates are anchored to the Karachi market timezone (`Asia/Karachi`, UTC+5).
    - Ingestion timestamps are stored in strict ISO 8601 UTC format (`YYYY-MM-DDTHH:MM:SSZ`).
@@ -103,9 +115,16 @@ Before validation and archiving, all raw inputs undergo deterministic normalizat
 
 ## 6. Market Data Coverage Classification Matrix
 
-| Data Stream / Capability | Coverage Status | Evidence & Rationale |
-| :--- | :--- | :--- |
-| **Market Benchmark Indices** | **PASS** | 18 live indices retrieved from PSX DPS and archived; verified on GitHub runners `41386016819` and `41687650867`. |
-| **Whole-Market Stock Snapshot** | **PASS** | 500 active equity symbols retrieved via `/market-watch` and archived; verified on runner `41687650867`. |
-| **Historical Daily EOD Bars** | **PARTIAL** | Upstream adapter and parsing verified with fixtures and probe workflow (`probe.yml`); full multi-year archive backfill deferred to Milestone 3 to honor the 250 requests/day budget ceiling. |
-| **Full-Session Intraday Stream** | **PARTIAL / DEFERRED** | Intraday snapshot schema, deduplication, and quarantine verified; scheduled polling during market sessions is deferred to Milestone 3 when scheduled cron is enabled. |
+> **Endpoint Support vs Verified Coverage (`M1-01`):** A method existing on `PSXDPSAdapter` (`describe_capabilities()`) does **not** imply verified historical completeness or live session coverage. Items below distinguish what is verified in `M1-01` from capabilities deferred to `M1-04` and `M3`.
+
+| Data Stream / Capability | Endpoint Support (`psx-dps`) | Verified Coverage (`M1-01`) | Evidence & Rationale |
+| :--- | :--- | :--- | :--- |
+| **Market Benchmark Indices (`get_indices`)** | `GET /indices` | **VERIFIED (Off-Session)** | 18 indices retrieved in hosted probe Run `41696589374` (`2026-11-03T18:43:56Z`) and local probe `probe_result.json` (`18:40:51Z`). |
+| **Symbol Directory (`get_symbols`)** | `GET /symbols` (`ALLSHR` fallback) | **VERIFIED (Active Non-Debt)** | 771 active non-debt symbols returned in Run `41696589374`; excludes debt instruments by default and does not include delisted symbol history. |
+| **Whole-Market Stock Snapshot (`get_snapshot`)** | `GET /market-watch` (`ALLSHR` fallback) | **VERIFIED (Active Board)** | 500 active equity symbols retrieved in Run `41696589374`; `ALLSHR` fallback preserves `None` on unparseable numeric fields instead of substituting `0.0`. |
+| **EOD Daily Bars (`get_eod`)** | `GET /timeseries/eod/{symbol}` | **PARTIAL (`GRADE_B`, Sampled)** | Verified for `OGDC` (`1240` bars) and `ENGRO`/`ENGROH` (`1223` bars) in Run `41696589374`. Lacks `high`/`low` (`GRADE_B`); broad backfill deferred to `M3`. |
+| **Historical Daily Snapshot by Date (`get_historical_date`)** | `POST /historical` | **UNVERIFIED / DEFERRED (`M1-04`)** | Adapter method implemented (`history_by_date`), but settlement parity, `high`/`low` availability, and holiday/empty responses are unverified here (deferred to `M1-04`). |
+| **Intraday Ticks (`get_intraday`)** | `GET /timeseries/int/{symbol}` | **PARTIAL (Off-Session Sample Only)** | Verified off-session schema (`OGDC`, `1891` ticks in Run `41696589374`, `time`/`price`/`volume` only). Mid-session polling, live intraday turnover, and active-session latency are unverified/deferred to `M1-04` / `M3`. |
+| **Point-in-Time Index Constituents** | `index_constituents(code)` (current snapshot only) | **UNVERIFIED / UNAVAILABLE** | `psx-dps` exposes current index constituent tables only; point-in-time historical constituent membership is not available from `psx-dps` (deferred to `M1-04` documentation). |
+| **Delisted Symbols & Corporate Actions** | Not provided by `psx-dps` | **UNVERIFIED / UNAVAILABLE** | `psx-dps` covers currently listed symbols only (plus manual alias map e.g. `ENGRO -> ENGROH`); delisted universe and adjustment factors are not verified (`M1-04` / `M3`). |
+| **Secondary Sources (`psxdata`, `PSXpert`)** | None | **NOT IMPLEMENTED / QUARANTINED** | `psxdata` is unaudited/unimplemented; `PSXpert` is quarantined pending licensing, provenance, and data quality audits. |

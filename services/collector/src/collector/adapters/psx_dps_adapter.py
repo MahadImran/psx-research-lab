@@ -5,6 +5,7 @@ session token extraction, circuit breaking, and SHA-256 raw hashing.
 """
 
 from datetime import datetime, timezone
+import math
 import os
 import time
 from typing import Any, Dict, List, Optional
@@ -25,7 +26,75 @@ TICKER_ALIASES = {
 }
 
 
+def _parse_optional_float(value: Any) -> Optional[float]:
+    """Parse a raw value to a finite float, returning None when missing or invalid."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = str(value).replace(",", "").strip()
+    if not text:
+        return None
+    try:
+        parsed = float(text)
+    except (ValueError, TypeError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _parse_optional_int(value: Any) -> Optional[int]:
+    """Parse a raw value to an int, returning None when missing or invalid."""
+    parsed = _parse_optional_float(value)
+    if parsed is None:
+        return None
+    return int(parsed)
+
+
 class PSXDPSAdapter(PSXSourceAdapter):
+    ENDPOINT_INVENTORY: Dict[str, Dict[str, Any]] = {
+        "get_symbols": {
+            "method": "GET",
+            "upstream_path": "/symbols",
+            "fallback_path": "/indices/ALLSHR",
+            "cache_ttl_seconds": 86400,
+            "limitations": "Excludes debt instruments by default; ALLSHR fallback only covers ALLSHR constituents.",
+        },
+        "get_snapshot": {
+            "method": "GET",
+            "upstream_path": "/market-watch",
+            "fallback_path": "/indices/ALLSHR",
+            "cache_ttl_open_seconds": 60,
+            "cache_ttl_closed_seconds": "until_next_open_max_21600",
+            "limitations": "Active market-watch board; ALLSHR fallback omits open/high/low/ldcp and preserves None for unparseable fields.",
+        },
+        "get_eod": {
+            "method": "GET",
+            "upstream_path": "/timeseries/eod/{symbol}",
+            "cache_ttl_open_seconds": 21600,
+            "cache_ttl_closed_seconds": "until_next_open_max_21600",
+            "limitations": "Returns date, open, close, volume (~5y); lacks high/low fields (GRADE_B).",
+        },
+        "get_indices": {
+            "method": "GET",
+            "upstream_path": "/indices",
+            "cache_ttl_open_seconds": 60,
+            "cache_ttl_closed_seconds": "until_next_open_max_21600",
+            "limitations": "HTML table fragment; auxiliary rows may omit or zero High/Low strings.",
+        },
+        "get_intraday": {
+            "method": "GET",
+            "upstream_path": "/timeseries/int/{symbol}",
+            "cache_ttl_open_seconds": 60,
+            "cache_ttl_closed_seconds": "until_next_open_max_21600",
+            "limitations": "Current-session ticks only; off-session returns prior session ticks; no per-tick turnover field.",
+        },
+        "get_historical_date": {
+            "method": "POST",
+            "upstream_path": "/historical",
+            "cache_ttl_open_seconds": 300,
+            "cache_ttl_closed_seconds": 86400,
+            "limitations": "Adapter method exposed; multi-date coverage and settlement parity verification deferred to M1-04.",
+        },
+    }
+
     def __init__(
         self,
         cache_dir: Optional[str] = None,
@@ -55,6 +124,34 @@ class PSXDPSAdapter(PSXSourceAdapter):
         self.client.transport.budget_recorder = self.budget_manager
         self.token_provider.budget_recorder = self.budget_manager
 
+    def describe_capabilities(self) -> Dict[str, Any]:
+        """Document supported methods, caching TTLs, rate limits, and known limitations."""
+        capabilities = super().describe_capabilities()
+        capabilities.update({
+            "mode": "live",
+            "vendor_package": "umairsandhu/psx-dps",
+            "vendor_commit_pin": "02001d8b744aeabe284513cd6a9898d7f7189561",
+            "vendor_license": "MIT",
+            "rate_limits": {
+                "min_interval_seconds": self.min_interval_seconds,
+                "daily_budget_24h": self.budget_manager.daily_limit,
+                "timeout_seconds": self.timeout_seconds,
+                "respect_cooldown": True,
+            },
+            "known_limitations": [
+                "eod lacks high/low fields (GRADE_B daily bars).",
+                "intraday is current-session only; off-session returns prior session ticks without per-tick turnover.",
+                "index_constituents point-in-time history and delisted symbols are not provided by psx-dps.",
+                "history_by_date coverage and settlement parity verification are deferred to M1-04.",
+                "psxdata and PSXpert are NOT implemented or verified.",
+            ],
+            "unimplemented_sources": {
+                "psxdata": "unimplemented/unaudited secondary candidate (github.com/psxdata/psxdata)",
+                "PSXpert": "quarantined/unaudited historical seed (github.com/MuHamzaSheikh/PSXpert)",
+            },
+        })
+        return capabilities
+
     def _execute_bounded_call(self, endpoint_name: str, call_fn) -> UpstreamResponse:
         # 1. Circuit breaker preflight
         self.cooldown_manager.check_preflight()
@@ -62,10 +159,22 @@ class PSXDPSAdapter(PSXSourceAdapter):
         # 2. Upstream persistent budget check & reservation
         self.budget_manager.record_request(endpoint_name)
 
+        transport_obj = getattr(self.client, "transport", None)
+        before_requests = getattr(transport_obj, "requests_made", 0)
+        if not isinstance(before_requests, int) or isinstance(before_requests, bool):
+            before_requests = 0
+
         start_time = time.time()
         try:
             data = call_fn()
             duration_ms = (time.time() - start_time) * 1000
+
+            after_requests = getattr(transport_obj, "requests_made", before_requests)
+            if isinstance(after_requests, int) and not isinstance(after_requests, bool):
+                upstream_requests_delta = max(0, after_requests - before_requests)
+            else:
+                upstream_requests_delta = 0
+            is_cached = upstream_requests_delta == 0
 
             # Record success on circuit breaker
             self.cooldown_manager.record_success()
@@ -85,7 +194,9 @@ class PSXDPSAdapter(PSXSourceAdapter):
                 raw_sha256=self.compute_sha256(data),
                 record_count=count,
                 duration_ms=duration_ms,
+                is_cached=is_cached,
                 status_code=200,
+                upstream_requests_delta=upstream_requests_delta,
             )
 
         except RateLimited as e:
@@ -135,17 +246,11 @@ class PSXDPSAdapter(PSXSourceAdapter):
                 constituents = self.client.index_constituents("ALLSHR")
                 rows = []
                 for c in constituents:
-                    try:
-                        curr = float(c.get("CURRENT", 0))
-                        chg = float(c.get("CHANGE", 0))
-                        vol = int(float(c.get("VOLUME", 0)))
-                    except (ValueError, TypeError):
-                        curr, chg, vol = 0.0, 0.0, 0
                     rows.append({
                         "symbol": c.get("SYMBOL", ""),
-                        "current": curr,
-                        "change": chg,
-                        "volume": vol,
+                        "current": _parse_optional_float(c.get("CURRENT")),
+                        "change": _parse_optional_float(c.get("CHANGE")),
+                        "volume": _parse_optional_int(c.get("VOLUME")),
                         "name": c.get("NAME", ""),
                     })
                 return {

@@ -13,10 +13,12 @@ Tracks request latency, SHA-256 hashes, field coverage, and redacts sensitive da
 """
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import os
 import sys
+import tempfile
 import time
 from typing import Any, Dict, List, Optional
 
@@ -64,69 +66,110 @@ def run_bounded_probe(mode: str = "live", output_dir: Optional[str] = None) -> D
     output_dir = output_dir or os.getcwd()
     os.makedirs(output_dir, exist_ok=True)
 
-    budget = RequestBudgetManager(daily_limit=250)
-    cooldown = CooldownManager()
+    state_ctx = (
+        tempfile.TemporaryDirectory(prefix="psx-offline-probe-")
+        if mode == "offline"
+        else nullcontext(None)
+    )
 
-    if mode == "live":
-        print("[PROBE] Initializing LIVE PSXDPSAdapter...")
-        adapter = PSXDPSAdapter(budget_manager=budget, cooldown_manager=cooldown)
-    else:
-        print("[PROBE] Initializing OFFLINE FixtureAdapter...")
-        adapter = FixtureAdapter(budget_manager=budget, cooldown_manager=cooldown)
+    with state_ctx as tmp_state_dir:
+        if mode == "live":
+            budget = RequestBudgetManager(daily_limit=250)
+            cooldown = CooldownManager()
+            print("[PROBE] Initializing LIVE PSXDPSAdapter...")
+            adapter = PSXDPSAdapter(budget_manager=budget, cooldown_manager=cooldown)
+        else:
+            budget = RequestBudgetManager(
+                daily_limit=250,
+                state_file=os.path.join(tmp_state_dir, "budget_state.json"),
+            )
+            cooldown = CooldownManager(
+                state_file=os.path.join(tmp_state_dir, "cooldown_state.json"),
+            )
+            print("[PROBE] Initializing OFFLINE FixtureAdapter...")
+            adapter = FixtureAdapter(budget_manager=budget, cooldown_manager=cooldown)
 
-    probe_results = {
-        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-        "mode": mode,
-        "adapter": adapter.source_name,
-        "requests_executed": 0,
-        "calls": [],
-        "budget_used_24h": budget.get_used_count(),
-        "budget_remaining_24h": budget.get_remaining_count(),
-    }
-
-    probes = [
-        ("symbols", "Symbol Directory", lambda: adapter.get_symbols()),
-        ("snapshot", "Whole-Market Snapshot", lambda: adapter.get_snapshot()),
-        ("eod_ogdc", "EOD Daily Bars: OGDC", lambda: adapter.get_eod("OGDC")),
-        ("eod_engro", "EOD Daily Bars: ENGRO", lambda: adapter.get_eod("ENGRO")),
-        ("indices", "Current Market Indices", lambda: adapter.get_indices()),
-        ("intraday_ogdc", "Intraday Ticks: OGDC", lambda: adapter.get_intraday("OGDC")),
-    ]
-
-    for probe_id, description, probe_fn in probes:
-        print(f"--> Probing [{probe_id}]: {description}...")
-        call_record = {
-            "id": probe_id,
-            "description": description,
-            "status": "UNKNOWN",
-            "sha256": None,
-            "record_count": 0,
-            "duration_ms": 0.0,
-            "field_coverage": None,
-            "error": None,
+        probe_results = {
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+            "mode": mode,
+            "adapter": adapter.source_name,
+            "requests_executed": 0,
+            "actual_upstream_requests": 0,
+            "cached_calls": 0,
+            "fixture_calls": 0,
+            "calls": [],
+            "budget_used_24h": budget.get_used_count(),
+            "budget_remaining_24h": budget.get_remaining_count(),
         }
 
-        try:
-            resp = probe_fn()
-            call_record["status"] = "SUCCESS"
-            call_record["sha256"] = resp.raw_sha256
-            call_record["record_count"] = resp.record_count
-            call_record["duration_ms"] = round(resp.duration_ms, 2)
-            call_record["field_coverage"] = audit_fields(resp.data)
-            probe_results["requests_executed"] += 1
-            print(f"    ✓ OK: {resp.record_count} records in {resp.duration_ms:.1f}ms | SHA: {resp.raw_sha256[:12]}...")
+        probes = [
+            ("symbols", "Symbol Directory", lambda: adapter.get_symbols()),
+            ("snapshot", "Whole-Market Snapshot", lambda: adapter.get_snapshot()),
+            ("eod_ogdc", "EOD Daily Bars: OGDC", lambda: adapter.get_eod("OGDC")),
+            ("eod_engro", "EOD Daily Bars: ENGRO", lambda: adapter.get_eod("ENGRO")),
+            ("indices", "Current Market Indices", lambda: adapter.get_indices()),
+            ("intraday_ogdc", "Intraday Ticks: OGDC", lambda: adapter.get_intraday("OGDC")),
+        ]
 
-        except Exception as e:
-            call_record["status"] = "ERROR"
-            call_record["error"] = str(e)
-            print(f"    ✗ ERROR: {str(e)}")
+        for probe_id, description, probe_fn in probes:
+            print(f"--> Probing [{probe_id}]: {description}...")
+            call_record = {
+                "id": probe_id,
+                "description": description,
+                "status": "UNKNOWN",
+                "source_classification": "fixture-offline" if mode == "offline" else "error",
+                "is_cached": False,
+                "upstream_requests_delta": 0,
+                "sha256": None,
+                "record_count": 0,
+                "duration_ms": 0.0,
+                "field_coverage": None,
+                "error": None,
+            }
 
-        probe_results["calls"].append(call_record)
-        # Polite spacing between requests
-        time.sleep(1.0)
+            try:
+                resp = probe_fn()
+                upstream_delta = getattr(resp, "upstream_requests_delta", 0)
+                if not isinstance(upstream_delta, int) or isinstance(upstream_delta, bool):
+                    upstream_delta = 0
+                is_cached = bool(getattr(resp, "is_cached", False))
 
-    probe_results["budget_used_24h"] = budget.get_used_count()
-    probe_results["budget_remaining_24h"] = budget.get_remaining_count()
+                if mode == "offline" or resp.source == "fixture-offline":
+                    source_classification = "fixture-offline"
+                    probe_results["fixture_calls"] += 1
+                elif is_cached or upstream_delta == 0:
+                    source_classification = "is_cached"
+                    probe_results["cached_calls"] += 1
+                else:
+                    source_classification = "actual_upstream"
+                    probe_results["actual_upstream_requests"] += upstream_delta
+
+                call_record["status"] = "SUCCESS"
+                call_record["source_classification"] = source_classification
+                call_record["is_cached"] = is_cached
+                call_record["upstream_requests_delta"] = upstream_delta
+                call_record["sha256"] = resp.raw_sha256
+                call_record["record_count"] = resp.record_count
+                call_record["duration_ms"] = round(resp.duration_ms, 2)
+                call_record["field_coverage"] = audit_fields(resp.data)
+                probe_results["requests_executed"] += 1
+                print(
+                    f"    ✓ OK [{source_classification}]: {resp.record_count} records in "
+                    f"{resp.duration_ms:.1f}ms | Δ={upstream_delta} | SHA: {resp.raw_sha256[:12]}..."
+                )
+
+            except Exception as e:
+                call_record["status"] = "ERROR"
+                call_record["error"] = str(e)
+                print(f"    ✗ ERROR: {str(e)}")
+
+            probe_results["calls"].append(call_record)
+            # Polite spacing between live requests
+            if mode == "live":
+                time.sleep(1.0)
+
+        probe_results["budget_used_24h"] = budget.get_used_count()
+        probe_results["budget_remaining_24h"] = budget.get_remaining_count()
 
     # Save outputs
     json_path = os.path.join(output_dir, "probe_result.json")
@@ -145,11 +188,15 @@ def generate_markdown_report(res: Dict[str, Any]) -> str:
     md = []
     md.append("# PSX Research Lab — Bounded Source Probe Report")
     md.append(f"**Date (UTC):** {res['timestamp_utc']}  |  **Mode:** `{res['mode']}`  |  **Adapter:** `{res['adapter']}`\n")
-    md.append(f"- **Requests Executed:** {res['requests_executed']} / 250 daily limit")
+    md.append(f"- **Calls Executed:** {res['requests_executed']} / 250 daily limit")
+    md.append(
+        f"- **Source Breakdown:** actual_upstream={res.get('actual_upstream_requests', 0)}, "
+        f"is_cached={res.get('cached_calls', 0)}, fixture-offline={res.get('fixture_calls', 0)}"
+    )
     md.append(f"- **Remaining 24h Budget:** {res['budget_remaining_24h']}")
     md.append("\n## Endpoint Results\n")
-    md.append("| Endpoint | Status | Count | Duration (ms) | SHA-256 (prefix) | Field Coverage |")
-    md.append("|---|---|---|---|---|---|")
+    md.append("| Endpoint | Status | Source | Upstream Δ | Count | Duration (ms) | SHA-256 (prefix) | Field Coverage |")
+    md.append("|---|---|---|---|---|---|---|---|")
 
     for c in res["calls"]:
         sha = c["sha256"][:12] + "..." if c["sha256"] else "N/A"
@@ -165,12 +212,17 @@ def generate_markdown_report(res: Dict[str, Any]) -> str:
         elif c.get("error"):
             fields_summary = f"Error: {c['error'][:30]}"
 
-        md.append(f"| {c['description']} | `{c['status']}` | {c['record_count']} | {c['duration_ms']} | `{sha}` | {fields_summary} |")
+        src_cls = c.get("source_classification", "unknown")
+        delta = c.get("upstream_requests_delta", 0)
+        md.append(
+            f"| {c['description']} | `{c['status']}` | `{src_cls}` | {delta} | "
+            f"{c['record_count']} | {c['duration_ms']} | `{sha}` | {fields_summary} |"
+        )
 
     md.append("\n## Audit Observations")
     md.append("1. **Snapshot vs EOD high/low:** `snapshot()` provides high/low for active session; `eod()` daily bars provide open/close/volume with high/low as null.")
     md.append("2. **Identical tick sequence:** Intraday ticks preserve sequence IDs so consecutive trades with identical price and volume are preserved.")
-    md.append("3. **Fair use limits:** All calls obeyed >= 1.0s interval; request counter accurately updated.")
+    md.append("3. **Fair use limits:** Live calls obey >= 1.0s interval and distinguish cached vs upstream requests; offline mode uses isolated temporary budget state.")
     return "\n".join(md)
 
 
