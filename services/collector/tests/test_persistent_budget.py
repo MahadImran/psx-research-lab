@@ -1074,3 +1074,116 @@ def test_cutover_payload_and_rollback_export_preserve_state_without_reset():
     assert restored["semantic_hashes"] == {"psx-dps:indices:2026-12-30:REGULAR": "def456"}
     assert restored["pending_cycles"] == {"c1": {"step": "INGEST"}}
 
+
+def test_d1_reserve_retries_once_on_rate_limited_and_fails_closed_if_repeated():
+    secret = "s" * 40
+    attempts = []
+
+    def rate_limited_then_ok(_url, _headers, body_bytes, _timeout):
+        body = json.loads(body_bytes.decode("utf-8"))
+        attempts.append(body["requestId"])
+        if len(attempts) == 1:
+            return 429, json.dumps({"error": "RATE_LIMITED", "retryAfterMs": 250})
+        return 200, json.dumps({
+            "reserved": True,
+            "requestId": body["requestId"],
+            "entry": {
+                "request_id": body["requestId"],
+                "timestamp": "2026-12-30T10:00:01Z",
+                "endpoint": body["endpoint"],
+                "runner_id": body["runnerId"],
+                "status": "RESERVED",
+            },
+        })
+
+    coord = PersistentCoordinator(
+        backend="d1",
+        api_url="https://api.example.invalid",
+        hmac_secret=secret,
+        client_id="cid",
+        client_secret="csec",
+        d1_transport=rate_limited_then_ok,
+    )
+    coord.active_lease = {"owner": coord.runner_id, "epoch": 1, "expires_at": "2099-01-01T00:00:00Z"}
+    with patch("collector.persistent_budget.time.sleep") as mock_sleep:
+        coord.reserve_request("/market-watch")
+    mock_sleep.assert_called_once_with(0.25)
+    assert len(attempts) == 2
+    assert attempts[0] == attempts[1]
+
+    # Repeated 429 RATE_LIMITED must NOT retry indefinitely
+    repeated_calls = []
+
+    def always_rate_limited(_url, _headers, body_bytes, _timeout):
+        repeated_calls.append(1)
+        return 429, json.dumps({"error": "RATE_LIMITED", "retryAfterMs": 100})
+
+    coord_fail = PersistentCoordinator(
+        backend="d1",
+        api_url="https://api.example.invalid",
+        hmac_secret=secret,
+        client_id="cid",
+        client_secret="csec",
+        d1_transport=always_rate_limited,
+    )
+    coord_fail.active_lease = {"owner": coord_fail.runner_id, "epoch": 1, "expires_at": "2099-01-01T00:00:00Z"}
+    with patch("collector.persistent_budget.time.sleep") as mock_sleep:
+        with pytest.raises(RemoteStateError, match="RATE_LIMITED"):
+            coord_fail.reserve_request("/indices")
+    mock_sleep.assert_called_once_with(0.1)
+    assert len(repeated_calls) == 2
+
+    # Invalid/out-of-bounds retryAfterMs values and BUDGET_EXCEEDED must NOT retry
+    for err_code, delay, exc_cls in [
+        ("RATE_LIMITED", 1001, RemoteStateError),
+        ("RATE_LIMITED", 0, RemoteStateError),
+        ("RATE_LIMITED", True, RemoteStateError),
+        ("RATE_LIMITED", 250.5, RemoteStateError),
+        ("BUDGET_EXCEEDED", 250, BudgetExceededError),
+    ]:
+        no_retry_calls = []
+
+        def make_resp(_u, _h, _b, _t, _c=err_code, _d=delay):
+            no_retry_calls.append(1)
+            return 429, json.dumps({"error": _c, "retryAfterMs": _d})
+
+        c = PersistentCoordinator(
+            backend="d1",
+            api_url="https://api.example.invalid",
+            hmac_secret=secret,
+            client_id="cid",
+            client_secret="csec",
+            d1_transport=make_resp,
+        )
+        c.active_lease = {"owner": c.runner_id, "epoch": 1, "expires_at": "2099-01-01T00:00:00Z"}
+        with patch("collector.persistent_budget.time.sleep") as mock_sleep:
+            with pytest.raises(exc_cls):
+                c.reserve_request("/indices")
+        mock_sleep.assert_not_called()
+        assert len(no_retry_calls) == 1
+
+
+def test_legacy_latched_circuit_breaker_blocks_reservation_after_cooldown_expires(tmp_path):
+    state_file = str(tmp_path / "latched_breaker.json")
+    expired_cooldown = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    with open(state_file, "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "history": [],
+                "lease": None,
+                "lease_epoch": 2,
+                "cooldown_until": expired_cooldown,
+                "cooldown_reason": "401 auth pause from D1 rollback",
+                "circuit_breaker_tripped": True,
+                "snapshot_hashes": {},
+                "semantic_hashes": {},
+                "pending_cycles": {},
+            },
+            f,
+        )
+
+    coord = PersistentCoordinator(token=None, local_state_file=state_file, daily_limit=50, require_remote=False)
+    coord.acquire_lease_and_sync()
+    with pytest.raises(CircuitBreakerTrippedError, match="latched"):
+        coord.reserve_request("/market-watch")
+

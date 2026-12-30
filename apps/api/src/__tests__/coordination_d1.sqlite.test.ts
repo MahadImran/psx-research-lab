@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
   };
 
   afterEach(() => {
+    vi.useRealTimers();
     while (openHandles.length > 0) {
       openHandles.pop()?.close();
     }
@@ -325,7 +326,9 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
       .prepare('UPDATE coordination_state SET cooldown_until_utc = NULL, cooldown_until_ms = NULL WHERE id = 1')
       .run();
 
-    // Reserve 249th request
+    // Reserve 249th request (pin clock to deterministically test 1000ms spacing)
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
     const r249 = await callCoord(env, '/v1/admin/coord/budget/reserve', {
       runnerId: 'd1-runner-1',
       expectedEpoch: 8,
@@ -335,7 +338,19 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     expect(r249.status).toBe(200);
     expect(((await r249.json()) as any).requestsUsed24h).toBe(249);
 
-    // Idempotent retry of req-249 MUST succeed without double-counting
+    // Distinct reservation within 1ms MUST be rate-limited (429 RATE_LIMITED)
+    const tooFast = await callCoord(env, '/v1/admin/coord/budget/reserve', {
+      runnerId: 'd1-runner-1',
+      expectedEpoch: 8,
+      endpoint: '/indices',
+      requestId: 'req-too-fast',
+    });
+    expect(tooFast.status).toBe(429);
+    const tooFastBody = (await tooFast.json()) as any;
+    expect(tooFastBody.error).toBe('RATE_LIMITED');
+    expect(tooFastBody.retryAfterMs).toBe(1000);
+
+    // Idempotent retry of req-249 within 1ms MUST still succeed without double-counting
     const r249Dup = await callCoord(env, '/v1/admin/coord/budget/reserve', {
       runnerId: 'd1-runner-1',
       expectedEpoch: 8,
@@ -356,7 +371,19 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     });
     expect(r249Conflict.status).toBe(409);
 
+    // 999ms later is still inside spacing window
+    vi.setSystemTime(now + 999);
+    const stillTooFast = await callCoord(env, '/v1/admin/coord/budget/reserve', {
+      runnerId: 'd1-runner-1',
+      expectedEpoch: 8,
+      endpoint: '/indices',
+      requestId: 'req-too-fast-999',
+    });
+    expect(stillTooFast.status).toBe(429);
+    expect(((await stillTooFast.json()) as any).retryAfterMs).toBe(1);
+
     // Stale epoch reservation MUST fail (409 LEASE_CONFLICT)
+    vi.setSystemTime(now + 1000);
     const staleResv = await callCoord(env, '/v1/admin/coord/budget/reserve', {
       runnerId: 'd1-runner-1',
       expectedEpoch: 7,
@@ -366,7 +393,7 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     expect(staleResv.status).toBe(409);
     expect(((await staleResv.json()) as any).error).toBe('LEASE_CONFLICT');
 
-    // Reserve 250th request
+    // Reserve 250th request after 1000ms spacing window
     const r250 = await callCoord(env, '/v1/admin/coord/budget/reserve', {
       runnerId: 'd1-runner-1',
       expectedEpoch: 8,
@@ -387,6 +414,7 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     });
     expect(r251.status).toBe(429);
     expect(((await r251.json()) as any).error).toBe('BUDGET_EXCEEDED');
+    vi.useRealTimers();
 
     // Monotonic cooldown update: long cooldown followed by short cooldown MUST NOT shorten it
     const longCd = await callCoord(env, '/v1/admin/coord/cooldown', {
@@ -566,5 +594,188 @@ describe('D1 Versioned Migrations & Shared Coordination Cutover (M3-02)', () => 
     expect(hashAfterRb.status).toBe(409);
     const cdAfterRb = await callCoord(env, '/v1/admin/coord/cooldown', { cooldownSeconds: 10 });
     expect(cdAfterRb.status).toBe(409);
+  });
+
+  it('blocks reused cutover IDs, stale rollbacks, and incomplete/conflicting imports without partial writes', async () => {
+    const { db } = await makeMigratedDb();
+    const env = makeEnv(db);
+    const now = Date.now();
+
+    // Freeze cutover-1 -> rollback cutover-1 -> idempotent rollback OK (no duplicate audit row)
+    expect((await callCoord(env, '/v1/admin/coord/cutover', { action: 'freeze', cutoverId: 'cutover-1' })).status).toBe(200);
+    const rb1 = await callCoord(env, '/v1/admin/coord/cutover', { action: 'rollback', cutoverId: 'cutover-1' });
+    expect(rb1.status).toBe(200);
+    const rb1Again = await callCoord(env, '/v1/admin/coord/cutover', { action: 'rollback', cutoverId: 'cutover-1' });
+    expect(rb1Again.status).toBe(200);
+    expect(((await rb1Again.json()) as any).idempotent).toBe(true);
+    const rbLogs = await db
+      .prepare("SELECT action FROM coordination_cutover_log WHERE cutover_id = 'cutover-1'")
+      .all();
+    expect(rbLogs.results?.length).toBe(2); // FREEZE + single ROLLBACK
+
+    // Reusing cutover-1 MUST fail closed
+    const reuseFreeze = await callCoord(env, '/v1/admin/coord/cutover', { action: 'freeze', cutoverId: 'cutover-1' });
+    expect(reuseFreeze.status).toBe(409);
+    expect(((await reuseFreeze.json()) as any).error).toBe('CUTOVER_CONFLICT');
+
+    // Start cutover-2; stale fields cleared and stale rollback naming cutover-1 MUST NOT affect cutover-2
+    expect((await callCoord(env, '/v1/admin/coord/cutover', { action: 'freeze', cutoverId: 'cutover-2' })).status).toBe(200);
+    const staleRb = await callCoord(env, '/v1/admin/coord/cutover', { action: 'rollback', cutoverId: 'cutover-1' });
+    expect(staleRb.status).toBe(409);
+    expect(((await staleRb.json()) as any).error).toBe('CUTOVER_CONFLICT');
+    const stateMid = await db
+      .prepare(
+        'SELECT authority_mode, cutover_id, cutover_source_sha, cutover_completed_at_utc, rollback_reason FROM coordination_state WHERE id = 1'
+      )
+      .first<any>();
+    expect(stateMid.authority_mode).toBe('FROZEN_FOR_CUTOVER');
+    expect(stateMid.cutover_id).toBe('cutover-2');
+    expect(stateMid.cutover_source_sha).toBeNull();
+    expect(stateMid.cutover_completed_at_utc).toBeNull();
+    expect(stateMid.rollback_reason).toBeNull();
+
+    // Conflicting duplicate entry within import payload fails closed (400)
+    const dupTs = new Date(now - 60_000).toISOString();
+    const dupRes = await callCoord(env, '/v1/admin/coord/cutover', {
+      action: 'import',
+      cutoverId: 'cutover-2',
+      sourceSha: 'sha-dup',
+      state: {
+        history: [
+          { request_id: 'dup-1', timestamp: dupTs, endpoint: '/a', runner_id: 'r1' },
+          { request_id: 'dup-1', timestamp: dupTs, endpoint: '/b', runner_id: 'r1' },
+        ],
+        lease_epoch: 0,
+      },
+    });
+    expect(dupRes.status).toBe(400);
+    expect(((await dupRes.json()) as any).error).toBe('DUPLICATE_REQUEST_KEY_CONFLICT');
+
+    // Pre-existing >24h row with conflicting endpoint also fails closed before batch
+    const expiredMs = now - 25 * 3600_000;
+    await db
+      .prepare(
+        `INSERT INTO upstream_request_history (request_key, request_id, requested_at_utc, requested_at_ms, endpoint, runner_id, status, created_at_utc)
+         VALUES ('id:old-conflict', 'old-conflict', ?, ?, '/old-25h', 'r1', 'RESERVED', ?)`
+      )
+      .bind(new Date(expiredMs).toISOString(), expiredMs, new Date(now).toISOString())
+      .run();
+    const expiredConflict = await callCoord(env, '/v1/admin/coord/cutover', {
+      action: 'import',
+      cutoverId: 'cutover-2',
+      sourceSha: 'sha-old-conflict',
+      state: {
+        history: [
+          { request_id: 'old-conflict', timestamp: new Date(now - 60_000).toISOString(), endpoint: '/new-endpoint', runner_id: 'r1' },
+        ],
+        lease_epoch: 0,
+      },
+    });
+    expect(expiredConflict.status).toBe(409);
+    expect(((await expiredConflict.json()) as any).error).toBe('CUTOVER_CONFLICT');
+
+    // Pre-existing row with conflicting endpoint MUST fail closed with 409 and write NO partial hashes/pending cycles
+    const existingMs = now - 120_000;
+    await db
+      .prepare(
+        `INSERT INTO upstream_request_history (request_key, request_id, requested_at_utc, requested_at_ms, endpoint, runner_id, status, created_at_utc)
+         VALUES ('id:conflict-1', 'conflict-1', ?, ?, '/old-endpoint', 'r1', 'RESERVED', ?)`
+      )
+      .bind(new Date(existingMs).toISOString(), existingMs, new Date(now).toISOString())
+      .run();
+    const conflictImp = await callCoord(env, '/v1/admin/coord/cutover', {
+      action: 'import',
+      cutoverId: 'cutover-2',
+      sourceSha: 'sha-conflict',
+      state: {
+        history: [
+          { request_id: 'conflict-1', timestamp: new Date(existingMs).toISOString(), endpoint: '/new-endpoint', runner_id: 'r1' },
+        ],
+        lease_epoch: 0,
+        snapshot_hashes: { 'should-not-write': 'deadbeef' },
+        pending_cycles: { 'cycle-should-not-write': { step: 'NONE' } },
+      },
+    });
+    expect(conflictImp.status).toBe(409);
+    expect(((await conflictImp.json()) as any).error).toBe('CUTOVER_CONFLICT');
+    const partialHashes = await db.prepare('SELECT COUNT(*) AS cnt FROM coordination_hashes').first<{ cnt: number }>();
+    const partialCycles = await db.prepare('SELECT COUNT(*) AS cnt FROM coordination_pending_cycles').first<{ cnt: number }>();
+    expect(partialHashes?.cnt).toBe(0);
+    expect(partialCycles?.cnt).toBe(0);
+
+    // True TOCTOU race right before db.batch() MUST roll back ALL partial history/hash/cycle/state/audit writes
+    const realBatch = db.batch.bind(db);
+    let injected = false;
+    const racingDb = Object.create(db) as D1Database;
+    racingDb.batch = (async <T = unknown>(stmts: D1PreparedStatement[]) => {
+      if (!injected && stmts.length > 4) {
+        injected = true;
+        await db
+          .prepare(
+            `INSERT INTO upstream_request_history (request_key, request_id, requested_at_utc, requested_at_ms, endpoint, runner_id, status, created_at_utc)
+             VALUES ('id:race-conflict', 'race-conflict', ?, ?, '/winner-endpoint', 'r-race', 'RESERVED', ?)`
+          )
+          .bind(new Date(existingMs).toISOString(), existingMs, new Date(now).toISOString())
+          .run();
+      }
+      return realBatch<T>(stmts);
+    }) as D1Database['batch'];
+    const raceImp = await callCoord(makeEnv(racingDb), '/v1/admin/coord/cutover', {
+      action: 'import',
+      cutoverId: 'cutover-2',
+      sourceSha: 'sha-race',
+      state: {
+        history: [
+          { request_id: 'conflict-1', timestamp: new Date(existingMs).toISOString(), endpoint: '/old-endpoint', runner_id: 'r1' },
+          { request_id: 'valid-before-race', timestamp: new Date(existingMs).toISOString(), endpoint: '/ok', runner_id: 'r1' },
+          { request_id: 'race-conflict', timestamp: new Date(existingMs).toISOString(), endpoint: '/loser-endpoint', runner_id: 'r1' },
+        ],
+        lease_epoch: 9,
+        snapshot_hashes: { 'race-hash': 'should-rollback' },
+        pending_cycles: { 'race-cycle': { step: 'ROLLBACK' } },
+      },
+    });
+    expect(injected).toBe(true);
+    expect(raceImp.status).toBe(409);
+    expect(((await raceImp.json()) as any).error).toBe('CUTOVER_CONFLICT');
+    expect(
+      await db.prepare("SELECT COUNT(*) AS cnt FROM upstream_request_history WHERE request_key = 'id:valid-before-race'").first<{ cnt: number }>()
+    ).toEqual({ cnt: 0 });
+    expect(await db.prepare('SELECT COUNT(*) AS cnt FROM coordination_hashes').first<{ cnt: number }>()).toEqual({ cnt: 0 });
+    expect(await db.prepare('SELECT COUNT(*) AS cnt FROM coordination_pending_cycles').first<{ cnt: number }>()).toEqual({ cnt: 0 });
+    expect(
+      await db.prepare("SELECT COUNT(*) AS cnt FROM coordination_cutover_log WHERE cutover_id = 'cutover-2' AND action = 'IMPORT'").first<{ cnt: number }>()
+    ).toEqual({ cnt: 0 });
+    const afterRaceState = await db.prepare('SELECT cutover_source_sha, lease_epoch FROM coordination_state WHERE id = 1').first<any>();
+    expect(afterRaceState.cutover_source_sha).toBeNull();
+    expect(afterRaceState.lease_epoch).toBe(0);
+
+    // Activate MUST fail closed without a matching IMPORT audit log row
+    await db.prepare("UPDATE coordination_state SET cutover_source_sha = 'forged-sha' WHERE id = 1").run();
+    const actIncomplete = await callCoord(env, '/v1/admin/coord/cutover', { action: 'activate', cutoverId: 'cutover-2' });
+    expect(actIncomplete.status).toBe(409);
+    expect(((await actIncomplete.json()) as any).error).toBe('IMPORT_REQUIRED');
+
+    // Valid import matching existing row succeeds, then activate succeeds, then stale rollback still fails
+    const validImp = await callCoord(env, '/v1/admin/coord/cutover', {
+      action: 'import',
+      cutoverId: 'cutover-2',
+      sourceSha: 'sha-valid-2',
+      state: {
+        history: [
+          { request_id: 'conflict-1', timestamp: new Date(existingMs).toISOString(), endpoint: '/old-endpoint', runner_id: 'r1' },
+          { request_id: 'race-conflict', timestamp: new Date(existingMs).toISOString(), endpoint: '/winner-endpoint', runner_id: 'r-race' },
+        ],
+        lease_epoch: 4,
+      },
+    });
+    expect(validImp.status).toBe(200);
+    const actOk = await callCoord(env, '/v1/admin/coord/cutover', { action: 'activate', cutoverId: 'cutover-2' });
+    expect(actOk.status).toBe(200);
+    const staleRbActive = await callCoord(env, '/v1/admin/coord/cutover', { action: 'rollback', cutoverId: 'cutover-1' });
+    expect(staleRbActive.status).toBe(409);
+    const stateAfter = await db.prepare('SELECT authority_mode, cutover_id FROM coordination_state WHERE id = 1').first<any>();
+    expect(stateAfter.authority_mode).toBe('D1_ACTIVE');
+    expect(stateAfter.cutover_id).toBe('cutover-2');
   });
 });

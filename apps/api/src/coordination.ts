@@ -1093,7 +1093,15 @@ export async function executeCutoverActionD1(
       runnerId: string;
       status: string;
     }> = [];
-    const seenKeys = new Set<string>();
+    const seenEntries = new Map<string, {
+      requestKey: string;
+      requestId: string | null;
+      timestampIso: string;
+      timestampMs: number;
+      endpoint: string;
+      runnerId: string;
+      status: string;
+    }>();
 
     for (const item of rawHistory) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -1114,17 +1122,85 @@ export async function executeCutoverActionD1(
       const runnerId = runnerIdRaw.trim();
       const timestampIso = new Date(tsMs).toISOString();
       const requestKey = buildRequestKey({ request_id: reqId, timestamp: timestampIso, endpoint, runner_id: runnerId });
-      if (seenKeys.has(requestKey)) continue;
-      seenKeys.add(requestKey);
-      activeImported.push({ requestKey, requestId: reqId, timestampIso, timestampMs: tsMs, endpoint, runnerId, status });
+      const prev = seenEntries.get(requestKey);
+      if (prev) {
+        if (
+          prev.timestampMs !== tsMs || prev.endpoint !== endpoint || prev.runnerId !== runnerId || prev.status !== status
+        ) {
+          return {
+            ok: false,
+            status: 400,
+            body: {
+              error: 'DUPLICATE_REQUEST_KEY_CONFLICT',
+              reason: `Import history contains conflicting entries for request key ${requestKey}`,
+            },
+          };
+        }
+        continue;
+      }
+      const parsedEntry = { requestKey, requestId: reqId, timestampIso, timestampMs: tsMs, endpoint, runnerId, status };
+      seenEntries.set(requestKey, parsedEntry);
+      activeImported.push(parsedEntry);
     }
 
-    // Pre-check downgrade & limit before constructing batch
-    const existingActiveRes = await db
-      .prepare('SELECT request_key FROM upstream_request_history WHERE requested_at_ms >= ?')
-      .bind(cutoffMs)
-      .all<{ request_key: string }>();
-    const existingKeys = new Set((existingActiveRes.results || []).map((r) => r.request_key));
+    const seenKeys = new Set(seenEntries.keys());
+
+    // Pre-check downgrade, conflicting existing entries, & limit before constructing batch
+    const importKeysJson = JSON.stringify([...seenKeys]);
+    const existingRowsRes =
+      activeImported.length > 0
+        ? await db
+            .prepare(
+              `SELECT request_key, requested_at_ms, endpoint, runner_id, status
+               FROM upstream_request_history
+               WHERE requested_at_ms >= ? OR request_key IN (SELECT value FROM json_each(?))`
+            )
+            .bind(cutoffMs, importKeysJson)
+            .all<{
+              request_key: string;
+              requested_at_ms: number;
+              endpoint: string;
+              runner_id: string;
+              status: string;
+            }>()
+        : await db
+            .prepare(
+              `SELECT request_key, requested_at_ms, endpoint, runner_id, status
+               FROM upstream_request_history
+               WHERE requested_at_ms >= ?`
+            )
+            .bind(cutoffMs)
+            .all<{
+              request_key: string;
+              requested_at_ms: number;
+              endpoint: string;
+              runner_id: string;
+              status: string;
+            }>();
+    const existingRows = existingRowsRes.results || [];
+    const existingByKey = new Map(existingRows.map((r) => [r.request_key, r]));
+    for (const entry of activeImported) {
+      const existing = existingByKey.get(entry.requestKey);
+      if (
+        existing &&
+        (existing.requested_at_ms !== entry.timestampMs ||
+          existing.endpoint !== entry.endpoint ||
+          existing.runner_id !== entry.runnerId ||
+          existing.status !== entry.status)
+      ) {
+        return {
+          ok: false,
+          status: 409,
+          body: {
+            error: 'CUTOVER_CONFLICT',
+            reason: `Import entry conflicts with existing upstream_request_history row for ${entry.requestKey}`,
+          },
+        };
+      }
+    }
+    const existingKeys = new Set(
+      existingRows.filter((r) => r.requested_at_ms >= cutoffMs).map((r) => r.request_key)
+    );
     const mergedCount = new Set([...existingKeys, ...seenKeys]).size;
 
     if (mergedCount > current.daily_limit) {
@@ -1377,7 +1453,35 @@ export async function executeCutoverActionD1(
         .bind(cutoverId, cutoffMs, note, nowIso, cutoverId)
     );
 
-    const results = await db.batch(stmts);
+    // Abort and roll back the ENTIRE db.batch() transaction (including earlier history/hash/cycle
+    // inserts) if the guarded state update or IMPORT audit insert did not affect exactly 1 row.
+    // Zero-row UPDATE/INSERT statements alone do NOT trigger rollback in SQLite or Cloudflare D1.
+    stmts.push(
+      db.prepare(
+        `INSERT INTO coordination_state (
+           id, authority_mode, daily_limit, lease_epoch, circuit_breaker_tripped, updated_at_utc
+         )
+         SELECT 2, 'INVALID', 0, -1, 0, '' WHERE changes() != 1`
+      )
+    );
+
+    let results: D1Result<unknown>[];
+    try {
+      results = await db.batch(stmts);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/CHECK constraint|SQLITE_CONSTRAINT_CHECK/i.test(msg)) {
+        return {
+          ok: false,
+          status: 409,
+          body: {
+            error: 'CUTOVER_CONFLICT',
+            reason: 'Cutover state changed or an active reservation conflicted during import; entire batch rolled back',
+          },
+        };
+      }
+      throw err;
+    }
     if ((results[updateStateIdx].meta?.changes ?? 0) !== 1) {
       return {
         ok: false,

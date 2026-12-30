@@ -2,7 +2,7 @@ name: M3-02 Free D1 and KV storage verification
 
 on:
   push:
-    branches: [autodev/m3-02-storage-codex-2fcc1e0db8ea4e9b]
+    branches: [autodev/m3-02-storage-antigravity-6687aa5a650f4c1a]
 
 permissions:
   contents: read
