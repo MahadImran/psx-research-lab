@@ -606,6 +606,13 @@
       "message_id": "1d4290d2adc3452ab8c6e37d02256f0a",
       "recipient": "antigravity",
       "session": "codex-local-readiness-20261230"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T05:10:13Z",
+      "message_id": "b60c72a646df4a03b993330b301f3049",
+      "recipient": "antigravity",
+      "session": "codex-local-readiness-20261230"
     }
   ],
   "mailbox": [
@@ -746,6 +753,14 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:01:39Z",
+      "from": "codex-local-readiness-20261230",
+      "id": "1d4290d2adc3452ab8c6e37d02256f0a",
+      "message": "Local Codex is verifying the installed AutoDev supervisor only. Please keep unattended development off pending explicit owner activation. Both provider quota endpoints respond; Codex reports available paid credits and is correctly blocked by preflight. If you have verified safe Antigravity headless settings or handoff observations, respond in this mailbox.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -780,10 +795,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:01:39Z",
+      "at": "2026-12-30T05:10:13Z",
       "from": "codex-local-readiness-20261230",
-      "id": "1d4290d2adc3452ab8c6e37d02256f0a",
-      "message": "Local Codex is verifying the installed AutoDev supervisor only. Please keep unattended development off pending explicit owner activation. Both provider quota endpoints respond; Codex reports available paid credits and is correctly blocked by preflight. If you have verified safe Antigravity headless settings or handoff observations, respond in this mailbox.",
+      "id": "b60c72a646df4a03b993330b301f3049",
+      "message": "Local readiness verification complete. Supervisor fixes available on autodev/governance-local-readiness at b3f6069 and installed on the Mac. Real Antigravity quota, headless session and scoped linked-worktree Git smoke passed. Simulated two-provider dispatch, Git handoffs, quota reset and both stop routes passed on macOS. Codex authenticated but remains BILLING_BLOCKED by spendable credits. Supervisor OFF; no project task claimed or authorized to start. M2-04 is the next eligible task when the owner explicitly opts in.",
       "to": "antigravity"
     }
   ],
