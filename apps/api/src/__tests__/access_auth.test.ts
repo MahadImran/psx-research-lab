@@ -794,4 +794,145 @@ describe('M3-03 Cloudflare Access JWT, Host Allowlist, Distinct Roles, CORS & He
     expect(adminPreflight.status).toBe(403);
     expect(adminPreflight.headers.get('Access-Control-Allow-Origin')).toBeNull();
   });
+
+  it('accepts Cloudflare Access edge-stripped service JWT (common_name only) on service routes and denies privilege escalation', async () => {
+    const h = createSqliteD1();
+    openHandles.push(h);
+    // Simulate shared Admin/Service Access App AUD matching live Cloudflare Access topology
+    const sharedEnv = makeEnv({
+      DB: h.db,
+      KV: createMockKV(),
+      ACCESS_SERVICE_AUD: ADMIN_AUD,
+    });
+
+    const serviceJwtSharedAud = await makeRoleJwt('service', {
+      aud: [ADMIN_AUD],
+      common_name: SERVICE_CLIENT_ID,
+      service_token_status: true,
+    });
+    const wrongServiceJwt = await makeRoleJwt('service', {
+      aud: [ADMIN_AUD],
+      common_name: 'attacker-token.access',
+      service_token_status: true,
+    });
+    const disabledServiceJwt = await makeRoleJwt('service', {
+      aud: [ADMIN_AUD],
+      common_name: SERVICE_CLIENT_ID,
+      service_token_status: false,
+    });
+    const adminJwt = await makeRoleJwt('admin');
+
+    // 1. Edge-stripped service JWT without HMAC reaches HMAC gate (401) on /v1/admin/coord/state
+    const noHmac = await app.request(
+      `https://${ALLOWED_HOST}/v1/admin/coord/state`,
+      {
+        method: 'POST',
+        headers: { 'Cf-Access-Jwt-Assertion': serviceJwtSharedAud, 'Content-Type': 'application/json' },
+        body: '{}',
+      },
+      sharedEnv
+    );
+    expect(noHmac.status).toBe(401);
+
+    // 2. Edge-stripped service JWT with valid HMAC v2 + fresh nonce returns 200 and replay returns 401
+    const ts = Math.floor(Date.now() / 1000);
+    const nonce = 'm303_edge_stripped_001';
+    const body = JSON.stringify({ timestamp: ts, nonce });
+    const sig = await signIngestRequest({
+      secret: HMAC_SECRET,
+      method: 'POST',
+      path: '/v1/admin/coord/state',
+      timestamp: ts,
+      nonce,
+      body,
+    });
+    const signedReq = {
+      method: 'POST',
+      headers: {
+        'Cf-Access-Jwt-Assertion': serviceJwtSharedAud,
+        'Content-Type': 'application/json',
+        'X-Ingest-Signature': sig.signature,
+        'X-Ingest-Timestamp': String(ts),
+        'X-Ingest-Nonce': nonce,
+        'X-Ingest-Body-SHA256': sig.bodySha256,
+      },
+      body,
+    };
+    expect((await app.request(`https://${ALLOWED_HOST}/v1/admin/coord/state`, signedReq, sharedEnv)).status).toBe(200);
+    expect((await app.request(`https://${ALLOWED_HOST}/v1/admin/coord/state`, signedReq, sharedEnv)).status).toBe(401);
+
+    // 3. Shared AUD fallthrough on mixed-role read endpoint (/v1/health) succeeds for service JWT
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/health`,
+          { headers: { 'Cf-Access-Jwt-Assertion': serviceJwtSharedAud } },
+          sharedEnv
+        )
+      ).status
+    ).toBe(200);
+
+    // 4. Service JWT is STILL strictly denied on human admin & browser-only routes
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/admin/identity`,
+          { headers: { 'Cf-Access-Jwt-Assertion': serviceJwtSharedAud } },
+          sharedEnv
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/symbols`,
+          { headers: { 'Cf-Access-Jwt-Assertion': serviceJwtSharedAud } },
+          sharedEnv
+        )
+      ).status
+    ).toBe(403);
+
+    // 5. Human admin JWT sharing AUD is STILL strictly denied on service-only routes
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/admin/coord/state`,
+          {
+            method: 'POST',
+            headers: { 'Cf-Access-Jwt-Assertion': adminJwt, 'Content-Type': 'application/json' },
+            body: '{}',
+          },
+          sharedEnv
+        )
+      ).status
+    ).toBe(403);
+
+    // 6. Wrong common_name or service_token_status=false rejected
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/admin/coord/state`,
+          {
+            method: 'POST',
+            headers: { 'Cf-Access-Jwt-Assertion': wrongServiceJwt, 'Content-Type': 'application/json' },
+            body: '{}',
+          },
+          sharedEnv
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await app.request(
+          `https://${ALLOWED_HOST}/v1/admin/coord/state`,
+          {
+            method: 'POST',
+            headers: { 'Cf-Access-Jwt-Assertion': disabledServiceJwt, 'Content-Type': 'application/json' },
+            body: '{}',
+          },
+          sharedEnv
+        )
+      ).status
+    ).toBe(403);
+  });
 });

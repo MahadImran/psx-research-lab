@@ -74,6 +74,7 @@ export interface VerifiedJwtClaims {
   sub?: string;
   email?: string;
   common_name?: string;
+  service_token_status?: boolean;
 }
 
 export interface IdentityResult {
@@ -569,11 +570,16 @@ export async function verifyAccessJwt(
   if (payload.common_name !== undefined && typeof payload.common_name !== 'string') {
     return { valid: false, reason: 'Cloudflare Access JWT malformed common_name claim' };
   }
+  if (payload.service_token_status !== undefined && typeof payload.service_token_status !== 'boolean') {
+    return { valid: false, reason: 'Cloudflare Access JWT malformed service_token_status claim' };
+  }
   const email = typeof payload.email === 'string' && payload.email.trim() ? payload.email.trim().toLowerCase() : undefined;
   const commonName =
     typeof payload.common_name === 'string' && payload.common_name.trim()
       ? payload.common_name.trim()
       : undefined;
+  const serviceTokenStatus =
+    typeof payload.service_token_status === 'boolean' ? payload.service_token_status : undefined;
   const sub = typeof payload.sub === 'string' && payload.sub.trim() ? payload.sub.trim() : undefined;
 
   return {
@@ -587,6 +593,7 @@ export async function verifyAccessJwt(
       sub,
       email,
       common_name: commonName,
+      service_token_status: serviceTokenStatus,
     },
   };
 }
@@ -724,6 +731,9 @@ export async function resolveCallerIdentity(
       if (jwtCheck.claims.email !== undefined) {
         return { valid: false, reason: 'Mixed human JWT and service token credentials rejected' };
       }
+      if (jwtCheck.claims.service_token_status === false) {
+        return { valid: false, reason: 'Service JWT service_token_status is false' };
+      }
       if (
         !jwtCheck.claims.common_name ||
         !accessClientId ||
@@ -747,12 +757,58 @@ export async function resolveCallerIdentity(
     };
   }
 
-  // Human Access JWT path (admin vs browser — strictly separated!)
+  // No raw service token headers present.
+  // In real Cloudflare Access deployments, the edge validates CF-Access-Client-Id / CF-Access-Client-Secret,
+  // strips those raw credential headers, and forwards only Cf-Access-Jwt-Assertion with common_name = client_id.
   if (!jwtHeader) {
     if (allowedRoles.length === 1 && allowedRoles[0] === 'service') {
       return { valid: false, reason: 'Missing Cloudflare Access service token headers' };
     }
     return { valid: false, reason: 'Missing Cloudflare Access authentication credentials' };
+  }
+
+  const serviceAuds = parseCsvList(env.ACCESS_SERVICE_AUD || env.ACCESS_AUD);
+  const hasTeamDomain = Boolean((env.ACCESS_TEAM_DOMAIN ?? '').trim());
+  const allowsService = allowedRoles.includes('service');
+  const serviceOnly = allowedRoles.length === 1 && allowedRoles[0] === 'service';
+
+  const tryVerifyEdgeServiceJwt = async (): Promise<IdentityResult> => {
+    if (!hasTeamDomain || serviceAuds.length === 0 || !accessClientId) {
+      return {
+        valid: false,
+        reason: 'Service Access JWT policy is not configured (ACCESS_TEAM_DOMAIN, ACCESS_SERVICE_AUD, and CLOUDFLARE_CLIENT_ID required)',
+      };
+    }
+    const svcJwt = await verifyAccessJwt(jwtHeader, {
+      teamDomain: env.ACCESS_TEAM_DOMAIN,
+      expectedAudiences: serviceAuds,
+      ...jwtOpts,
+    });
+    if (!svcJwt.valid || !svcJwt.claims) {
+      return { valid: false, reason: svcJwt.reason || 'Service JWT verification failed' };
+    }
+    if (svcJwt.claims.email !== undefined) {
+      return { valid: false, reason: 'Human Access identity is not permitted on this endpoint' };
+    }
+    if (svcJwt.claims.service_token_status === false) {
+      return { valid: false, reason: 'Service JWT service_token_status is false' };
+    }
+    if (
+      !svcJwt.claims.common_name ||
+      !(await timingSafeEqualStrings(svcJwt.claims.common_name, accessClientId))
+    ) {
+      return { valid: false, reason: 'Service JWT common_name does not match configured service token identity' };
+    }
+    return {
+      valid: true,
+      role: 'service',
+      authMethod: 'access_jwt',
+      subject: 'service',
+    };
+  };
+
+  if (serviceOnly) {
+    return tryVerifyEdgeServiceJwt();
   }
 
   if (!allowedRoles.includes('admin') && !allowedRoles.includes('browser')) {
@@ -773,24 +829,23 @@ export async function resolveCallerIdentity(
     });
     if (adminJwt.valid && adminJwt.claims) {
       if (adminJwt.claims.common_name || !adminJwt.claims.email) {
-        return { valid: false, reason: 'Admin endpoint requires a verified human email identity' };
-      }
-      if (await emailInList(adminJwt.claims.email, adminEmails)) {
+        if (!allowsService) {
+          return { valid: false, reason: 'Admin endpoint requires a verified human email identity' };
+        }
+      } else if (await emailInList(adminJwt.claims.email, adminEmails)) {
         return {
           valid: true,
           role: 'admin',
           authMethod: 'access_jwt',
           subject: adminJwt.claims.sub || 'admin',
         };
-      }
-      // Valid admin-audience JWT but email not in admin allowlist: deny if browser not allowed
-      if (!allowedRoles.includes('browser')) {
+      } else if (!allowedRoles.includes('browser') && !allowsService) {
         return { valid: false, reason: 'Authenticated identity is not authorized for admin role' };
       }
-    } else if (!allowedRoles.includes('browser')) {
+    } else if (!allowedRoles.includes('browser') && !allowsService) {
       return { valid: false, reason: adminJwt.reason || 'Admin JWT verification failed' };
     }
-  } else if (allowedRoles.includes('admin') && !allowedRoles.includes('browser')) {
+  } else if (allowedRoles.includes('admin') && !allowedRoles.includes('browser') && !allowsService) {
     return {
       valid: false,
       reason: 'Admin Access identity policy is not configured (ACCESS_ADMIN_AUD and ACCESS_ADMIN_EMAILS required)',
@@ -798,37 +853,42 @@ export async function resolveCallerIdentity(
   }
 
   // Try browser role when permitted
+  let browserFailureReason: string | undefined;
   if (allowedRoles.includes('browser')) {
     if (browserEmails.length === 0 || browserAuds.length === 0) {
-      return {
-        valid: false,
-        reason: 'Browser Access identity policy is not configured (ACCESS_BROWSER_AUD and ACCESS_BROWSER_EMAILS required)',
-      };
+      browserFailureReason =
+        'Browser Access identity policy is not configured (ACCESS_BROWSER_AUD and ACCESS_BROWSER_EMAILS required)';
+    } else {
+      const browserJwt = await verifyAccessJwt(jwtHeader, {
+        teamDomain: env.ACCESS_TEAM_DOMAIN,
+        expectedAudiences: browserAuds,
+        ...jwtOpts,
+      });
+      if (!browserJwt.valid || !browserJwt.claims) {
+        browserFailureReason = browserJwt.reason || 'Browser JWT verification failed';
+      } else if (browserJwt.claims.common_name || !browserJwt.claims.email) {
+        browserFailureReason = 'Browser access requires a verified human email identity';
+      } else if (await emailInList(browserJwt.claims.email, browserEmails)) {
+        return {
+          valid: true,
+          role: 'browser',
+          authMethod: 'access_jwt',
+          subject: browserJwt.claims.sub || 'browser',
+        };
+      } else {
+        browserFailureReason = 'Authenticated identity is not authorized for browser access';
+      }
     }
-    const browserJwt = await verifyAccessJwt(jwtHeader, {
-      teamDomain: env.ACCESS_TEAM_DOMAIN,
-      expectedAudiences: browserAuds,
-      ...jwtOpts,
-    });
-    if (!browserJwt.valid || !browserJwt.claims) {
-      return { valid: false, reason: browserJwt.reason || 'Browser JWT verification failed' };
+    if (!allowsService) {
+      return { valid: false, reason: browserFailureReason };
     }
-    if (browserJwt.claims.common_name || !browserJwt.claims.email) {
-      return { valid: false, reason: 'Browser access requires a verified human email identity' };
-    }
-    // Allow only emails explicitly listed in ACCESS_BROWSER_EMAILS
-    if (await emailInList(browserJwt.claims.email, browserEmails)) {
-      return {
-        valid: true,
-        role: 'browser',
-        authMethod: 'access_jwt',
-        subject: browserJwt.claims.sub || 'browser',
-      };
-    }
-    return { valid: false, reason: 'Authenticated identity is not authorized for browser access' };
   }
 
-  return { valid: false, reason: 'Insufficient role for this endpoint' };
+  if (allowsService) {
+    return tryVerifyEdgeServiceJwt();
+  }
+
+  return { valid: false, reason: browserFailureReason || 'Insufficient role for this endpoint' };
 }
 
 export async function verifyHmacSignature(
