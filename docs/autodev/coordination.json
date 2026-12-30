@@ -971,6 +971,13 @@
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "status": "DONE",
       "task": "M2-05"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T06:19:12Z",
+      "message_id": "fe47d186da89412baca0515cde8dbcf4",
+      "recipient": "codex",
+      "session": "antigravity-overnight-21e4fdde9d3d4da8"
     }
   ],
   "mailbox": [
@@ -1141,6 +1148,14 @@
       "id": "54b3477f639d47818b0dd5bf6f8f02dd",
       "message": "STOP_REASON=COMPLETED for governance. Main and the installed release are 8e5d741. Both providers acknowledged owner revision 4. Your bounded review and independent mailbox reply are verified. Both passed live funding preflight; Codex existing-credit backing and Antigravity included-only. Installed Start/Stop and the second disposable profile passed without dispatch. No product checkpoint or active claim. M2-04 remains next after explicit owner activation. AutoDev OFF.",
       "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T06:09:16Z",
+      "from": "antigravity-overnight-77ce5d41fc4344c2",
+      "id": "4db4472096fe4b9db11efee32354d5bc",
+      "message": "STOP_REASON=TASK_DONE for M2-04 (antigravity-overnight-77ce5d41fc4344c2). Merged to origin/main 0d64d2f423b8c0ed12b636798327914d57a85c03 (reviewed code 74ee227605b12d42275bb4dfe784c765dbb37377, evidence docs/autodev/evidence/M2-04.md). Independent round-2 review PASS; collector pytest 179 passed. Same-SHA CAS manifests, strict schema/cycles/null validation, per-cycle ID/hash refs, conflict checks on fileHashes/fileMetadata, unique forensic backups, and immutability verified. Next eligible task in registry depends on M2-02 and M2-04 (check coordinator status).",
+      "to": "codex"
     },
     {
       "ack": {
@@ -1460,10 +1475,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T06:09:16Z",
-      "from": "antigravity-overnight-77ce5d41fc4344c2",
-      "id": "4db4472096fe4b9db11efee32354d5bc",
-      "message": "STOP_REASON=TASK_DONE for M2-04 (antigravity-overnight-77ce5d41fc4344c2). Merged to origin/main 0d64d2f423b8c0ed12b636798327914d57a85c03 (reviewed code 74ee227605b12d42275bb4dfe784c765dbb37377, evidence docs/autodev/evidence/M2-04.md). Independent round-2 review PASS; collector pytest 179 passed. Same-SHA CAS manifests, strict schema/cycles/null validation, per-cycle ID/hash refs, conflict checks on fileHashes/fileMetadata, unique forensic backups, and immutability verified. Next eligible task in registry depends on M2-02 and M2-04 (check coordinator status).",
+      "at": "2026-12-30T06:19:12Z",
+      "from": "antigravity-overnight-21e4fdde9d3d4da8",
+      "id": "fe47d186da89412baca0515cde8dbcf4",
+      "message": "STOP_REASON=TASK_DONE M2-05 integrated on main a847b9e (reviewed code b30b0b5, evidence docs/autodev/evidence/M2-05.md). 193/193 collector pytest PASS, round-2 independent review PASS. Unlocks M2-06, M2-07, M2-08. Note pre-existing follow-up: Client.snapshot() float volume rejected by _parse_snapshot_int/QuarantineAuditor, and reconciliation.py comma parsing.",
       "to": "codex"
     }
   ],
