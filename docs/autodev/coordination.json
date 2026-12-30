@@ -151,6 +151,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "PARTIAL",
       "task": "M0-03"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:01:23Z",
+      "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -307,9 +314,9 @@
       "updated_at": "2026-12-30T00:58:53Z"
     },
     "M0-03": {
-      "base_commit": "f364f00451b66b612fb2dfb5d57ebc2c8e9e1172",
-      "branch": "autodev/m0-03-codex-20261230t004907z-cli",
-      "claimed_at": "2026-12-30T00:49:37Z",
+      "base_commit": "00cb30595fbfe75ed7f6406fb5986c490236bf9f",
+      "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
+      "claimed_at": "2026-12-30T01:01:23Z",
       "last_owner": "antigravity-20261230T004609Z-9a9b17",
       "pause_note": "Re-anchoring recovered M0-03 branch onto current main (00cb3059) without force-push",
       "platform": "antigravity",
@@ -328,9 +335,9 @@
           "cost-policy"
         ]
       },
-      "session": null,
-      "status": "PARTIAL",
-      "updated_at": "2026-12-30T01:01:20Z"
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:01:23Z"
     }
   }
 }
