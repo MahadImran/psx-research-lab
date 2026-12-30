@@ -1251,6 +1251,13 @@
       "branch": "autodev/m2-12-antigravity-overnight-33f71793d31c40f3",
       "session": "antigravity-overnight-33f71793d31c40f3",
       "task": "M2-12"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T09:43:38Z",
+      "session": "antigravity-overnight-33f71793d31c40f3",
+      "status": "IN_PROGRESS",
+      "task": "M2-12"
     }
   ],
   "mailbox": [
@@ -2723,10 +2730,16 @@
     "M2-12": {
       "base_commit": "d591cf78873bcc2334b13773299cade40b1b569e",
       "branch": "autodev/m2-12-antigravity-overnight-33f71793d31c40f3",
+      "checkpoint": {
+        "at": "2026-12-30T09:43:38Z",
+        "branch": "autodev/m2-12-antigravity-overnight-33f71793d31c40f3",
+        "commit": "08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77",
+        "note": "M2-12 foundation gate consolidated, verified (222 pytest, 40 vitest, 89 autodev, doctor.sh, workflow/repo audit), raw sample quotes redacted, and reviewed PASS by c3c7d7ac"
+      },
       "claimed_at": "2026-12-30T09:39:06Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "57%",
+      "quota": "55%",
       "review": null,
       "scope": {
         "paths": [
@@ -2745,7 +2758,7 @@
       },
       "session": "antigravity-overnight-33f71793d31c40f3",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T09:39:06Z"
+      "updated_at": "2026-12-30T09:43:38Z"
     }
   }
 }
