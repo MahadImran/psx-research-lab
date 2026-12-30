@@ -207,6 +207,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M0-04"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T01:03:21Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "REVIEW",
+      "task": "M0-04"
     }
   ],
   "mailbox": [
@@ -268,7 +275,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T01:03:21Z",
+    "main_base": "03e21e001035fb87f363dece068e4e23264c2b8e",
+    "note": "Integrating M0-04 gate commit d84050e511903767d2463cfbf23a00a8d68e9d48 into main",
+    "reviewed_commit": "d84050e511903767d2463cfbf23a00a8d68e9d48",
+    "session": "antigravity-20261230T004609Z-9a9b17",
+    "task": "M0-04"
+  },
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -436,7 +450,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T01:03:17Z"
+      "updated_at": "2026-12-30T01:03:21Z"
     }
   }
 }
