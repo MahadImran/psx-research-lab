@@ -1076,6 +1076,13 @@
       "branch": "autodev/m2-08-antigravity-overnight-4d09763ea4e9432f",
       "session": "antigravity-overnight-4d09763ea4e9432f",
       "task": "M2-08"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T06:37:39Z",
+      "session": "antigravity-overnight-4d09763ea4e9432f",
+      "status": "IN_PROGRESS",
+      "task": "M2-08"
     }
   ],
   "mailbox": [
@@ -2338,6 +2345,12 @@
     "M2-08": {
       "base_commit": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
       "branch": "autodev/m2-08-antigravity-overnight-4d09763ea4e9432f",
+      "checkpoint": {
+        "at": "2026-12-30T06:37:39Z",
+        "branch": "autodev/m2-08-antigravity-overnight-4d09763ea4e9432f",
+        "commit": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
+        "note": "M2-08 HMAC v2, strict body/schema, idempotency/conflict, atomic SQLite D1 tests, and evidence docs/autodev/evidence/M2-08.md"
+      },
       "claimed_at": "2026-12-30T06:30:31Z",
       "platform": "antigravity",
       "policy_revision": 4,
@@ -2360,7 +2373,7 @@
       },
       "session": "antigravity-overnight-4d09763ea4e9432f",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:30:31Z"
+      "updated_at": "2026-12-30T06:37:39Z"
     }
   }
 }
