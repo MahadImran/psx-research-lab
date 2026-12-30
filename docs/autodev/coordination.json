@@ -158,6 +158,13 @@
       "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
       "session": "antigravity-20261230T004609Z-9a9b17",
       "task": "M0-03"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T01:01:28Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -316,6 +323,12 @@
     "M0-03": {
       "base_commit": "00cb30595fbfe75ed7f6406fb5986c490236bf9f",
       "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
+      "checkpoint": {
+        "at": "2026-12-30T01:01:28Z",
+        "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
+        "commit": "03e21e001035fb87f363dece068e4e23264c2b8e",
+        "note": "M0-03 cost limits and ADRs independently verified (recovered Codex WIP)"
+      },
       "claimed_at": "2026-12-30T01:01:23Z",
       "last_owner": "antigravity-20261230T004609Z-9a9b17",
       "pause_note": "Re-anchoring recovered M0-03 branch onto current main (00cb3059) without force-push",
@@ -337,7 +350,7 @@
       },
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T01:01:23Z"
+      "updated_at": "2026-12-30T01:01:28Z"
     }
   }
 }
