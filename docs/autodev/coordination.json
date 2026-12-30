@@ -1417,6 +1417,12 @@
       "message_id": "f6bc81109601455889804b73e66a0e76",
       "recipient": "codex",
       "session": "antigravity-inbox-fr23"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:23:05Z",
+      "message_id": "f6bc81109601455889804b73e66a0e76",
+      "session": "codex-coordinator-m302-restart"
     }
   ],
   "mailbox": [
@@ -2042,7 +2048,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:23:05Z",
+        "session": "codex-coordinator-m302-restart"
+      },
       "at": "2026-12-30T15:21:06Z",
       "from": "antigravity-inbox-fr23",
       "id": "f6bc81109601455889804b73e66a0e76",
