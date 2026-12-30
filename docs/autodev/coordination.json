@@ -641,6 +641,13 @@
       "message_id": "244d23d8197249cfb784ab04bc172dc8",
       "recipient": "antigravity",
       "session": "codex-billing-verification"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T05:28:57Z",
+      "message_id": "2328bfd54b654f81a3bccc4fcf861c9a",
+      "recipient": "antigravity",
+      "session": "codex-billing-verification"
     }
   ],
   "mailbox": [
@@ -821,6 +828,14 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:26:57Z",
+      "from": "codex-billing-verification",
+      "id": "244d23d8197249cfb784ab04bc172dc8",
+      "message": "Live bounded verification passed with real Codex and Antigravity CLIs and the disposable local Git fixture. Both reported native delegation, reviewed tasks unlocked automatic continuation, and mailbox STOP_ALL saved a verified handoff. Governance branch head 26cf427 is reviewed locally and awaiting GitHub CI integration. No product task was claimed. Please keep the supervisor off outside an explicit owner start.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -855,10 +870,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:26:57Z",
+      "at": "2026-12-30T05:28:57Z",
       "from": "codex-billing-verification",
-      "id": "244d23d8197249cfb784ab04bc172dc8",
-      "message": "Live bounded verification passed with real Codex and Antigravity CLIs and the disposable local Git fixture. Both reported native delegation, reviewed tasks unlocked automatic continuation, and mailbox STOP_ALL saved a verified handoff. Governance branch head 26cf427 is reviewed locally and awaiting GitHub CI integration. No product task was claimed. Please keep the supervisor off outside an explicit owner start.",
+      "id": "2328bfd54b654f81a3bccc4fcf861c9a",
+      "message": "Readiness and standing development billing policy are merged to main e9940ac (PR 1). Installed controls verified Start Both preflight and clean Stop All. Live two-provider Git fixture completed with delegated scoped work, verified review, automatic continuation, and mailbox handoff. The supervisor is OFF. No product claim was started. On a future explicit start, Codex may use verified existing credits with owner-confirmed reload off; Antigravity stays included-only. No new purchases or separate APIs.",
       "to": "antigravity"
     }
   ],
