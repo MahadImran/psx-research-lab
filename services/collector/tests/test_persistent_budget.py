@@ -19,6 +19,8 @@ from collector.persistent_budget import (
     BudgetExceededError,
     LeaseConflictError,
     RemoteStateError,
+    build_cutover_payload,
+    export_rollback_state,
 )
 
 
@@ -878,4 +880,197 @@ def test_collector_lease_helper_fencing_and_timestamps():
     assert parse_utc_timestamp("2026-12-30T01:00:00Z") == datetime(2026, 12, 30, 1, 0, 0, tzinfo=timezone.utc)
     lease.release()
     assert lease.is_valid() is False
+
+
+def test_d1_coordination_backend_signs_requests_and_fails_closed_without_fallback():
+    import hashlib
+    import hmac as hmac_mod
+
+    secret = "s" * 40
+    calls = []
+
+    def fake_transport(url, headers, body_bytes, _timeout):
+        calls.append((url, dict(headers), body_bytes))
+        body = json.loads(body_bytes.decode("utf-8"))
+        path = url.split("https://api.example.invalid", 1)[1]
+        expected_sha = hashlib.sha256(body_bytes).hexdigest()
+        assert headers["X-Ingest-Body-SHA256"] == expected_sha
+        canonical = f"POST\n{path}\n{headers['X-Ingest-Timestamp']}\n{headers['X-Ingest-Nonce']}\n{expected_sha}".encode()
+        expected_sig = hmac_mod.new(secret.encode(), canonical, hashlib.sha256).hexdigest()
+        assert headers["X-Ingest-Signature"] == expected_sig
+        assert headers["CF-Access-Client-Id"] == "cid"
+        assert headers["CF-Access-Client-Secret"] == "csec"
+        assert body["timestamp"] == int(headers["X-Ingest-Timestamp"])
+        assert body["nonce"] == headers["X-Ingest-Nonce"]
+
+        if path == "/v1/admin/coord/lease/acquire":
+            return 200, json.dumps({
+                "authorityMode": "D1_ACTIVE",
+                "lease": {
+                    "owner": body["runnerId"],
+                    "epoch": 4,
+                    "fencing_token": 4,
+                    "acquired_at": datetime.now(timezone.utc).isoformat(),
+                    "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=300)).isoformat(),
+                },
+                "leaseEpoch": 4,
+                "cooldownUntilUtc": None,
+                "history": [],
+                "snapshotHashes": {"psx-dps:2026-12-30": "aaa"},
+                "semanticHashes": {},
+                "pendingCycles": {},
+            })
+        if path == "/v1/admin/coord/budget/reserve":
+            return 200, json.dumps({
+                "reserved": True,
+                "requestId": body["requestId"],
+                "entry": {
+                    "request_id": body["requestId"],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "endpoint": body["endpoint"],
+                    "runner_id": body["runnerId"],
+                    "status": "RESERVED",
+                },
+            })
+        if path == "/v1/admin/coord/lease/release":
+            return 200, json.dumps({"released": True})
+        if path == "/v1/admin/coord/cooldown":
+            return 200, json.dumps({"cooldownUntilUtc": "2026-12-30T12:00:00Z"})
+        return 404, json.dumps({"error": "UNKNOWN"})
+
+    coord = PersistentCoordinator(
+        backend="d1",
+        api_url="https://api.example.invalid",
+        hmac_secret=secret,
+        client_id="cid",
+        client_secret="csec",
+        token="should-never-fallback-to-github",
+        d1_transport=fake_transport,
+    )
+    coord.runner_id = "d1-test-runner"
+    coord.acquire_lease_and_sync()
+    assert coord.lease_epoch == 4
+    assert coord.authority_mode == "D1_ACTIVE"
+    assert coord.snapshot_hashes["psx-dps:2026-12-30"] == "aaa"
+
+    coord.reserve_request("/market-watch")
+    assert len(coord.history) == 1
+
+    coord.record_cooldown(120, reason="HTTP 429", trip_circuit_breaker=False)
+    assert coord.cooldown_until == "2026-12-30T12:00:00Z"
+    assert coord.release_lease() is True
+    assert len(calls) == 4
+
+    # Invalid backend name fails closed immediately
+    with pytest.raises(ValueError, match="Unsupported coordination backend"):
+        PersistentCoordinator(backend="split-brain")
+
+    # Missing Access/HMAC/URL in d1 mode fails closed WITHOUT falling back to GitHub or local
+    bad_coord = PersistentCoordinator(
+        backend="d1",
+        api_url="http://insecure.example.invalid",
+        hmac_secret=secret,
+        client_id="cid",
+        client_secret="csec",
+        token="github-token-must-not-be-used",
+    )
+    with patch("urllib.request.urlopen") as gh_mock:
+        with pytest.raises(RemoteStateError, match="https"):
+            bad_coord.load_remote_state()
+        gh_mock.assert_not_called()
+
+    # Error mapping: BUDGET_EXCEEDED / COOLDOWN_ACTIVE / LEASE_CONFLICT / AUTHORITY_NOT_ACTIVE
+    def error_transport(status, err_code):
+        return lambda _u, _h, _b, _t: (status, json.dumps({"error": err_code, "reason": f"test {err_code}"}))
+
+    for status, err_code, exc_cls in [
+        (429, "BUDGET_EXCEEDED", BudgetExceededError),
+        (429, "COOLDOWN_ACTIVE", CircuitBreakerTrippedError),
+        (409, "LEASE_CONFLICT", LeaseConflictError),
+        (409, "AUTHORITY_NOT_ACTIVE", RemoteStateError),
+    ]:
+        ec = PersistentCoordinator(
+            backend="d1",
+            api_url="https://api.example.invalid",
+            hmac_secret=secret,
+            client_id="cid",
+            client_secret="csec",
+            d1_transport=error_transport(status, err_code),
+        )
+        ec.active_lease = {"owner": ec.runner_id, "epoch": 1, "expires_at": "2099-01-01T00:00:00Z"}
+        with pytest.raises(exc_cls):
+            ec.reserve_request("/indices")
+
+
+def test_cutover_payload_and_rollback_export_preserve_state_without_reset():
+    now = datetime(2026, 12, 30, 10, 0, 0, tzinfo=timezone.utc)
+    legacy_state = {
+        "history": [
+            {
+                "request_id": "keep-1",
+                "timestamp": (now - timedelta(hours=2)).isoformat(),
+                "endpoint": "/market-watch",
+                "runner_id": "gha-1",
+                "status": "RESERVED",
+            },
+            {
+                "request_id": "drop-old",
+                "timestamp": (now - timedelta(hours=25)).isoformat(),
+                "endpoint": "/old",
+                "runner_id": "gha-0",
+                "status": "RESERVED",
+            },
+        ],
+        "lease": {
+            "owner": "gha-1",
+            "epoch": 5,
+            "acquired_at": (now - timedelta(minutes=2)).isoformat(),
+            "expires_at": (now - timedelta(seconds=10)).isoformat(),  # expired
+        },
+        "lease_epoch": 3,  # lower than lease.epoch -> helper floors to 5
+        "cooldown_until": (now + timedelta(minutes=10)).isoformat(),
+        "cooldown_reason": "HTTP 429",
+        "circuit_breaker_tripped": True,
+        "snapshot_hashes": {"psx-dps:2026-12-30": "abc123"},
+        "semantic_hashes": {"psx-dps:indices:2026-12-30:REGULAR": "def456"},
+        "pending_cycles": {"c1": {"step": "INGEST"}},
+    }
+
+    payload = build_cutover_payload(legacy_state, "cut-01", "sha-abc", now=now, note="test")
+    assert payload["action"] == "import"
+    assert payload["cutoverId"] == "cut-01"
+    assert payload["sourceSha"] == "sha-abc"
+    assert len(payload["state"]["history"]) == 1
+    assert payload["state"]["history"][0]["request_id"] == "keep-1"
+    assert payload["state"]["lease"] is None
+    assert payload["state"]["lease_epoch"] == 5
+    assert payload["state"]["cooldown_until"] == legacy_state["cooldown_until"]
+    assert payload["state"]["cooldown_reason"] == "HTTP 429"
+    assert payload["state"]["circuit_breaker_tripped"] is True
+    assert payload["state"]["snapshot_hashes"] == {"psx-dps:2026-12-30": "abc123"}
+
+    rollback_resp = {
+        "rolledBack": True,
+        "authorityMode": "ROLLED_BACK",
+        "exportState": {
+            "history": payload["state"]["history"],
+            "lease": None,
+            "leaseEpoch": 9,
+            "cooldownUntilUtc": legacy_state["cooldown_until"],
+            "cooldownReason": "HTTP 429",
+            "circuitBreakerTripped": True,
+            "snapshotHashes": payload["state"]["snapshot_hashes"],
+            "semanticHashes": payload["state"]["semantic_hashes"],
+            "pendingCycles": payload["state"]["pending_cycles"],
+        },
+    }
+    restored = export_rollback_state(rollback_resp)
+    assert restored["lease_epoch"] == 9
+    assert len(restored["history"]) == 1
+    assert restored["cooldown_until"] == legacy_state["cooldown_until"]
+    assert restored["cooldown_reason"] == "HTTP 429"
+    assert restored["circuit_breaker_tripped"] is True
+    assert restored["snapshot_hashes"] == {"psx-dps:2026-12-30": "abc123"}
+    assert restored["semantic_hashes"] == {"psx-dps:indices:2026-12-30:REGULAR": "def456"}
+    assert restored["pending_cycles"] == {"c1": {"step": "INGEST"}}
 

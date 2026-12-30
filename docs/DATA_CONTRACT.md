@@ -150,3 +150,29 @@ A record is quarantined (`is_quarantined = 1`, `quarantine_reason = '...'`, `dat
 3. Geometric candle violation (including single-sided `high` or `low`): `high < max(open, close)` or `low > min(open, close)`
 4. Numeric fields contain `NaN`, `±Inf`, booleans, or non-numeric tokens
 5. Missing/invalid symbol or invalid `YYYY-MM-DD` calendar date / ISO-8601 timestamp format
+
+---
+
+## 7. Versioned D1 Migrations & Single-Authority Shared Coordination Cutover (M3-02)
+
+### Versioned Schema Migrations (`apps/api/migrations/`)
+- `0001_initial_schema.sql`: Canonical foundation schema matching M2-12 (`sources`, `symbols`, `raw_ingestions`, `data_publications`, `daily_bars`, `snapshots`, `snapshot_observations`, `intraday_ticks`, `index_history`, `upstream_budget`, `source_cooldowns`, `collector_leases`, `quota_days`, `quota_visitors`, `experiments`, `health_logs`, `seen_nonces`).
+- `0002_coordination_cutover.sql`: Adds `schema_migrations`, singleton `coordination_state` (`id = 1`), `upstream_request_history` (exact rolling 24h ledger indexed by `requested_at_ms`), `coordination_hashes`, `coordination_pending_cycles`, and immutable `coordination_cutover_log`.
+- `apps/api/src/db/migrations.ts` executes migrations strictly in version order, records SHA-256 checksums, and fails closed if any previously applied migration checksum changes.
+
+### Protected Coordination Endpoints (`/v1/admin/coord/*`)
+All endpoints enforce the exact same fail-closed auth stack as `/v1/admin/ingest`: Cloudflare Access service token, `INGEST_HMAC_SECRET` (>= 32 chars), D1 binding required, strict JSON Content-Type & 1 MiB body limit, HMAC v2 canonical signing (`METHOD\nPATH\nTIMESTAMP\nNONCE\nBODY_SHA256`), header-to-envelope binding, and durable D1 `seen_nonces` replay protection:
+- `POST /v1/admin/coord/state`: Authoritative snapshot (`authorityMode`, `lease`, `leaseEpoch`, `cooldownUntilUtc`, active rolling 24h `history`, `snapshotHashes`, `semanticHashes`, `pendingCycles`).
+- `POST /v1/admin/coord/lease/acquire`: Atomic fenced lease acquisition with monotonic `lease_epoch` increment (requires `authority_mode = 'D1_ACTIVE'`). Prunes expired history (`>24h`) only when acquisition succeeds.
+- `POST /v1/admin/coord/lease/renew`: Fenced renewal requiring matching owner, `lease_epoch`, unexpired integer `lease_expires_at_ms`, and `D1_ACTIVE`.
+- `POST /v1/admin/coord/lease/release`: Fenced release clearing lease only when owner and epoch match; never clobbers a competitor or lowers `lease_epoch`.
+- `POST /v1/admin/coord/budget/reserve`: Single atomic `INSERT ... SELECT ... WHERE` enforcing `D1_ACTIVE`, `circuit_breaker_tripped = 0`, expired cooldown (`cooldown_until_ms <= now`), matching owner/epoch/unexpired lease, and rolling 24h count `< daily_limit`. Returns idempotent success for duplicate `(requestId, runnerId, endpoint)`.
+- `POST /v1/admin/coord/cooldown`: Monotonic cooldown merge (`max(existing, incoming)` in UTC milliseconds) and optional circuit breaker trip.
+- `POST /v1/admin/coord/hashes`: Updates `SNAPSHOT`/`SEMANTIC` hashes and pending recovery cycles (requires `D1_ACTIVE`).
+- `POST /v1/admin/coord/cutover`: Audited state-machine transitions (`freeze` -> `import` -> `activate`, plus `rollback` from `FROZEN_FOR_CUTOVER`/`D1_ACTIVE` -> `ROLLED_BACK`).
+
+### Controlled Cutover & Anti-Split-Authority Invariants
+1. **No split authority:** Collectors select exactly one backend (`PSX_COORDINATION_BACKEND=github` or `d1`). In `d1` mode, missing credentials or transport failures fail closed (`RemoteStateError`) and **never** fall back to GitHub or local state.
+2. **No fresh budget reset:** `cutover import` preserves exact active rolling 24h request entries (deduped by `request_key`), rejects downgrades that omit active D1 entries (unless `allowMerge: true`), enforces `mergedCount <= daily_limit`, merges `cooldown_until` monotonically, and floors `lease_epoch = max(existing, imported)`.
+3. **Activation gate:** `cutover activate` requires `FROZEN_FOR_CUTOVER` and a recorded `IMPORT` audit entry for the same `cutoverId`.
+4. **Safe rollback:** `cutover rollback` sets `authority_mode = 'ROLLED_BACK'` (stopping all D1 leases/reservations) and returns the complete `exportState` (active 24h history, monotonic `lease_epoch`, `cooldown_until`, hashes, pending cycles) without losing counts.
