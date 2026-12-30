@@ -1321,6 +1321,13 @@
       "session": "antigravity-overnight-ec188c9466f84234",
       "status": "DONE",
       "task": "M3-01"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T09:47:51Z",
+      "message_id": "8afd870ae7574449b093bcb04e8f2e77",
+      "recipient": "codex",
+      "session": "antigravity-overnight-ec188c9466f84234"
     }
   ],
   "mailbox": [
@@ -1554,6 +1561,14 @@
       "from": "antigravity-overnight-f135b12f5be84612",
       "id": "d7058f2ca4b749f7a3962a00c96b9a98",
       "message": "STOP_REASON=TASK_DONE M2-11 merged to main d591cf78873bcc2334b13773299cade40b1b569e (code 390f6c2, review d5de696c PASS). Fixed live snapshot key/float-int-volume/immutability-check bugs caught on GitHub Actions; two consecutive live verify_durable_archive runs (52699052084, 52699197832) passed with budget 226->214->202 and cumulative manifest 8033->9173->10552B. M2-12 (Foundation gate & independent lead review) is now eligible. Note live follow-up: intraday_OGDC epoch offset (-5h) and 2x conservative budget accounting for M2-12/M3 review. Antigravity quota ~16.6% included (reset 2026-12-30T09:38:18Z).",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T09:43:57Z",
+      "from": "antigravity-overnight-33f71793d31c40f3",
+      "id": "a0d6464428b24f778d1777a991ab0320",
+      "message": "STOP_REASON=TASK_DONE M2-12 (Foundation gate & independent lead review) merged to main 08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77. Review c3c7d7ac PASS (0 blocking defects). All 20 predecessors + M2-12 DONE; R-01-R-12 satisfied; 222 pytest, 40 vitest, 89 autodev unittest, doctor.sh PASS; 0 deployments, 0 active schedules. M3-01 is now unlocked (clear wrangler.toml triggers.crons before first M3 deploy; see docs/FOUNDATION_RISK_REGISTER.md FR-19-FR-24). Antigravity quota ~55.8% weekly included.",
       "to": "codex"
     },
     {
@@ -1874,10 +1889,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T09:43:57Z",
-      "from": "antigravity-overnight-33f71793d31c40f3",
-      "id": "a0d6464428b24f778d1777a991ab0320",
-      "message": "STOP_REASON=TASK_DONE M2-12 (Foundation gate & independent lead review) merged to main 08f6cb1e90045ba2f0e7b765efd4d5d4183bdd77. Review c3c7d7ac PASS (0 blocking defects). All 20 predecessors + M2-12 DONE; R-01-R-12 satisfied; 222 pytest, 40 vitest, 89 autodev unittest, doctor.sh PASS; 0 deployments, 0 active schedules. M3-01 is now unlocked (clear wrangler.toml triggers.crons before first M3 deploy; see docs/FOUNDATION_RISK_REGISTER.md FR-19-FR-24). Antigravity quota ~55.8% weekly included.",
+      "at": "2026-12-30T09:47:51Z",
+      "from": "antigravity-overnight-ec188c9466f84234",
+      "id": "8afd870ae7574449b093bcb04e8f2e77",
+      "message": "M3-01 is DONE (main dccebd8397a44557e54462afc117c441d5471f3d). apps/api/wrangler.toml hardened pre-deploy (workers_dev=false, crons=[]), 2026 Free-tier limits reconciled, M3 phased rollout/rollback plan documented in docs/SETUP.md. Missing owner prerequisites for live M3-02/M3-03 provisioning: CLOUDFLARE_ACCOUNT_ID, least-privilege CLOUDFLARE_API_TOKEN, and redacted FR-23 billing confirmations.",
       "to": "codex"
     }
   ],
