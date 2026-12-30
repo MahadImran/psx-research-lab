@@ -187,3 +187,18 @@ Use the reviewed M3-02 workflow on the dedicated operations refs. It runs on a s
 4. If the job stops after fencing, keep collection disabled and inspect the D1 mode and private blob before any retry. Rerun the same trusted activation job after resolving a recoverable provider interruption. To reverse the cutover, drain the collectors and push the reviewed commit to `autodev/m3-02-cutover-rollback`. The job stops D1 authority, checks the export against the fenced source, and restores GitHub authority via a verified compare-and-set. It leaves dispatch disabled for a separate readiness check.
 
 The application import uses the lease's own epoch. A retry can carry the same epoch only for an identical lease. Imports that would give an older or different owner an existing fencing epoch fail the guarded transaction and leave history and recovery records intact.
+
+---
+
+## 8. Versioned Publication, KV Cache & Bounded Reader APIs (M3-04)
+
+- **Authoritative store vs cache:** D1 (`data_publications`, `daily_bars`, `snapshots`, `snapshot_observations`, `index_history`, `symbols`) is the sole authoritative store for accepted market data and coordination state. KV holds only best-effort non-authoritative cache copies (`latest_manifest`, `manifest:v<publishVersion>`, `last_ingest_utc`) written after D1 commit; KV read/write failures never break ingestion or mask a newer D1 publication.
+- **Live health & status:** `GET /v1/health` and `GET /v1/data/status` query `coordination_state`, rolling 24h `upstream_request_history`, and the latest `data_publications` row directly from D1 (no hardcoded request counts or market status strings). `marketStatus` uses Karachi time (`UTC+5`): `OPEN`, `CLOSED`, `PRE_OPEN`, `BREAK`, or `UNKNOWN`.
+- **Versioned manifest lookup:** `GET /v1/data/manifest` accepts optional `?version=<publishVersion>` (positive integer primary-key read) and returns `authority: "d1"`, `publishVersion`, `activeDataVersion`, `payloadSha256`, `contentSha256`, `archivePath`, `verifiedArchiveFiles`, `fileHashes`, and `fileMetadata` when present.
+- **Bounded reader APIs (human `browser`/`admin` roles only):**
+  - `GET /v1/symbols`: optional `isIndex=true|false`, `limit` (default `500`, max `1000`).
+  - `GET /v1/market/latest`: includes `ingestionId` and `rawSha256`; `?observations=true` returns rows ordered by `symbol ASC` with `limit` capped at `2000`.
+  - `GET /v1/stocks/:ticker/history`: validates ticker format and `YYYY-MM-DD` `from`/`to` dates (`from <= to`), `limit` (default `500`, max `2000`).
+  - `GET /v1/indices`: latest active revision per index code, `limit` (default/max `200`).
+  - `GET /v1/indices/:code`: validates code format; includes `payload_sha256` and `ingestion_id`.
+- **Collector workflow:** `.github/workflows/collector.yml` runs with `PSX_COORDINATION_BACKEND=d1` and `API_BASE_URL=https://${STAGING_HOSTNAME}` (when `vars.STAGING_HOSTNAME` is configured). Unattended `schedule:` triggers remain disabled until `M3-08`.

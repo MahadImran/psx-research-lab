@@ -59,7 +59,12 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
           HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+          STAGING_HOSTNAME: ${{ vars.STAGING_HOSTNAME }}
+          PSX_COORDINATION_BACKEND: "d1"
         run: |
+          if [ -n "$STAGING_HOSTNAME" ]; then
+            export API_BASE_URL="https://${STAGING_HOSTNAME}"
+          fi
           ARGS=""
           if [ "${{ inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"
@@ -70,5 +75,5 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
           fi
-          echo "Executing collector with args: $ARGS"
+          echo "Executing collector with args: $ARGS (backend=$PSX_COORDINATION_BACKEND)"
           python -m collector.cli run $ARGS

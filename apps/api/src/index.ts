@@ -2,10 +2,12 @@ import { Hono } from 'hono';
 import {
   MAX_UPSTREAM_REQUESTS_PER_24H,
   MAX_INGEST_BODY_BYTES,
+  MAX_INGEST_SNAPSHOT_OBSERVATIONS,
   INGEST_HMAC_MIN_SECRET_LENGTH,
   AI_QUOTA,
   HealthStatusSchema,
   IngestPayloadSchema,
+  isValidCalendarDate,
 } from '@psx/shared';
 import {
   isAccessEnforcementRequired,
@@ -31,9 +33,167 @@ import {
 } from './coordination';
 
 const CONTENT_LENGTH_REGEX = /^\d+$/;
+const TICKER_REGEX = /^[A-Z0-9._-]{1,20}$/;
+const POSITIVE_INT_REGEX = /^[1-9]\d{0,9}$/;
+const MAX_SYMBOLS_LIMIT = 1000;
+const DEFAULT_SYMBOLS_LIMIT = 500;
+const MAX_HISTORY_LIMIT = 2000;
+const DEFAULT_HISTORY_LIMIT = 500;
+const MAX_INDICES_LIMIT = 200;
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 const LOOKUP_CHUNK_SIZE = 80;
 const STAGING_CHUNK_SIZE = 90;
+const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function parseBoundedLimit(raw: string | undefined, fallback: number, max: number): number | null {
+  if (raw === undefined || raw === '') return fallback;
+  const trimmed = raw.trim();
+  if (!POSITIVE_INT_REGEX.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return null;
+  return Math.min(parsed, max);
+}
+
+function computeKarachiMarketStatus(nowMs: number = Date.now()): 'OPEN' | 'CLOSED' | 'PRE_OPEN' | 'BREAK' {
+  // Asia/Karachi is UTC+5 year-round (no DST)
+  const pkt = new Date(nowMs + 5 * 60 * 60 * 1000);
+  const day = pkt.getUTCDay(); // 0=Sun, 5=Fri, 6=Sat
+  if (day === 0 || day === 6) return 'CLOSED';
+  const minutes = pkt.getUTCHours() * 60 + pkt.getUTCMinutes();
+  if (minutes < 9 * 60 + 15) return 'PRE_OPEN';
+  if (day === 5) {
+    if (minutes < 12 * 60) return 'OPEN';
+    if (minutes < 14 * 60 + 30) return 'BREAK';
+    if (minutes < 16 * 60 + 30) return 'OPEN';
+    return 'CLOSED';
+  }
+  return minutes < 15 * 60 + 30 ? 'OPEN' : 'CLOSED';
+}
+
+interface HealthCoordMetrics {
+  available: boolean;
+  authorityMode: string;
+  dailyLimit: number;
+  requestsUsed24h: number;
+  remainingRequests24h: number;
+  isCircuitBreakerTripped: boolean;
+  cooldownUntilUtc: string | null;
+  isCooldownActive: boolean;
+  leaseHeld: boolean;
+  leaseEpoch: number;
+}
+
+async function readHealthCoordMetrics(db: D1Database, nowMs: number = Date.now()): Promise<HealthCoordMetrics> {
+  const defaults: HealthCoordMetrics = {
+    available: false,
+    authorityMode: 'UNKNOWN',
+    dailyLimit: MAX_UPSTREAM_REQUESTS_PER_24H,
+    requestsUsed24h: 0,
+    remainingRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
+    isCircuitBreakerTripped: false,
+    cooldownUntilUtc: null,
+    isCooldownActive: false,
+    leaseHeld: false,
+    leaseEpoch: 0,
+  };
+  try {
+    const state = await db
+      .prepare(
+        `SELECT authority_mode, daily_limit, lease_owner, lease_epoch, lease_expires_at_ms,
+                cooldown_until_utc, cooldown_until_ms, circuit_breaker_tripped
+         FROM coordination_state WHERE id = 1`
+      )
+      .first<{
+        authority_mode: string;
+        daily_limit: number;
+        lease_owner: string | null;
+        lease_epoch: number;
+        lease_expires_at_ms: number | null;
+        cooldown_until_utc: string | null;
+        cooldown_until_ms: number | null;
+        circuit_breaker_tripped: number;
+      }>();
+    if (!state) return defaults;
+
+    const cutoffMs = nowMs - ROLLING_WINDOW_MS;
+    const countRow = await db
+      .prepare('SELECT COUNT(*) as cnt FROM upstream_request_history WHERE requested_at_ms >= ?')
+      .bind(cutoffMs)
+      .first<{ cnt: number }>();
+
+    const dailyLimit = Math.max(1, Math.min(Number(state.daily_limit) || MAX_UPSTREAM_REQUESTS_PER_24H, MAX_UPSTREAM_REQUESTS_PER_24H));
+    const used = Math.max(0, Number(countRow?.cnt) || 0);
+    const isCooldownActive = state.cooldown_until_ms !== null && state.cooldown_until_ms > nowMs;
+    const leaseHeld = Boolean(
+      state.lease_owner &&
+      state.lease_expires_at_ms !== null &&
+      state.lease_expires_at_ms > nowMs
+    );
+
+    return {
+      available: true,
+      authorityMode: state.authority_mode,
+      dailyLimit,
+      requestsUsed24h: used,
+      remainingRequests24h: Math.max(0, dailyLimit - used),
+      isCircuitBreakerTripped: state.circuit_breaker_tripped === 1,
+      cooldownUntilUtc: isCooldownActive ? state.cooldown_until_utc : null,
+      isCooldownActive,
+      leaseHeld,
+      leaseEpoch: Number(state.lease_epoch) || 0,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function buildManifestResponse(latest: AcceptedPublicationRow) {
+  let manifestVersion = '1.0.0';
+  let verifiedArchiveFiles: string[] | undefined;
+  let fileHashes: Record<string, string> | undefined;
+  let fileMetadata: Record<string, Record<string, string | null>> | undefined;
+  let archivePath: string | null = null;
+  if (latest.manifest_json) {
+    try {
+      const parsed = JSON.parse(latest.manifest_json) as Record<string, unknown>;
+      if (typeof parsed.manifestVersion === 'string') {
+        manifestVersion = parsed.manifestVersion;
+      }
+      if (typeof parsed.archivePath === 'string' || parsed.archivePath === null) {
+        archivePath = (parsed.archivePath as string | null) ?? null;
+      }
+      if (Array.isArray(parsed.verifiedArchiveFiles)) {
+        verifiedArchiveFiles = parsed.verifiedArchiveFiles.filter((v): v is string => typeof v === 'string');
+      }
+      if (parsed.fileHashes && typeof parsed.fileHashes === 'object' && !Array.isArray(parsed.fileHashes)) {
+        fileHashes = parsed.fileHashes as Record<string, string>;
+      }
+      if (parsed.fileMetadata && typeof parsed.fileMetadata === 'object' && !Array.isArray(parsed.fileMetadata)) {
+        fileMetadata = parsed.fileMetadata as Record<string, Record<string, string | null>>;
+      }
+    } catch {
+      // Ignore malformed legacy manifest_json and serve authoritative columns
+    }
+  }
+  return {
+    authority: 'd1',
+    manifestVersion,
+    publishVersion: latest.publish_version,
+    activeDataVersion: formatActiveDataVersion(latest),
+    ingestionId: latest.ingestion_id,
+    latestTradingDate: latest.trading_date,
+    source: latest.source,
+    recordsCount: latest.records_count,
+    payloadSha256: latest.payload_sha256,
+    contentSha256: latest.content_sha256,
+    archivePath,
+    ...(verifiedArchiveFiles ? { verifiedArchiveFiles } : {}),
+    ...(fileHashes ? { fileHashes } : {}),
+    ...(fileMetadata ? { fileMetadata } : {}),
+    fetchedAtUtc: latest.fetched_at_utc,
+    publishedAtUtc: latest.published_at_utc,
+  };
+}
 
 function chunkArray<T>(items: T[], size: number): T[][] {
   const chunks: T[][] = [];
@@ -378,36 +538,42 @@ app.get('/v1/health', async (c) => {
   }
 
   try {
-    const latestAccepted = await getLatestAcceptedPublication(c.env.DB);
+    const nowMs = Date.now();
+    const [latestAccepted, coord] = await Promise.all([
+      getLatestAcceptedPublication(c.env.DB),
+      readHealthCoordMetrics(c.env.DB, nowMs),
+    ]);
 
     if (!latestAccepted) {
       return c.json({
         status: 'NO_VERIFIED_DATA',
-        marketStatus: 'UNKNOWN',
+        marketStatus: computeKarachiMarketStatus(nowMs),
         lastSuccessfulIngestUtc: null,
         lastAttemptUtc: null,
-        upstreamRequests24h: 0,
-        remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
-        isCircuitBreakerTripped: false,
-        cooldownUntilUtc: null,
+        upstreamRequests24h: coord.requestsUsed24h,
+        remainingUpstreamRequests24h: coord.remainingRequests24h,
+        isCircuitBreakerTripped: coord.isCircuitBreakerTripped,
+        cooldownUntilUtc: coord.cooldownUntilUtc,
         activeDataVersion: 'NONE',
         staleBadge: true,
       });
     }
 
     const lastIngestDate = new Date(latestAccepted.fetched_at_utc);
-    const ageHours = (Date.now() - lastIngestDate.getTime()) / (1000 * 60 * 60);
+    const ageHours = (nowMs - lastIngestDate.getTime()) / (1000 * 60 * 60);
     const isStale = ageHours > 24;
+    const healthStatus =
+      isStale || coord.isCircuitBreakerTripped || coord.isCooldownActive ? 'DEGRADED' : 'HEALTHY';
 
     const statusPayload = {
-      status: isStale ? 'DEGRADED' : 'HEALTHY',
-      marketStatus: 'ACTIVE',
+      status: healthStatus,
+      marketStatus: computeKarachiMarketStatus(nowMs),
       lastSuccessfulIngestUtc: latestAccepted.fetched_at_utc,
       lastAttemptUtc: latestAccepted.fetched_at_utc,
-      upstreamRequests24h: 2,
-      remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H - 2,
-      isCircuitBreakerTripped: false,
-      cooldownUntilUtc: null,
+      upstreamRequests24h: coord.requestsUsed24h,
+      remainingUpstreamRequests24h: coord.remainingRequests24h,
+      isCircuitBreakerTripped: coord.isCircuitBreakerTripped,
+      cooldownUntilUtc: coord.cooldownUntilUtc,
       activeDataVersion: formatActiveDataVersion(latestAccepted),
       staleBadge: isStale,
     };
@@ -432,52 +598,86 @@ app.get('/v1/health', async (c) => {
 });
 
 // Upstream Data Status & Manifest
-app.get('/v1/data/status', (c) => {
+app.get('/v1/data/status', async (c) => {
+  if (!c.env?.DB) {
+    return c.json({
+      authorityMode: 'NOT_CONFIGURED',
+      fuseLimit24h: MAX_UPSTREAM_REQUESTS_PER_24H,
+      upstreamRequests24h: 0,
+      remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
+      sharedPersistentLease: 'UNAVAILABLE',
+      leaseEpoch: 0,
+      circuitBreaker: 'UNKNOWN',
+      cooldownUntilUtc: null,
+      activeDataVersion: 'NONE',
+      publishVersion: null,
+      lastIngestUtc: null,
+    });
+  }
+  const nowMs = Date.now();
+  const [coord, latest] = await Promise.all([
+    readHealthCoordMetrics(c.env.DB, nowMs),
+    getLatestAcceptedPublication(c.env.DB),
+  ]);
+  const circuitBreaker = coord.isCircuitBreakerTripped
+    ? 'TRIPPED'
+    : coord.isCooldownActive
+      ? 'COOLDOWN'
+      : 'ARMED';
   return c.json({
-    fuseLimit24h: MAX_UPSTREAM_REQUESTS_PER_24H,
-    sharedPersistentLease: 'ACTIVE',
-    circuitBreaker: 'ARMED',
+    authorityMode: coord.authorityMode,
+    fuseLimit24h: coord.dailyLimit,
+    upstreamRequests24h: coord.requestsUsed24h,
+    remainingUpstreamRequests24h: coord.remainingRequests24h,
+    sharedPersistentLease: coord.available ? (coord.leaseHeld ? 'HELD' : 'IDLE') : 'UNAVAILABLE',
+    leaseEpoch: coord.leaseEpoch,
+    circuitBreaker,
+    cooldownUntilUtc: coord.cooldownUntilUtc,
+    activeDataVersion: latest ? formatActiveDataVersion(latest) : 'NONE',
+    publishVersion: latest ? latest.publish_version : null,
+    lastIngestUtc: latest ? latest.fetched_at_utc : null,
   });
 });
 
 app.get('/v1/data/manifest', async (c) => {
+  const versionParam = c.req.query('version');
+  let requestedVersion: number | null = null;
+  if (versionParam !== undefined && versionParam !== '') {
+    if (!POSITIVE_INT_REGEX.test(versionParam.trim())) {
+      return c.json({ error: 'Bad Request', reason: 'version must be a positive integer' }, 400);
+    }
+    requestedVersion = Number(versionParam.trim());
+    if (!Number.isSafeInteger(requestedVersion) || requestedVersion < 1) {
+      return c.json({ error: 'Bad Request', reason: 'version must be a positive integer' }, 400);
+    }
+  }
+
   // D1 is authoritative for accepted publication state (KV is non-authoritative cache only)
   if (c.env?.DB) {
-    const latest = await getLatestAcceptedPublication(c.env.DB);
-    if (latest) {
-      let manifestVersion = '1.0.0';
-      if (latest.manifest_json) {
-        try {
-          const parsedManifest = JSON.parse(latest.manifest_json) as { manifestVersion?: string };
-          if (typeof parsedManifest.manifestVersion === 'string') {
-            manifestVersion = parsedManifest.manifestVersion;
-          }
-        } catch {
-          // Ignore malformed legacy manifest_json and serve authoritative columns
-        }
-      }
-      return c.json({
-        manifestVersion,
-        publishVersion: latest.publish_version,
-        activeDataVersion: formatActiveDataVersion(latest),
-        ingestionId: latest.ingestion_id,
-        latestTradingDate: latest.trading_date,
-        source: latest.source,
-        recordsCount: latest.records_count,
-        payloadSha256: latest.payload_sha256,
-        contentSha256: latest.content_sha256,
-        fetchedAtUtc: latest.fetched_at_utc,
-        publishedAtUtc: latest.published_at_utc,
-      });
+    const publication =
+      requestedVersion !== null
+        ? await c.env.DB
+            .prepare(
+              `SELECT publish_version, ingestion_id, manifest_json, payload_sha256, content_sha256,
+                      trading_date, source, records_count, fetched_at_utc, published_at_utc
+               FROM data_publications
+               WHERE publish_version = ?`
+            )
+            .bind(requestedVersion)
+            .first<AcceptedPublicationRow>()
+        : await getLatestAcceptedPublication(c.env.DB);
+    if (publication) {
+      return c.json(buildManifestResponse(publication));
     }
     return c.json({ status: 'NO_VERIFIED_DATA', message: 'No manifest has been ingested.' }, 404);
   }
 
   if (c.env?.KV) {
-    const cached = await c.env.KV.get('latest_manifest');
+    const kvKey = requestedVersion !== null ? `manifest:v${requestedVersion}` : 'latest_manifest';
+    const cached = await c.env.KV.get(kvKey);
     if (cached) {
       try {
-        return c.json(JSON.parse(cached));
+        return c.json({ authority: 'kv_cache', ...JSON.parse(cached) });
       } catch {
         return c.json({ status: 'NO_VERIFIED_DATA', message: 'Cached manifest is invalid.' }, 404);
       }
@@ -500,14 +700,32 @@ app.get('/v1/ai/budget', (c) => {
   });
 });
 
-// Market endpoints (Queries real database; 404 when no verified data)
+// Market endpoints (Queries real database; bounded reads; 404 when no verified data)
 app.get('/v1/symbols', async (c) => {
+  const limit = parseBoundedLimit(c.req.query('limit'), DEFAULT_SYMBOLS_LIMIT, MAX_SYMBOLS_LIMIT);
+  if (limit === null) {
+    return c.json({ error: 'Bad Request', reason: `limit must be a positive integer <= ${MAX_SYMBOLS_LIMIT}` }, 400);
+  }
+  const isIndexParam = c.req.query('isIndex');
+  let isIndexFilter: number | null = null;
+  if (isIndexParam === 'true') isIndexFilter = 1;
+  else if (isIndexParam === 'false') isIndexFilter = 0;
+  else if (isIndexParam !== undefined && isIndexParam !== '') {
+    return c.json({ error: 'Bad Request', reason: 'isIndex must be true or false' }, 400);
+  }
+
   if (!c.env?.DB) {
     return c.json([], 200);
   }
-  const symbols = await c.env.DB
-    .prepare('SELECT symbol, name, sector, is_index as isIndex FROM symbols WHERE is_active = 1')
-    .all();
+  const query =
+    isIndexFilter === null
+      ? 'SELECT symbol, name, sector, is_index as isIndex FROM symbols WHERE is_active = 1 ORDER BY symbol ASC LIMIT ?'
+      : 'SELECT symbol, name, sector, is_index as isIndex FROM symbols WHERE is_active = 1 AND is_index = ? ORDER BY symbol ASC LIMIT ?';
+  const stmt =
+    isIndexFilter === null
+      ? c.env.DB.prepare(query).bind(limit)
+      : c.env.DB.prepare(query).bind(isIndexFilter, limit);
+  const symbols = await stmt.all();
   return c.json(symbols.results || []);
 });
 
@@ -518,9 +736,17 @@ app.get('/v1/market/latest', async (c) => {
 
   const snapshot = await c.env.DB
     .prepare(
-      'SELECT batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc FROM snapshots WHERE is_active = 1 ORDER BY trading_date DESC, fetched_at_utc DESC, rowid DESC LIMIT 1'
+      'SELECT batch_id, source, trading_date, raw_sha256, symbols_count, ingestion_id, fetched_at_utc FROM snapshots WHERE is_active = 1 ORDER BY trading_date DESC, fetched_at_utc DESC, rowid DESC LIMIT 1'
     )
-    .first<{ batch_id: string; source: string; trading_date: string; raw_sha256: string; symbols_count: number; fetched_at_utc: string }>();
+    .first<{
+      batch_id: string;
+      source: string;
+      trading_date: string;
+      raw_sha256: string;
+      symbols_count: number;
+      ingestion_id: string | null;
+      fetched_at_utc: string;
+    }>();
 
   if (!snapshot) {
     return c.json({ status: 'NO_VERIFIED_DATA', message: 'No market snapshot has been ingested.' }, 404);
@@ -528,16 +754,31 @@ app.get('/v1/market/latest', async (c) => {
 
   const response: Record<string, any> = {
     batchId: snapshot.batch_id,
+    ingestionId: snapshot.ingestion_id,
     tradingDate: snapshot.trading_date,
     source: snapshot.source,
+    rawSha256: snapshot.raw_sha256,
     symbolsCount: snapshot.symbols_count,
     fetchedAtUtc: snapshot.fetched_at_utc,
   };
 
   if (c.req.query('observations') === 'true') {
+    const obsLimit = parseBoundedLimit(
+      c.req.query('limit'),
+      MAX_INGEST_SNAPSHOT_OBSERVATIONS,
+      MAX_INGEST_SNAPSHOT_OBSERVATIONS
+    );
+    if (obsLimit === null) {
+      return c.json(
+        { error: 'Bad Request', reason: `limit must be a positive integer <= ${MAX_INGEST_SNAPSHOT_OBSERVATIONS}` },
+        400
+      );
+    }
     const obs = await c.env.DB
-      .prepare('SELECT symbol, current_price as currentPrice, change_value as changeValue, change_percent as changePercent, volume, high, low FROM snapshot_observations WHERE batch_id = ?')
-      .bind(snapshot.batch_id)
+      .prepare(
+        'SELECT symbol, current_price as currentPrice, change_value as changeValue, change_percent as changePercent, volume, high, low FROM snapshot_observations WHERE batch_id = ? ORDER BY symbol ASC LIMIT ?'
+      )
+      .bind(snapshot.batch_id, obsLimit)
       .all();
     response.observations = obs.results || [];
   }
@@ -546,15 +787,32 @@ app.get('/v1/market/latest', async (c) => {
 });
 
 app.get('/v1/stocks/:ticker/history', async (c) => {
-  const ticker = c.req.param('ticker').toUpperCase();
+  const ticker = c.req.param('ticker').trim().toUpperCase();
+  if (!TICKER_REGEX.test(ticker)) {
+    return c.json({ error: 'Bad Request', reason: 'Invalid ticker symbol format' }, 400);
+  }
+  const fromDate = c.req.query('from');
+  const toDate = c.req.query('to');
+  if (fromDate && !isValidCalendarDate(fromDate)) {
+    return c.json({ error: 'Bad Request', reason: 'from must be a valid YYYY-MM-DD date' }, 400);
+  }
+  if (toDate && !isValidCalendarDate(toDate)) {
+    return c.json({ error: 'Bad Request', reason: 'to must be a valid YYYY-MM-DD date' }, 400);
+  }
+  if (fromDate && toDate && fromDate > toDate) {
+    return c.json({ error: 'Bad Request', reason: 'from date must be <= to date' }, 400);
+  }
+  const limit = parseBoundedLimit(c.req.query('limit'), DEFAULT_HISTORY_LIMIT, MAX_HISTORY_LIMIT);
+  if (limit === null) {
+    return c.json({ error: 'Bad Request', reason: `limit must be a positive integer <= ${MAX_HISTORY_LIMIT}` }, 400);
+  }
+
   if (!c.env?.DB) {
     return c.json({ symbol: ticker, coverage: 'NONE', barsCount: 0, bars: [] }, 404);
   }
 
-  const fromDate = c.req.query('from');
-  const toDate = c.req.query('to');
-
-  let query = 'SELECT trading_date, open, high, low, close, volume, revision FROM daily_bars WHERE symbol = ? AND is_active = 1';
+  let query =
+    'SELECT trading_date, open, high, low, close, volume, revision, data_grade, row_hash FROM daily_bars WHERE symbol = ? AND is_active = 1';
   const params: any[] = [ticker];
 
   if (fromDate) {
@@ -566,7 +824,8 @@ app.get('/v1/stocks/:ticker/history', async (c) => {
     params.push(toDate);
   }
 
-  query += ' ORDER BY trading_date ASC, revision DESC';
+  query += ' ORDER BY trading_date ASC, revision DESC LIMIT ?';
+  params.push(limit);
 
   const bars = await c.env.DB
     .prepare(query)
@@ -575,20 +834,55 @@ app.get('/v1/stocks/:ticker/history', async (c) => {
 
   return c.json({
     symbol: ticker,
+    limit,
     barsCount: bars.results?.length || 0,
     bars: bars.results || [],
   });
 });
 
+app.get('/v1/indices', async (c) => {
+  const limit = parseBoundedLimit(c.req.query('limit'), MAX_INDICES_LIMIT, MAX_INDICES_LIMIT);
+  if (limit === null) {
+    return c.json({ error: 'Bad Request', reason: `limit must be a positive integer <= ${MAX_INDICES_LIMIT}` }, 400);
+  }
+  if (!c.env?.DB) {
+    return c.json({ indicesCount: 0, indices: [] }, 200);
+  }
+  const rows = await c.env.DB
+    .prepare(
+      `SELECT code, trading_date, revision, current_value, change_value, change_percent, volume, payload_sha256, fetched_at_utc
+       FROM index_history i
+       WHERE is_active = 1
+         AND NOT EXISTS (
+           SELECT 1 FROM index_history newer
+           WHERE newer.code = i.code
+             AND newer.is_active = 1
+             AND (newer.trading_date > i.trading_date OR (newer.trading_date = i.trading_date AND newer.revision > i.revision))
+         )
+       ORDER BY code ASC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all();
+  const indices = rows.results || [];
+  return c.json({
+    indicesCount: indices.length,
+    indices,
+  });
+});
+
 app.get('/v1/indices/:code', async (c) => {
-  const code = c.req.param('code').toUpperCase();
+  const code = c.req.param('code').trim().toUpperCase();
+  if (!TICKER_REGEX.test(code)) {
+    return c.json({ error: 'Bad Request', reason: 'Invalid index code format' }, 400);
+  }
   if (!c.env?.DB) {
     return c.json({ error: 'Not Found', status: 'NO_VERIFIED_DATA' }, 404);
   }
 
   const idx = await c.env.DB
     .prepare(
-      'SELECT code, trading_date, revision, current_value, change_value, change_percent, volume, fetched_at_utc FROM index_history WHERE code = ? AND is_active = 1 ORDER BY trading_date DESC, revision DESC LIMIT 1'
+      'SELECT code, trading_date, revision, current_value, change_value, change_percent, volume, payload_sha256, ingestion_id, fetched_at_utc FROM index_history WHERE code = ? AND is_active = 1 ORDER BY trading_date DESC, revision DESC LIMIT 1'
     )
     .bind(code)
     .first();
@@ -1440,16 +1734,17 @@ app.post('/v1/admin/ingest', async (c) => {
     // 14. Best-effort KV cache update AFTER D1 commit (never fails an accepted ingestion)
     if (c.env?.KV) {
       try {
-        await c.env.KV.put(
-          'latest_manifest',
-          JSON.stringify({
-            ...manifest,
-            publishVersion,
-            ingestionId: collectorRunId,
-            contentSha256,
-            publishedAtUtc,
-          })
-        );
+        const cachedPayload = JSON.stringify({
+          ...manifest,
+          publishVersion,
+          ingestionId: collectorRunId,
+          contentSha256,
+          publishedAtUtc,
+        });
+        await c.env.KV.put('latest_manifest', cachedPayload);
+        if (publishVersion !== null) {
+          await c.env.KV.put(`manifest:v${publishVersion}`, cachedPayload);
+        }
         await c.env.KV.put('last_ingest_utc', publishedAtUtc);
       } catch {
         // Non-fatal: D1 is the authoritative source of truth

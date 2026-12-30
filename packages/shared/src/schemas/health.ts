@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const HealthStatusSchema = z.object({
   status: z.enum(['HEALTHY', 'DEGRADED', 'DOWN', 'STALE']),
-  marketStatus: z.enum(['OPEN', 'CLOSED', 'PRE_OPEN', 'BREAK']),
+  marketStatus: z.enum(['OPEN', 'CLOSED', 'PRE_OPEN', 'BREAK', 'UNKNOWN']),
   lastSuccessfulIngestUtc: z.string().datetime().nullable(),
   lastAttemptUtc: z.string().datetime().nullable(),
   upstreamRequests24h: z.number().int().nonnegative(),
