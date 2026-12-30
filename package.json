@@ -5,6 +5,7 @@
   "description": "Private-first zero-dollar Pakistan Stock Exchange market research platform",
   "scripts": {
     "doctor": "bash scripts/doctor.sh",
+    "build": "pnpm --filter \"./packages/*\" --filter \"./apps/*\" build",
     "lint": "pnpm --filter \"./packages/*\" --filter \"./apps/*\" lint",
     "typecheck": "pnpm --filter \"./packages/*\" --filter \"./apps/*\" typecheck",
     "test": "pnpm --filter \"./packages/*\" --filter \"./apps/*\" test",

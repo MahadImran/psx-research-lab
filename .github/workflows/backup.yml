@@ -10,6 +10,9 @@ concurrency:
   group: psx-daily-backup
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   export-and-archive:
     name: Encrypted D1 Export to Private Archive Repo
@@ -18,7 +21,7 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Export D1 State
         run: |

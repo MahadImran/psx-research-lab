@@ -40,12 +40,26 @@ if command -v python3 >/dev/null 2>&1; then
     PY_VER=$(python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
     PY_MAJOR=$(echo "$PY_VER" | cut -d. -f1)
     PY_MINOR=$(echo "$PY_VER" | cut -d. -f2)
-    if [ "$PY_MAJOR" -ge 3 ] && [ "$PY_MINOR" -ge 11 ]; then
+    if [ "$PY_MAJOR" -gt 3 ] || { [ "$PY_MAJOR" -eq 3 ] && [ "$PY_MINOR" -ge 11 ]; }; then
         echo -e "  [${GREEN}✓${NC}] Python version $PY_VER >= 3.11"
     else
         echo -e "  [${RED}✗${NC}] Python version $PY_VER is below required 3.11+"
         FAILURES=$((FAILURES + 1))
     fi
+fi
+
+# Workspace baseline checks
+if [ -f "pnpm-lock.yaml" ] && [ -f "services/collector/requirements.txt" ]; then
+    echo -e "  [${GREEN}✓${NC}] Dependency lock/requirements manifests present"
+else
+    echo -e "  [${RED}✗${NC}] Missing pnpm-lock.yaml or services/collector/requirements.txt"
+    FAILURES=$((FAILURES + 1))
+fi
+
+if [ -d "node_modules" ]; then
+    echo -e "  [${GREEN}✓${NC}] Workspace node_modules present"
+else
+    echo -e "  [${YELLOW}!${NC}] Workspace node_modules absent in worktree; run 'pnpm install --frozen-lockfile'"
 fi
 
 echo -e "\n${BLUE}2. Checking GitHub Authentication & Private Repositories:${NC}"
