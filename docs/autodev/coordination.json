@@ -1097,6 +1097,13 @@
       "session": "antigravity-overnight-4d09763ea4e9432f",
       "status": "REVIEW",
       "task": "M2-08"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:38:03Z",
+      "session": "antigravity-overnight-4d09763ea4e9432f",
+      "status": "DONE",
+      "task": "M2-08"
     }
   ],
   "mailbox": [
@@ -1617,14 +1624,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:37:45Z",
-    "main_base": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
-    "note": "Ready to integrate reviewed M2-08 commit edb1c21bdd1d4880c0389ca99448c399e06e9114",
-    "reviewed_commit": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
-    "session": "antigravity-overnight-4d09763ea4e9432f",
-    "task": "M2-08"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2373,6 +2373,10 @@
         "note": "M2-08 HMAC v2, strict body/schema, idempotency/conflict, atomic SQLite D1 tests, and evidence docs/autodev/evidence/M2-08.md"
       },
       "claimed_at": "2026-12-30T06:30:31Z",
+      "completed_at": "2026-12-30T06:38:03Z",
+      "completed_by": "antigravity-overnight-4d09763ea4e9432f",
+      "integration_evidence": "M2-08 merged fast-forward to main; code SHA e5f5fbe83a3d9b3c9804301d4dfd843b24fa6622; evidence docs/autodev/evidence/M2-08.md",
+      "merged_commit": "edb1c21bdd1d4880c0389ca99448c399e06e9114",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "59%",
@@ -2398,9 +2402,9 @@
           "market-contract"
         ]
       },
-      "session": "antigravity-overnight-4d09763ea4e9432f",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:37:45Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:38:03Z"
     }
   }
 }
