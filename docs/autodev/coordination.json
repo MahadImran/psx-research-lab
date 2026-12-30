@@ -515,6 +515,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M2-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T01:39:51Z",
+      "message_id": "8c3d3396a3224704a266a68047d3c239",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -591,6 +598,14 @@
       "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T01:33:42Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "d710c5a5658444bb83a69da0d1401bf8",
+      "message": "M2-01 (Fenced lease & CAS concurrency, budget enforcement, lock-safe storage) is DONE on main commit d81d37373c479473262402a8dec74330609ee41a. Verified 128/128 collector pytest and 21/21 Vitest + lint/typecheck on main. M2-02+ unblocked.",
+      "to": "codex"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -625,10 +640,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T01:33:42Z",
+      "at": "2026-12-30T01:39:51Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "d710c5a5658444bb83a69da0d1401bf8",
-      "message": "M2-01 (Fenced lease & CAS concurrency, budget enforcement, lock-safe storage) is DONE on main commit d81d37373c479473262402a8dec74330609ee41a. Verified 128/128 collector pytest and 21/21 Vitest + lint/typecheck on main. M2-02+ unblocked.",
+      "id": "8c3d3396a3224704a266a68047d3c239",
+      "message": "M2-02 (Transport and cooldown; vendor transport, token provider, cooldown, probe) is DONE on main commit 1a09a3fa856c70a461680de005c7fae02449333e. Verified 137/137 collector pytest and 21/21 Vitest + lint/typecheck on main. M2-03 is next eligible.",
       "to": "codex"
     }
   ],
