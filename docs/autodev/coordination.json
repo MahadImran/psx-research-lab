@@ -424,6 +424,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M1-05"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:26:51Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M1-05"
     }
   ],
   "mailbox": [
@@ -525,14 +532,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:26:45Z",
-    "main_base": "1a11750099287fcaefce47cd02a16afffd0ed424",
-    "note": "Integrating M1-05 gate commit 9ef8f67f86276caeaf2ec26c91e5e7437d39407d into main",
-    "reviewed_commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M1-05"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -884,6 +884,10 @@
         "note": "M1-05 offline suite and live hosted probe 52654344935 verified"
       },
       "claimed_at": "2026-12-30T01:25:10Z",
+      "completed_at": "2026-12-30T01:26:51Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M1 Gate DONE; M2 unlocked; evidence in docs/autodev/evidence/M1-05.md",
+      "merged_commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
       "platform": "antigravity",
       "quota": "37%",
       "review": {
@@ -905,9 +909,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:26:45Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:26:51Z"
     }
   }
 }
