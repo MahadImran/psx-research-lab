@@ -1055,6 +1055,13 @@
       "session": "antigravity-overnight-399c311e45e54b54",
       "status": "REVIEW",
       "task": "M2-07"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T06:28:29Z",
+      "session": "antigravity-overnight-399c311e45e54b54",
+      "status": "DONE",
+      "task": "M2-07"
     }
   ],
   "mailbox": [
@@ -1567,14 +1574,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T06:28:21Z",
-    "main_base": "56921f73e40dc9878bdcb951d6603fd55148b776",
-    "note": "Ready for reviewed fast-forward integration of M2-07",
-    "reviewed_commit": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
-    "session": "antigravity-overnight-399c311e45e54b54",
-    "task": "M2-07"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2274,6 +2274,10 @@
         "note": "M2-07 reconciliation, epoch tick fix, exact raw archive verifier, and 210/210 pytest passing; evidence docs/autodev/evidence/M2-07.md"
       },
       "claimed_at": "2026-12-30T06:26:06Z",
+      "completed_at": "2026-12-30T06:28:29Z",
+      "completed_by": "antigravity-overnight-399c311e45e54b54",
+      "integration_evidence": "M2-07 merged to main and verified; evidence docs/autodev/evidence/M2-07.md",
+      "merged_commit": "cdf5e31445c68b07651dcbe6c87dbc100264cb67",
       "platform": "antigravity",
       "policy_revision": 4,
       "quota": "60%",
@@ -2305,9 +2309,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-overnight-399c311e45e54b54",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T06:28:21Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T06:28:29Z"
     }
   }
 }
