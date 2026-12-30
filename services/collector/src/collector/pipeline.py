@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import logging
+import math
 import os
 import sys
 import uuid
@@ -223,8 +224,9 @@ def _parse_snapshot_float(value: Any, *, allow_percent: bool = False) -> Any:
 def _parse_snapshot_int(value: Any) -> Any:
     """
     Parse a raw snapshot integer field without silently substituting 0.
-    Preserves None/empty as None, preserves bool/float/unparseable strings
-    so QuarantineAuditor rejects them explicitly.
+    Accepts exact whole-number finite floats (as emitted by psx_dps.client.snapshot's
+    to_number() coercion), preserves None/empty as None, and preserves fractional/
+    non-finite floats, bools, and unparseable strings so QuarantineAuditor rejects them.
     """
     if value is None:
         return None
@@ -233,6 +235,8 @@ def _parse_snapshot_int(value: Any) -> Any:
     if isinstance(value, int):
         return value
     if isinstance(value, float):
+        if math.isfinite(value) and value.is_integer():
+            return int(value)
         return value
     if isinstance(value, str):
         text = value.replace(",", "").strip()

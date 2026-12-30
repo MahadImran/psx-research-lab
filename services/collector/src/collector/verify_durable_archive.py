@@ -164,7 +164,17 @@ def run_verification(
         audited_snapshot = QuarantineAuditor.deduplicate_and_quarantine(snapshot_candidates, record_type="snapshot")
         valid_stocks = sum(1 for item in audited_snapshot if not item.get("is_quarantined"))
         if valid_stocks < 350:
-            raise AssertionError(f"Expected >= 350 active trading stocks, found {valid_stocks}")
+            reason_counts: Dict[str, int] = {}
+            for item in audited_snapshot:
+                if item.get("is_quarantined"):
+                    raw_reason = str(item.get("quarantine_reason") or "unknown")
+                    key = raw_reason.split(":", 1)[0].split("(", 1)[0].strip()
+                    reason_counts[key] = reason_counts.get(key, 0) + 1
+            sample_keys = sorted(stock_rows[0].keys()) if stock_rows and isinstance(stock_rows[0], dict) else []
+            raise AssertionError(
+                f"Expected >= 350 active trading stocks, found {valid_stocks}/{len(stock_rows)} "
+                f"(keys={sample_keys}, quarantineReasons={json.dumps(reason_counts, sort_keys=True)})"
+            )
 
         snap_shard = _archive_and_verify_shard(
             archive_mgr,

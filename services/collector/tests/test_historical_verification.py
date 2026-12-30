@@ -457,7 +457,7 @@ def test_verify_durable_archive_exact_raw_eod_intraday_and_reconciliation(tmp_pa
             "close": 100.0 + i,
             "change": 1.0,
             "percentChange": 1.01,
-            "volume": 1000,
+            "volume": 1000.0,
             "listed": ["KSE100"],
         }
         for i in range(400)
@@ -471,7 +471,7 @@ def test_verify_durable_archive_exact_raw_eod_intraday_and_reconciliation(tmp_pa
         "close": 136.0,
         "change": 1.0,
         "percentChange": 0.74,
-        "volume": 2400000,
+        "volume": 2400000.0,
         "listed": ["KSE100"],
     }
     snapshot_obj = {"rows": stock_rows}
@@ -580,3 +580,21 @@ def test_verify_durable_archive_handles_intraday_nodata_without_full_history_cla
     manifest = json.loads(store[result["manifestPath"]].decode("utf-8"))
     assert "not full historical backfill" in manifest["coverageNote"].lower()
     mock_coord.release_lease.assert_called_once()
+
+
+def test_parse_snapshot_int_accepts_whole_floats_and_rejects_invalid():
+    from collector.pipeline import _build_snapshot_candidate
+    from collector.quarantine import QuarantineAuditor
+
+    valid_cand = _build_snapshot_candidate(
+        {"symbol": "OGDC", "close": 136.0, "volume": 2400000.0, "change": 1.0, "percentChange": 0.74}
+    )
+    assert valid_cand["volume"] == 2400000
+    assert isinstance(valid_cand["volume"], int)
+    ok, err = QuarantineAuditor.audit_snapshot_observation(valid_cand)
+    assert ok is True, err
+
+    for bad_vol in (10.5, -1.0, float("nan"), float("inf"), True, False, "abc"):
+        cand = _build_snapshot_candidate({"symbol": "OGDC", "close": 136.0, "volume": bad_vol})
+        ok_bad, _ = QuarantineAuditor.audit_snapshot_observation(cand)
+        assert ok_bad is False, f"expected volume={bad_vol!r} to be quarantined"
