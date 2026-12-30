@@ -1,33 +1,17 @@
-# Current project state (single source of truth)
+# Project state — start here
 
-Updated: 2026-12-29 | Initialized by Codex lead (planning/documentation only).
-Baseline inspected: `main` at `a7131e5d99a696105f0abf760cc1ae9ca9e19f8c` (2026-11-03).
-Original specs remain intact. No application code, runtime infrastructure or scheduling changed by this planning checkpoint.
+Updated: 2026-12-29. The owner's latest policy delegates every technical approval to lead agents. Foundation is **candidate, not yet independently accepted**. Code baseline inspected: `a7131e5d99a696105f0abf760cc1ae9ca9e19f8c` (2026-11-03); earlier planning commit `49368cd102c7c2f28958fddd56ea898d34fb6d5a`.
 
-## Gates & session ownership
-- Foundation: **CANDIDATE — independent acceptance pending**. Existing M0–M2 implementation and evidence are substantial; NOT a fresh build. Owner has not signed off.
-- M3: **LOCKED**. M3–M6 implementation/deployment not authorized. No Cloudflare provisioning, no live Worker deployment, no unattended collection/backup. Foundation local API fixes allowed.
-- Authorized now: M0–M2 bounded code/test/review, safe rate-limited existing manual hosted validation, public code docs; no secrets or raw/private data disclosure, paid or destructive action.
-- Latest inspected workflow files: collector and backup schedules commented out, workflow_dispatch only. Verify again on resume.
-- Active lead: NONE (PAUSED; planning checkpoint only).
-- Next task: **M0-01**.
-- Active work branch: NONE. Latest remote checkpoint: this documentation commit (resolve with git log; do not mistake baseline for the checkpoint).
-- Coding assistant subscription quota: UNKNOWN (no reliable quota tool exposed in this session); no code sub-agent started.
-- Secrets: user reports DATA_REPO_TOKEN, CLOUDFLARE_CLIENT_ID, CLOUDFLARE_CLIENT_SECRET, INGEST_HMAC_SECRET, HEALTHCHECKS_PING_URL configured. Values uninspected; validate presence/behavior without exposing them. Cloudflare Access account setup and billing protections reported by owner, live deployment unverified. Do not ask again unless actual missing prerequisite identified. Gemini project/key later M5, not now.
+## Authoritative live coordination
 
-## Task status ledger
+**Fetch [autodev/coordination](https://github.com/MahadImran/psx-research-lab/tree/autodev/coordination)**. Its `docs/autodev/coordination.json` is the durable machine-readable task, claim, mailbox, checkpoint and merge-lock ledger. The latest remote main's `docs/autodev/task_registry.json` defines dependency, path and shared-resource locks. Use the coordination script or equivalent compare-and-set GitHub updates. This main-branch document is a stable baseline and policy, not a frequently rewritten status file. Never determine active ownership from this file alone.
 
-All work is TODO for the new independent review system, **not** a claim existing code is missing. Reuse verified implementation and existing valid run evidence; mark DONE only after lead acceptance. Rows in TASKS.md expand exact criteria/dependencies. On resume update only changed task(s).
-
-| Milestone | Status | Next / task status |
-|---|---|---|
-| M0 | Candidate, revalidate | M0-01 TODO; M0-02 TODO; M0-03 TODO; M0-04 TODO |
-| M1 | Candidate, revalidate | M1-01 TODO; M1-02 TODO; M1-03 TODO; M1-04 TODO; M1-05 TODO |
-| M2 | Candidate, known issues | M2-01 TODO; M2-02 TODO; M2-03 TODO; M2-04 TODO; M2-05 TODO; M2-06 TODO; M2-07 TODO; M2-08 TODO; M2-09 TODO; M2-10 TODO; M2-11 TODO; M2-12 TODO |
-| M3 | BLOCKED by M2-12 owner gate | M3-01..M3-09 TODO (locked) |
-| M4 | BLOCKED by M3-09 | M4-01..M4-13 TODO (locked) |
-| M5 | BLOCKED by M4-13 | M5-01..M5-06 TODO (locked) |
-| M6 | BLOCKED by M5-06 | M6-01..M6-06 TODO (locked) |
+- Initial ledger status: all 57 product packages TODO (existing code remains reusable). Initial parallel candidates: M0-01 build/CI and M0-03 cost-model audit (nonoverlapping scopes).
+- M0–M2 is the only eligible engineering phase now. Complete M2-12 by independent lead review and evidence, then M3 unlocks automatically. No separate owner gate. M3–M6 remain ineligible until dependency gates pass; private Free-tier provision/deploy/schedule is authorized once relevant checks pass, not before.
+- Prior collector and backup workflow schedules were commented out/manual-only; verify on resume. Do not deploy or enable unattended collection before foundation acceptance and M3 readiness.
+- Owner reports DATA_REPO_TOKEN, CLOUDFLARE_CLIENT_ID, CLOUDFLARE_CLIENT_SECRET, INGEST_HMAC_SECRET and HEALTHCHECKS_PING_URL configured. Values uninspected. Cloudflare Access account setup and spending protection reported. Live deployment unverified. Ask only for real missing access; Gemini project/key only M5.
+- Agent quotas are distinct from product quotas. Observe actual subscription status when available; else UNKNOWN. Codex and Antigravity can run disjoint packages at once; neither should assume it can start or monitor the other process without an authenticated launch surface.
+- USD ↔ PKR is mandatory: approved online quote only, no hardcoded or stale-rate fallback for current conversion. On outage display actual last verified source/date/rate or none and disable current conversion (R-23, M3-10/M4-14).
 
 ## Open foundation verification findings (baseline, not exhaustive)
 
@@ -45,7 +29,7 @@ These are concrete review leads, not fixed. Confirm against current diff and rep
 - M2-10/11: existing restore runbook and tests are useful but actual isolated replay + complete read isolation evidence need validation. Backup workflow is explicitly a scaffold and not proof of cloud backup (M3 task).
 - Existing reports claim readiness, some counts differ (71/19 vs 75/21) and earlier documentation claims live Cloudflare edge security while deployment explicitly absent. Lead must differentiate historical claims, passing test proof, actual live deployment and current scope; consolidate with current commands and run IDs rather than another self-certified report.
 
-Owner decisions later: explicit M3 unlock after lead evidence; authorize provisioning/protected deployment and schedule separately; confirmation of source rights before public data release; verified unbilled Gemini before AI enable. Defaults: hourly only after evidence and gate; <=5 intraday symbols; zero recurring cloud spend.
+Technical decisions: lead approves all routine code, infrastructure, deployment readiness, and milestone acceptance. Frontend theme choices are user feedback, not blockers; propose 2–3 alternatives and proceed with a good default. Paid infrastructure, public third-party data release, and destructive/irreversible changes are not authorized. Only genuine account/credential/permission or high-risk blockers require owner input.
 
-## Future update format
-Replace the active ownership fields with session ID, platform, claim UTC, task ID, base ref, work branch, latest checkpoint and quota observation. Update task ledger to IN_PROGRESS/REVIEW/PARTIAL/BLOCKED/DONE plus link to evidence. On task acceptance update next eligible task; on pause clear active lead, preserve work branch and write HANDOFF. No undocumented status transitions.
+## Updates
+Use the coordinator's atomic operations for live claims, reviews, checkpoints, mailbox, status transitions and integration. Put detailed sanitized evidence in task-specific `docs/autodev/evidence/<ID>.md` and task handoff in task work branch `docs/autodev/checkpoints/<ID>.md` (or coordinator note for no-code tasks). Do not both edit this main-branch state file every checkpoint. Git history and work branches retain past handoffs.

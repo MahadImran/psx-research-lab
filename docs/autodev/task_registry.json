@@ -1,0 +1,1128 @@
+{
+  "schema": 1,
+  "tasks": {
+    "M0-01": {
+      "title": "Reconcile baseline and build/test tooling; root package, pnpm lock, Makefile, Python pyproject/requirements, CI, doctor.",
+      "milestone": "M0",
+      "depends_on": [],
+      "paths": [
+        "Makefile",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        ".github/workflows",
+        "services/collector/requirements.txt",
+        "services/collector/pyproject.toml",
+        "scripts/doctor.sh",
+        "services/collector/src/collector/vendor/psx_dps/COMMIT_PIN",
+        "services/collector/src/collector/vendor/psx_dps/LICENSE",
+        "docs/autodev/evidence/M0-01.md",
+        "docs/autodev/checkpoints/M0-01.md"
+      ],
+      "resources": [
+        "build-toolchain",
+        "ci-workflows"
+      ]
+    },
+    "M0-02": {
+      "title": "Repository/secret/data boundaries; threat model, CI workflow permissions, fixtures, probe reports.",
+      "milestone": "M0",
+      "depends_on": [
+        "M0-01"
+      ],
+      "paths": [
+        ".github/workflows",
+        ".gitignore",
+        "data/fixtures",
+        "probe-output",
+        "docs/THREAT_MODEL.md",
+        "docs/RISK_REGISTER.md",
+        "docs/SETUP.md",
+        "docs/autodev/evidence/M0-02.md",
+        "docs/autodev/checkpoints/M0-02.md"
+      ],
+      "resources": [
+        "ci-workflows",
+        "security-boundary"
+      ]
+    },
+    "M0-03": {
+      "title": "Cost & operating budget; COST_LIMITS, ADRs; review schedule/config read-only (M0-01 owns workflow edits).",
+      "milestone": "M0",
+      "depends_on": [],
+      "paths": [
+        "docs/COST_LIMITS.md",
+        "docs/ADRS.md",
+        "docs/autodev/evidence/M0-03.md",
+        "docs/autodev/checkpoints/M0-03.md"
+      ],
+      "resources": [
+        "cost-policy"
+      ]
+    },
+    "M0-04": {
+      "title": "M0 acceptance and docs.",
+      "milestone": "M0",
+      "depends_on": [
+        "M0-01",
+        "M0-02",
+        "M0-03"
+      ],
+      "paths": [
+        "docs/M0_ACCEPTANCE.md",
+        "docs/M0_M1_RESULTS.md",
+        "docs/autodev/evidence/M0-04.md",
+        "docs/autodev/checkpoints/M0-04.md"
+      ],
+      "resources": [
+        "foundation-gate"
+      ]
+    },
+    "M1-01": {
+      "title": "Adapter inventory/license/coverage, vendor pin, probe.",
+      "milestone": "M1",
+      "depends_on": [
+        "M0-04"
+      ],
+      "paths": [
+        "services/collector/src/collector/adapters",
+        "services/collector/src/collector/probe.py",
+        "services/collector/tests/test_adapters.py",
+        "probe-output",
+        "docs/DATA_QUALITY_AUDIT.md",
+        ".github/workflows/probe.yml",
+        "docs/autodev/evidence/M1-01.md",
+        "docs/autodev/checkpoints/M1-01.md"
+      ],
+      "resources": [
+        "psx-live",
+        "adapter-contract"
+      ]
+    },
+    "M1-02": {
+      "title": "Market calendar and timestamp validity; calendar, adapters, tests.",
+      "milestone": "M1",
+      "depends_on": [
+        "M1-01"
+      ],
+      "paths": [
+        "services/collector/src/collector/calendar.py",
+        "services/collector/tests/test_calendar.py",
+        "docs/DATA_CONTRACT.md",
+        "docs/autodev/evidence/M1-02.md",
+        "docs/autodev/checkpoints/M1-02.md"
+      ],
+      "resources": [
+        "calendar-contract"
+      ]
+    },
+    "M1-03": {
+      "title": "Validation/quarantine: snapshot/index/daily/tick, shared schemas.",
+      "milestone": "M1",
+      "depends_on": [
+        "M1-01"
+      ],
+      "paths": [
+        "services/collector/src/collector/quarantine.py",
+        "services/collector/src/collector/pipeline.py",
+        "services/collector/tests/test_quarantine.py",
+        "services/collector/tests/test_pipeline.py",
+        "packages/shared/src/schemas/market.ts",
+        "data/fixtures",
+        "docs/autodev/evidence/M1-03.md",
+        "docs/autodev/checkpoints/M1-03.md"
+      ],
+      "resources": [
+        "pipeline-contract",
+        "market-contract"
+      ]
+    },
+    "M1-04": {
+      "title": "Historical & intraday adapter verification; daily/tick/constituents coverage.",
+      "milestone": "M1",
+      "depends_on": [
+        "M1-01",
+        "M1-02"
+      ],
+      "paths": [
+        "services/collector/src/collector/adapters",
+        "services/collector/src/collector/probe.py",
+        "services/collector/src/collector/storage.py",
+        "services/collector/tests/test_intraday.py",
+        "services/collector/tests/test_historical_verification.py",
+        "docs/DATA_QUALITY_AUDIT.md",
+        "docs/autodev/evidence/M1-04.md",
+        "docs/autodev/checkpoints/M1-04.md"
+      ],
+      "resources": [
+        "psx-live",
+        "adapter-contract"
+      ]
+    },
+    "M1-05": {
+      "title": "M1 gate.",
+      "milestone": "M1",
+      "depends_on": [
+        "M1-02",
+        "M1-03",
+        "M1-04"
+      ],
+      "paths": [
+        "docs/M1_ACCEPTANCE.md",
+        "docs/M0_M1_RESULTS.md",
+        "docs/autodev/evidence/M1-05.md",
+        "docs/autodev/checkpoints/M1-05.md"
+      ],
+      "resources": [
+        "foundation-gate",
+        "psx-live"
+      ]
+    },
+    "M2-01": {
+      "title": "Remote request reservation and lease; persistent_budget, lease, tests.",
+      "milestone": "M2",
+      "depends_on": [
+        "M1-05"
+      ],
+      "paths": [
+        "services/collector/src/collector/persistent_budget.py",
+        "services/collector/src/collector/lease.py",
+        "services/collector/src/collector/budget.py",
+        "services/collector/tests/test_persistent_budget.py",
+        "services/collector/tests/test_budget.py",
+        "docs/autodev/evidence/M2-01.md",
+        "docs/autodev/checkpoints/M2-01.md"
+      ],
+      "resources": [
+        "collector-coordination"
+      ]
+    },
+    "M2-02": {
+      "title": "Transport and cooldown; vendor transport, token provider, cooldown, probe.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-01"
+      ],
+      "paths": [
+        "services/collector/src/collector/vendor/psx_dps/transport.py",
+        "services/collector/src/collector/session_token.py",
+        "services/collector/src/collector/cooldown.py",
+        "services/collector/src/collector/persistent_budget.py",
+        "services/collector/src/collector/probe.py",
+        "services/collector/tests/test_cooldown.py",
+        "services/collector/tests/test_adversarial_failures.py",
+        "docs/autodev/evidence/M2-02.md",
+        "docs/autodev/checkpoints/M2-02.md"
+      ],
+      "resources": [
+        "collector-coordination",
+        "adapter-contract",
+        "psx-live"
+      ]
+    },
+    "M2-03": {
+      "title": "Exact raw bytes archival; adapters/transport/archive and data contract.",
+      "milestone": "M2",
+      "depends_on": [
+        "M1-03"
+      ],
+      "paths": [
+        "services/collector/src/collector/adapters",
+        "services/collector/src/collector/vendor/psx_dps/transport.py",
+        "services/collector/src/collector/archive.py",
+        "services/collector/tests/test_archive.py",
+        "services/collector/tests/test_adapters.py",
+        "docs/DATA_CONTRACT.md",
+        "docs/autodev/evidence/M2-03.md",
+        "docs/autodev/checkpoints/M2-03.md"
+      ],
+      "resources": [
+        "adapter-contract",
+        "archive-contract"
+      ]
+    },
+    "M2-04": {
+      "title": "Immutable archive writes and cumulative manifests; archive.py.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-03",
+        "M2-01"
+      ],
+      "paths": [
+        "services/collector/src/collector/archive.py",
+        "services/collector/tests/test_archive.py",
+        "services/collector/tests/test_adversarial_failures.py",
+        "docs/autodev/evidence/M2-04.md",
+        "docs/autodev/checkpoints/M2-04.md"
+      ],
+      "resources": [
+        "archive-contract"
+      ]
+    },
+    "M2-05": {
+      "title": "Pipeline transaction, independent dedup and recovery.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-04",
+        "M2-02"
+      ],
+      "paths": [
+        "services/collector/src/collector/pipeline.py",
+        "services/collector/src/collector/persistent_budget.py",
+        "services/collector/src/collector/storage.py",
+        "services/collector/src/collector/ingest_client.py",
+        "services/collector/tests/test_pipeline.py",
+        "services/collector/tests/test_deduplication.py",
+        "services/collector/tests/test_adversarial_failures.py",
+        "docs/autodev/evidence/M2-05.md",
+        "docs/autodev/checkpoints/M2-05.md"
+      ],
+      "resources": [
+        "pipeline-contract",
+        "archive-contract",
+        "collector-coordination"
+      ]
+    },
+    "M2-06": {
+      "title": "Status/Healthchecks semantics and CLI.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-05",
+        "M1-03"
+      ],
+      "paths": [
+        "services/collector/src/collector/pipeline.py",
+        "services/collector/src/collector/healthchecks.py",
+        "services/collector/src/collector/cli.py",
+        "services/collector/tests/test_healthchecks.py",
+        "services/collector/tests/test_pipeline.py",
+        ".github/workflows/collector.yml",
+        "docs/autodev/evidence/M2-06.md",
+        "docs/autodev/checkpoints/M2-06.md"
+      ],
+      "resources": [
+        "pipeline-contract",
+        "ci-workflows"
+      ]
+    },
+    "M2-07": {
+      "title": "Historical representative archive & reconciler, tick storage.",
+      "milestone": "M2",
+      "depends_on": [
+        "M1-04",
+        "M2-04",
+        "M2-05"
+      ],
+      "paths": [
+        "services/collector/src/collector/adapters",
+        "services/collector/src/collector/reconciliation.py",
+        "services/collector/src/collector/pipeline.py",
+        "services/collector/src/collector/storage.py",
+        "services/collector/tests/test_historical_verification.py",
+        "services/collector/tests/test_intraday.py",
+        "services/collector/tests/test_reconciliation.py",
+        "services/collector/src/collector/verify_durable_archive.py",
+        ".github/workflows/verify_durable_archive.yml",
+        "docs/autodev/evidence/M2-07.md",
+        "docs/autodev/checkpoints/M2-07.md"
+      ],
+      "resources": [
+        "psx-live",
+        "archive-contract",
+        "pipeline-contract",
+        "adapter-contract"
+      ]
+    },
+    "M2-08": {
+      "title": "Local ingestion protocol/schema/HMAC; apps/api, shared schemas, collector ingest_client.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-05"
+      ],
+      "paths": [
+        "apps/api",
+        "packages/shared/src/schemas",
+        "services/collector/src/collector/ingest_client.py",
+        "services/collector/tests/test_ingest_client.py",
+        "docs/autodev/evidence/M2-08.md",
+        "docs/autodev/checkpoints/M2-08.md"
+      ],
+      "resources": [
+        "api-contract",
+        "db-schema",
+        "market-contract"
+      ]
+    },
+    "M2-09": {
+      "title": "Local atomic staging/activation and read isolation; API schema/routes.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-08"
+      ],
+      "paths": [
+        "apps/api",
+        "packages/shared/src/schemas",
+        "services/collector/tests/test_ingest_client.py",
+        "docs/autodev/evidence/M2-09.md",
+        "docs/autodev/checkpoints/M2-09.md"
+      ],
+      "resources": [
+        "api-contract",
+        "db-schema",
+        "market-contract"
+      ]
+    },
+    "M2-10": {
+      "title": "Restore/replay from archive; scripts/docs and tests.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-06",
+        "M2-07",
+        "M2-09"
+      ],
+      "paths": [
+        "scripts/restore_archive.py",
+        "scripts/restore_archive.sh",
+        "scripts/tests",
+        "docs/RUNBOOK.md",
+        "services/collector/tests/test_restore.py",
+        "docs/autodev/evidence/M2-10.md",
+        "docs/autodev/checkpoints/M2-10.md"
+      ],
+      "resources": [
+        "archive-contract",
+        "db-schema",
+        "restore-drill"
+      ]
+    },
+    "M2-11": {
+      "title": "Hosted acceptance verification, all foundation adversarial checks.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-10"
+      ],
+      "paths": [
+        ".github/workflows",
+        "services/collector/tests",
+        "services/collector/src/collector/verify_durable_archive.py",
+        "apps/api/src/__tests__",
+        "docs/FAILURE_TEST_REPORT.md",
+        "docs/autodev/evidence/M2-11.md",
+        "docs/autodev/checkpoints/M2-11.md"
+      ],
+      "resources": [
+        "foundation-gate",
+        "psx-live",
+        "ci-workflows",
+        "archive-contract",
+        "api-contract"
+      ]
+    },
+    "M2-12": {
+      "title": "Foundation gate and independent lead review.",
+      "milestone": "M2",
+      "depends_on": [
+        "M2-11"
+      ],
+      "paths": [
+        "docs/FOUNDATION_ACCEPTANCE_PACKAGE.md",
+        "docs/FOUNDATION_AUDIT.md",
+        "docs/FOUNDATION_HANDOFF.md",
+        "docs/FOUNDATION_RISK_REGISTER.md",
+        "docs/M2_ACCEPTANCE.md",
+        "docs/ROADMAP.md",
+        "docs/autodev/evidence/M2-12.md",
+        "docs/autodev/checkpoints/M2-12.md"
+      ],
+      "resources": [
+        "foundation-gate"
+      ]
+    },
+    "M3-01": {
+      "title": "Deployment plan & owner prerequisites; infra config, cost docs.",
+      "milestone": "M3",
+      "depends_on": [
+        "M2-12"
+      ],
+      "paths": [
+        "apps/api/wrangler.toml",
+        "docs/SETUP.md",
+        "docs/COST_LIMITS.md",
+        "docs/THREAT_MODEL.md",
+        "docs/autodev/evidence/M3-01.md",
+        "docs/autodev/checkpoints/M3-01.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "cost-policy"
+      ]
+    },
+    "M3-02": {
+      "title": "D1/KV/migrations and shared coordination cutover.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-01"
+      ],
+      "paths": [
+        "apps/api",
+        "services/collector/src/collector/persistent_budget.py",
+        "services/collector/src/collector/lease.py",
+        "services/collector/tests/test_persistent_budget.py",
+        "docs/DATA_CONTRACT.md",
+        "docs/autodev/evidence/M3-02.md",
+        "docs/autodev/checkpoints/M3-02.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "db-schema",
+        "api-contract",
+        "collector-coordination"
+      ]
+    },
+    "M3-03": {
+      "title": "Cloudflare Access/Worker secrets/auth/deployment.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-02"
+      ],
+      "paths": [
+        "apps/api/wrangler.toml",
+        "apps/api/src/middleware",
+        "apps/api/src/index.ts",
+        "apps/api/src/__tests__",
+        "docs/SETUP.md",
+        "docs/THREAT_MODEL.md",
+        "docs/autodev/evidence/M3-03.md",
+        "docs/autodev/checkpoints/M3-03.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "api-contract",
+        "security-boundary"
+      ]
+    },
+    "M3-04": {
+      "title": "Publish archive to D1/KV/static manifests; reader APIs.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-03"
+      ],
+      "paths": [
+        "apps/api",
+        "packages/shared/src/schemas",
+        "services/collector/src/collector/ingest_client.py",
+        "services/collector/src/collector/pipeline.py",
+        ".github/workflows/collector.yml",
+        "docs/DATA_CONTRACT.md",
+        "docs/autodev/evidence/M3-04.md",
+        "docs/autodev/checkpoints/M3-04.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "db-schema",
+        "api-contract",
+        "psx-live",
+        "archive-contract"
+      ]
+    },
+    "M3-05": {
+      "title": "Coverage-aware history backfill and data migration.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-04"
+      ],
+      "paths": [
+        "services/collector",
+        "apps/api/src/db",
+        "docs/DATA_QUALITY_AUDIT.md",
+        "docs/DATA_CONTRACT.md",
+        ".github/workflows/backfill.yml",
+        "docs/autodev/evidence/M3-05.md",
+        "docs/autodev/checkpoints/M3-05.md"
+      ],
+      "resources": [
+        "psx-live",
+        "archive-contract",
+        "db-schema",
+        "cloud-provision"
+      ]
+    },
+    "M3-06": {
+      "title": "Cloud data health & alerting/watchdog.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-04"
+      ],
+      "paths": [
+        "apps/api/src/health",
+        "apps/api/src/index.ts",
+        "apps/api/src/__tests__",
+        "services/collector/src/collector/healthchecks.py",
+        "services/collector/tests/test_healthchecks.py",
+        "docs/RUNBOOK.md",
+        "apps/api/wrangler.toml",
+        "docs/autodev/evidence/M3-06.md",
+        "docs/autodev/checkpoints/M3-06.md"
+      ],
+      "resources": [
+        "api-contract",
+        "cloud-provision",
+        "health-monitor"
+      ]
+    },
+    "M3-07": {
+      "title": "Encrypted D1 exports and restore workflow.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-04"
+      ],
+      "paths": [
+        "scripts/backup",
+        "scripts/restore_archive.py",
+        "scripts/tests",
+        ".github/workflows/backup.yml",
+        "docs/RUNBOOK.md",
+        "apps/api/src/db",
+        "docs/autodev/evidence/M3-07.md",
+        "docs/autodev/checkpoints/M3-07.md"
+      ],
+      "resources": [
+        "restore-drill",
+        "db-schema",
+        "cloud-provision"
+      ]
+    },
+    "M3-08": {
+      "title": "Controlled collection schedule.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-05",
+        "M3-06",
+        "M3-07"
+      ],
+      "paths": [
+        ".github/workflows/collector.yml",
+        ".github/workflows/backup.yml",
+        "services/collector/src/collector/calendar.py",
+        "docs/RUNBOOK.md",
+        "docs/COST_LIMITS.md",
+        "docs/autodev/evidence/M3-08.md",
+        "docs/autodev/checkpoints/M3-08.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "ci-workflows",
+        "psx-live",
+        "cost-policy"
+      ]
+    },
+    "M3-10": {
+      "title": "Verified online USD/PKR rate provider, durable quote storage and bounded API refresh (R-23).",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-04"
+      ],
+      "paths": [
+        "apps/api/src/fx",
+        "apps/api/src/index.ts",
+        "apps/api/src/db",
+        "apps/api/src/__tests__",
+        "packages/shared/src/schemas/fx.ts",
+        "docs/DATA_CONTRACT.md",
+        "docs/autodev/evidence/M3-10.md",
+        "docs/autodev/checkpoints/M3-10.md"
+      ],
+      "resources": [
+        "api-contract",
+        "db-schema",
+        "cloud-provision",
+        "fx-provider"
+      ]
+    },
+    "M3-09": {
+      "title": "M3 cloud gate.",
+      "milestone": "M3",
+      "depends_on": [
+        "M3-08",
+        "M3-10"
+      ],
+      "paths": [
+        "docs/M3_ACCEPTANCE.md",
+        "docs/ROADMAP.md",
+        "docs/RISK_REGISTER.md",
+        "docs/autodev/evidence/M3-09.md",
+        "docs/autodev/checkpoints/M3-09.md"
+      ],
+      "resources": [
+        "cloud-gate",
+        "cloud-provision"
+      ]
+    },
+    "M4-01": {
+      "title": "Frontend shell/navigation/themes/accessibility and app design.",
+      "milestone": "M4",
+      "depends_on": [
+        "M3-09"
+      ],
+      "paths": [
+        "apps/web",
+        "docs/UI_DESIGN.md",
+        "docs/autodev/evidence/M4-01.md",
+        "docs/autodev/checkpoints/M4-01.md"
+      ],
+      "resources": [
+        "frontend-shell"
+      ]
+    },
+    "M4-02": {
+      "title": "Market board/symbol directory/indices/search/filters.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-01"
+      ],
+      "paths": [
+        "apps/web/src",
+        "apps/api/src/market",
+        "apps/api/src/index.ts",
+        "docs/autodev/evidence/M4-02.md",
+        "docs/autodev/checkpoints/M4-02.md"
+      ],
+      "resources": [
+        "frontend-shell",
+        "api-contract"
+      ]
+    },
+    "M4-03": {
+      "title": "Stock detail, historical charts and comparative chart data.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-02"
+      ],
+      "paths": [
+        "apps/web/src",
+        "apps/api/src/market",
+        "apps/api/src/index.ts",
+        "docs/autodev/evidence/M4-03.md",
+        "docs/autodev/checkpoints/M4-03.md"
+      ],
+      "resources": [
+        "frontend-shell",
+        "api-contract"
+      ]
+    },
+    "M4-04": {
+      "title": "Strict versioned ExperimentSpec/contract.",
+      "milestone": "M4",
+      "depends_on": [
+        "M3-09"
+      ],
+      "paths": [
+        "packages/shared/src/schemas/strategy.ts",
+        "packages/shared/src/__tests__",
+        "packages/shared/src/index.ts",
+        "docs/autodev/evidence/M4-04.md",
+        "docs/autodev/checkpoints/M4-04.md"
+      ],
+      "resources": [
+        "strategy-schema"
+      ]
+    },
+    "M4-05": {
+      "title": "Data preparation/lifecycle, trading calendar and point-in-time features.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-04"
+      ],
+      "paths": [
+        "packages/backtest",
+        "packages/shared/src/schemas/market.ts",
+        "docs/BACKTEST_DATA.md",
+        "docs/autodev/evidence/M4-05.md",
+        "docs/autodev/checkpoints/M4-05.md"
+      ],
+      "resources": [
+        "backtest-engine",
+        "market-contract"
+      ]
+    },
+    "M4-06": {
+      "title": "Event simulation engine, buy-and-hold/DCA and trade ledger.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-05"
+      ],
+      "paths": [
+        "packages/backtest",
+        "docs/autodev/evidence/M4-06.md",
+        "docs/autodev/checkpoints/M4-06.md"
+      ],
+      "resources": [
+        "backtest-engine"
+      ]
+    },
+    "M4-07": {
+      "title": "Technical/rule strategies.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-06"
+      ],
+      "paths": [
+        "packages/backtest",
+        "docs/autodev/evidence/M4-07.md",
+        "docs/autodev/checkpoints/M4-07.md"
+      ],
+      "resources": [
+        "backtest-engine"
+      ]
+    },
+    "M4-08": {
+      "title": "Corporate actions, cashflows, benchmarks, CPI and FX.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-06"
+      ],
+      "paths": [
+        "packages/backtest",
+        "docs/BACKTEST_DATA.md",
+        "docs/autodev/evidence/M4-08.md",
+        "docs/autodev/checkpoints/M4-08.md"
+      ],
+      "resources": [
+        "backtest-engine",
+        "fx-provider"
+      ]
+    },
+    "M4-09": {
+      "title": "Performance metrics and independent validation.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-07",
+        "M4-08"
+      ],
+      "paths": [
+        "packages/backtest",
+        "docs/autodev/evidence/M4-09.md",
+        "docs/autodev/checkpoints/M4-09.md"
+      ],
+      "resources": [
+        "backtest-engine"
+      ]
+    },
+    "M4-10": {
+      "title": "Web Worker interface & bounded compute.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-09"
+      ],
+      "paths": [
+        "packages/backtest",
+        "apps/web/src/workers",
+        "docs/autodev/evidence/M4-10.md",
+        "docs/autodev/checkpoints/M4-10.md"
+      ],
+      "resources": [
+        "backtest-engine"
+      ]
+    },
+    "M4-11": {
+      "title": "Manual strategy builder, results dashboard, compare variants, export.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-03",
+        "M4-10"
+      ],
+      "paths": [
+        "apps/web/src",
+        "apps/web/package.json",
+        "docs/autodev/evidence/M4-11.md",
+        "docs/autodev/checkpoints/M4-11.md"
+      ],
+      "resources": [
+        "frontend-shell"
+      ]
+    },
+    "M4-12": {
+      "title": "Research library, experiment persistence, Data Health/Admin.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-11"
+      ],
+      "paths": [
+        "apps/api",
+        "apps/web/src",
+        "packages/shared/src/schemas",
+        "docs/autodev/evidence/M4-12.md",
+        "docs/autodev/checkpoints/M4-12.md"
+      ],
+      "resources": [
+        "frontend-shell",
+        "api-contract",
+        "db-schema"
+      ]
+    },
+    "M4-14": {
+      "title": "USD \u2194 PKR converter UI (R-23).",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-01",
+        "M3-10"
+      ],
+      "paths": [
+        "apps/web/src",
+        "apps/web/package.json",
+        "docs/autodev/evidence/M4-14.md",
+        "docs/autodev/checkpoints/M4-14.md"
+      ],
+      "resources": [
+        "frontend-shell",
+        "fx-provider"
+      ]
+    },
+    "M4-13": {
+      "title": "M4 gate.",
+      "milestone": "M4",
+      "depends_on": [
+        "M4-12",
+        "M4-14"
+      ],
+      "paths": [
+        "docs/M4_ACCEPTANCE.md",
+        "docs/ROADMAP.md",
+        "docs/autodev/evidence/M4-13.md",
+        "docs/autodev/checkpoints/M4-13.md"
+      ],
+      "resources": [
+        "research-gate"
+      ]
+    },
+    "M5-01": {
+      "title": "Gemini free-tier prerequisites and server gateway.",
+      "milestone": "M5",
+      "depends_on": [
+        "M4-13"
+      ],
+      "paths": [
+        "apps/api/src/ai",
+        "apps/api/wrangler.toml",
+        "docs/SETUP.md",
+        "docs/autodev/evidence/M5-01.md",
+        "docs/autodev/checkpoints/M5-01.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "ai-gateway"
+      ]
+    },
+    "M5-02": {
+      "title": "Atomic quotas & per-user concurrency.",
+      "milestone": "M5",
+      "depends_on": [
+        "M5-01"
+      ],
+      "paths": [
+        "apps/api/src/ai",
+        "apps/api/src/db",
+        "apps/api/src/__tests__",
+        "packages/shared/src/schemas",
+        "docs/autodev/evidence/M5-02.md",
+        "docs/autodev/checkpoints/M5-02.md"
+      ],
+      "resources": [
+        "ai-gateway",
+        "db-schema"
+      ]
+    },
+    "M5-03": {
+      "title": "Natural-language-to-ExperimentSpec compiler.",
+      "milestone": "M5",
+      "depends_on": [
+        "M5-02"
+      ],
+      "paths": [
+        "apps/api/src/ai",
+        "packages/shared/src/schemas/strategy.ts",
+        "apps/api/src/__tests__",
+        "docs/autodev/evidence/M5-03.md",
+        "docs/autodev/checkpoints/M5-03.md"
+      ],
+      "resources": [
+        "ai-gateway",
+        "strategy-schema"
+      ]
+    },
+    "M5-04": {
+      "title": "Follow-up patches, immutable conversation/experiment graph.",
+      "milestone": "M5",
+      "depends_on": [
+        "M5-03"
+      ],
+      "paths": [
+        "apps/api/src",
+        "packages/shared/src/schemas",
+        "apps/web/src/research",
+        "docs/autodev/evidence/M5-04.md",
+        "docs/autodev/checkpoints/M5-04.md"
+      ],
+      "resources": [
+        "ai-gateway",
+        "api-contract",
+        "db-schema"
+      ]
+    },
+    "M5-05": {
+      "title": "Research chat UI, quota meter, explanations.",
+      "milestone": "M5",
+      "depends_on": [
+        "M5-04"
+      ],
+      "paths": [
+        "apps/web/src",
+        "apps/web/package.json",
+        "docs/autodev/evidence/M5-05.md",
+        "docs/autodev/checkpoints/M5-05.md"
+      ],
+      "resources": [
+        "frontend-shell"
+      ]
+    },
+    "M5-06": {
+      "title": "Live bounded free Gemini and semantic end-to-end acceptance.",
+      "milestone": "M5",
+      "depends_on": [
+        "M5-05"
+      ],
+      "paths": [
+        "docs/M5_ACCEPTANCE.md",
+        "docs/ROADMAP.md",
+        "apps/api/src/__tests__",
+        "docs/autodev/evidence/M5-06.md",
+        "docs/autodev/checkpoints/M5-06.md"
+      ],
+      "resources": [
+        "ai-gate",
+        "ai-gateway",
+        "cloud-provision"
+      ]
+    },
+    "M6-01": {
+      "title": "Missed-run/outage/catch-up drills.",
+      "milestone": "M6",
+      "depends_on": [
+        "M5-06"
+      ],
+      "paths": [
+        "scripts/drills",
+        "apps/api/src/health",
+        "apps/api/wrangler.toml",
+        "docs/RUNBOOK.md",
+        ".github/workflows",
+        "docs/autodev/evidence/M6-01.md",
+        "docs/autodev/checkpoints/M6-01.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "health-monitor",
+        "psx-live",
+        "ci-workflows"
+      ]
+    },
+    "M6-02": {
+      "title": "Optional Worker snapshot fallback feasibility.",
+      "milestone": "M6",
+      "depends_on": [
+        "M6-01"
+      ],
+      "paths": [
+        "apps/api/src/fallback",
+        "apps/api/wrangler.toml",
+        "docs/RUNBOOK.md",
+        "docs/autodev/evidence/M6-02.md",
+        "docs/autodev/checkpoints/M6-02.md"
+      ],
+      "resources": [
+        "cloud-provision",
+        "psx-live"
+      ]
+    },
+    "M6-03": {
+      "title": "Disaster recovery/dependency loss/quotas.",
+      "milestone": "M6",
+      "depends_on": [
+        "M6-01"
+      ],
+      "paths": [
+        "scripts/drills",
+        "scripts/backup",
+        "scripts/restore_archive.py",
+        ".github/workflows/backup.yml",
+        "docs/RUNBOOK.md",
+        "docs/autodev/evidence/M6-03.md",
+        "docs/autodev/checkpoints/M6-03.md"
+      ],
+      "resources": [
+        "restore-drill",
+        "cloud-provision"
+      ]
+    },
+    "M6-04": {
+      "title": "Security/passive abuse review and performance/cost evidence.",
+      "milestone": "M6",
+      "depends_on": [
+        "M6-03"
+      ],
+      "paths": [
+        "docs/THREAT_MODEL.md",
+        "docs/COST_LIMITS.md",
+        "docs/FAILURE_TEST_REPORT.md",
+        "apps/api",
+        "apps/web",
+        "services/collector",
+        ".github/workflows",
+        "docs/autodev/evidence/M6-04.md",
+        "docs/autodev/checkpoints/M6-04.md"
+      ],
+      "resources": [
+        "security-boundary",
+        "cloud-provision",
+        "cost-policy"
+      ]
+    },
+    "M6-05": {
+      "title": "Documentation & portfolio demo.",
+      "milestone": "M6",
+      "depends_on": [
+        "M6-04",
+        "M6-02"
+      ],
+      "paths": [
+        "README.md",
+        "docs/ARCHITECTURE.md",
+        "docs/SETUP.md",
+        "docs/RUNBOOK.md",
+        "docs/demo",
+        "docs/autodev/evidence/M6-05.md",
+        "docs/autodev/checkpoints/M6-05.md"
+      ],
+      "resources": [
+        "portfolio-docs"
+      ]
+    },
+    "M6-06": {
+      "title": "Final acceptance.",
+      "milestone": "M6",
+      "depends_on": [
+        "M6-05"
+      ],
+      "paths": [
+        "docs/FINAL_ACCEPTANCE.md",
+        "docs/ROADMAP.md",
+        "docs/RISK_REGISTER.md",
+        "docs/autodev/evidence/M6-06.md",
+        "docs/autodev/checkpoints/M6-06.md"
+      ],
+      "resources": [
+        "final-gate"
+      ]
+    }
+  }
+}

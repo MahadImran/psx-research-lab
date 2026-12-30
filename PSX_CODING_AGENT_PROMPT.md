@@ -1,5 +1,8 @@
 # Message to give your coding agent
 
+> **Current operating policy (2026-12-29):** Read [AGENTS.md](AGENTS.md), the [mandatory repository skill](.agents/skills/autonomously-code-this/SKILL.md), and [current task coordination instructions](docs/autodev/STATE.md) before work. This original/historical document is retained for technical context. The owner has delegated all routine technical and milestone approvals to the lead AI. M0–M2 must be independently accepted with evidence before M3; M3 unlocks automatically when M2-12 is DONE, **not** after a new owner sign-off. Private free-tier provisioning/deployment and collection schedule are approved by the lead only after relevant technical gates pass. No paid services, unauthorized public third-party data release, destructive operations, or bypass of missing access. The latest AGENTS.md and requirements control where historical wording conflicts.
+
+
 You are the lead engineer for **PSX Research Lab**, a private-first, zero-dollar Pakistan Stock Exchange market research platform with historical data, scheduled quotes, deterministic strategy backtesting, and conversational AI that translates natural language into experiment definitions. Read `PSX_RESEARCH_LAB_MASTER_SPEC.md` fully before writing code. Treat it as the technical contract.
 
 ## Operating rules

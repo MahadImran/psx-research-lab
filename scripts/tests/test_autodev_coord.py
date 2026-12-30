@@ -1,0 +1,250 @@
+"""Offline integration tests: actual bare Git remote, two authenticated-equivalent clones.
+
+Run: python -m unittest discover -s scripts/tests -p test_autodev_coord.py -v
+No network access, account tokens or real agent calls.
+"""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "autodev_coord.py"
+STATE_PATH = "docs/autodev/coordination.json"
+REGISTRY_PATH = "docs/autodev/task_registry.json"
+
+
+def git(cwd, *args, check=True):
+    r = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True, timeout=30)
+    if check and r.returncode:
+        raise AssertionError(f"git {args}: {r.stderr}\n{r.stdout}")
+    return r.stdout.strip() if check else r
+
+
+def cli(cwd, *args, success=True):
+    r = subprocess.run(["python3", str(SCRIPT), *args], cwd=cwd, text=True, capture_output=True, timeout=90)
+    if success is None:
+        return r
+    if success:
+        if r.returncode:
+            raise AssertionError(f"coord {args}: {r.stderr}\n{r.stdout}")
+        return json.loads(r.stdout)
+    if not r.returncode:
+        raise AssertionError(f"Expected denial: {args}")
+    return r.stderr
+
+
+def spec(title, milestone, deps, paths, resources=()):
+    return {"title": title, "milestone": milestone, "depends_on": deps,
+            "paths": paths, "resources": list(resources)}
+
+
+class CoordinationIntegration(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="coord-test-")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.remote = self.root / "remote.git"
+        self.a, self.b = self.root / "a", self.root / "b"
+        git(self.root, "init", "--bare", "--initial-branch=main", str(self.remote))
+        git(self.root, "clone", str(self.remote), str(self.a))
+        for key, value in (("user.name", "Test Lead"), ("user.email", "test@example.invalid")):
+            git(self.a, "config", key, value)
+        registry = {"schema": 1, "tasks": {
+            "M0-01": spec("Toolchain", "M0", [], ["tools/build"], ["build-runtime"]),
+            "M0-02": spec("Toolchain security", "M0", [], ["tools"], ["security"]),
+            "M0-03": spec("Cost", "M0", [], ["docs/cost.md"], ["budget"]),
+            "M0-04": spec("Cost follow-up", "M0", ["M0-03"], ["docs/cost-future.md"], ["cost-followup"]),
+            "M1-01": spec("Source", "M1", ["M0-01"], ["sources"], ["source"]),
+        }}
+        path = self.a / REGISTRY_PATH
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(registry), encoding="utf-8")
+        git(self.a, "add", ".")
+        git(self.a, "commit", "-m", "registry")
+        git(self.a, "push", "origin", "main")
+        git(self.root, "clone", str(self.remote), str(self.b))
+        for key, value in (("user.name", "Test Peer"), ("user.email", "peer@example.invalid")):
+            git(self.b, "config", key, value)
+        cli(self.a, "init")
+
+    def claim(self, cwd, task, session, platform="codex", *extra):
+        return cli(cwd, "claim", "--task", task, "--session", session, "--platform", platform, *extra)
+
+    def branch_checkpoint(self, cwd, claimed, session, filename, content="verified test work\n"):
+        branch, base, task = claimed["branch"], claimed["base_commit"], claimed["task"]
+        git(cwd, "checkout", "-b", branch, base)
+        path = cwd / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        git(cwd, "add", filename)
+        git(cwd, "commit", "-m", "bounded package")
+        commit = git(cwd, "rev-parse", "HEAD")
+        git(cwd, "push", "origin", f"{branch}:{branch}")
+        cli(cwd, "checkpoint", "--task", task, "--session", session, "--branch", branch, "--commit", commit, "--note", "Targeted tests passed; synthetic test evidence.")
+        return commit
+
+    def accept(self, cwd, task, session, branch):
+        cli(cwd, "review", "--task", task, "--session", session, "--result", "pass", "--note", "Lead inspected diff; synthetic integration test passed.")
+        cli(cwd, "merge-lock", "--task", task, "--session", session, "--note", "Merge only reviewed branch.")
+        git(cwd, "checkout", "main")
+        git(cwd, "pull", "--ff-only", "origin", "main")
+        git(cwd, "merge", "--no-ff", branch, "-m", f"accept {task}")
+        merged = git(cwd, "rev-parse", "HEAD")
+        git(cwd, "push", "origin", "main")
+        return cli(cwd, "done", "--task", task, "--session", session, "--commit", merged, "--note", "Integration tests passed on merged code.")
+
+    def test_initial_independent_claims_and_real_concurrent_conflict(self):
+        # Simultaneous writes from two separate clones exercise the real remote CAS.
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            x = ex.submit(self.claim, self.a, "M0-01", "codex-1")
+            y = ex.submit(self.claim, self.b, "M0-03", "antigravity-1", "antigravity")
+            self.assertEqual(x.result()["task"], "M0-01")
+            self.assertEqual(y.result()["task"], "M0-03")
+        state = cli(self.b, "status")
+        self.assertEqual(state["tasks"]["M0-01"]["session"], "codex-1")
+        self.assertEqual(state["tasks"]["M0-03"]["session"], "antigravity-1")
+        self.assertIn("scope reserved by M0-01", " ".join(state["tasks"]["M0-02"]["blocked_by"]))
+        self.assertIn("dependency M0-03", " ".join(state["tasks"]["M0-04"]["blocked_by"]))
+        self.assertIn("prior milestone incomplete", " ".join(state["tasks"]["M1-01"]["blocked_by"]))
+        self.assertIn("scope reserved", cli(self.b, "claim", "--task", "M0-02", "--session", "peer-2", "--platform", "antigravity", success=False))
+        # Both operations leave checked-out main untouched and no staged coordination file.
+        self.assertEqual(git(self.a, "status", "--porcelain"), "")
+        self.assertEqual(git(self.a, "branch", "--show-current"), "main")
+        self.assertFalse((self.a / STATE_PATH).exists())
+
+    def test_disjoint_claim_race_only_one_overlapping_writer(self):
+        # Competing task IDs overlap tools/; at most one can claim.
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            a = ex.submit(cli, self.a, "claim", "--task", "M0-01", "--session", "lead-a", "--platform", "codex", success=None)
+            b = ex.submit(cli, self.b, "claim", "--task", "M0-02", "--session", "lead-b", "--platform", "antigravity", success=None)
+            results = [a.result(), b.result()]
+        self.assertEqual(sorted(r.returncode for r in results), [0, 2])
+        rows = cli(self.a, "status")["tasks"]
+        self.assertEqual(sum(rows[x]["status"] == "IN_PROGRESS" for x in ("M0-01", "M0-02")), 1)
+
+    def test_quota_pause_resume_retains_scope_and_review_merge(self):
+        deny = cli(self.a, "claim", "--task", "M0-01", "--session", "low", "--platform", "codex", "--quota", "25%", success=False)
+        self.assertIn("25% or less", deny)
+        claimed = self.claim(self.a, "M0-01", "codex-1")
+        commit = self.branch_checkpoint(self.a, claimed, "codex-1", "tools/build/config.txt")
+        cli(self.a, "quota", "--task", "M0-01", "--session", "codex-1", "--quota", "15%")
+        paused = cli(self.a, "pause", "--task", "M0-01", "--session", "codex-1", "--quota", "15%", "--note", "Quota low; branch verified.")
+        self.assertEqual(paused["status"], "PARTIAL")
+        self.assertEqual(paused["record"]["checkpoint"]["commit"], commit)
+        self.assertIn("scope reserved", cli(self.b, "claim", "--task", "M0-02", "--session", "antigravity-2", "--platform", "antigravity", success=False))
+        resumed = self.claim(self.b, "M0-01", "antigravity-1", "antigravity")
+        self.assertEqual(resumed["checkpoint"]["commit"], commit)
+        self.assertEqual(resumed["branch"], claimed["branch"])
+        git(self.b, "fetch", "origin", resumed["branch"])
+        git(self.b, "checkout", "-b", resumed["branch"], "FETCH_HEAD")
+        failed = cli(self.b, "review", "--task", "M0-01", "--session", "antigravity-1", "--result", "fail", "--note", "One test failed.")
+        self.assertEqual(failed["status"], "IN_PROGRESS")
+        self.assertIn("passing review", cli(self.b, "merge-lock", "--task", "M0-01", "--session", "antigravity-1", "--note", "premature", success=False))
+        result = self.accept(self.b, "M0-01", "antigravity-1", resumed["branch"])
+        self.assertEqual(result["status"], "DONE")
+        state = cli(self.a, "status")
+        self.assertIn("M0-02", state["eligible"])
+        self.assertNotIn("M1-01", state["eligible"])
+
+    def test_merge_lock_serializes_and_done_rejects_unmerged_commit(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        b = self.claim(self.b, "M0-03", "b-lead", "antigravity")
+        ac = self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        self.branch_checkpoint(self.b, b, "b-lead", "docs/cost.md")
+        cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Tests passed.")
+        cli(self.b, "review", "--task", "M0-03", "--session", "b-lead", "--result", "pass", "--note", "Checks passed.")
+        cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Review verified.")
+        self.assertIn("Merge lock held", cli(self.b, "merge-lock", "--task", "M0-03", "--session", "b-lead", "--note", "Waiting", success=False))
+        self.assertIn("not reachable", cli(self.a, "done", "--task", "M0-01", "--session", "a-lead", "--commit", ac, "--note", "not merged", success=False))
+        paused = cli(self.a, "pause", "--task", "M0-01", "--session", "a-lead", "--note", "Pause prior to merge.")
+        self.assertIsNone(paused["merge"])
+        cli(self.b, "merge-lock", "--task", "M0-03", "--session", "b-lead", "--note", "Review verified.")
+
+    def test_pause_without_changes_mailbox_and_scope_denial(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        self.assertIn("No verified checkpoint", cli(self.a, "pause", "--task", "M0-01", "--session", "a-lead", "--note", "low quota", success=False))
+        cli(self.a, "pause", "--task", "M0-01", "--session", "a-lead", "--note", "Nothing edited.", "--no-changes")
+        self.assertIn("M0-02", cli(self.a, "status")["eligible"])
+        message = cli(self.a, "send", "--session", "a-lead", "--to", "antigravity", "--message", "Task available; inspect latest state.")
+        inbox = cli(self.b, "inbox", "--session", "b-lead", "--platform", "antigravity")
+        self.assertEqual(inbox["messages"][0]["id"], message["message_id"])
+        self.assertIn("different session", cli(self.a, "ack", "--session", "a-lead", "--platform", "codex", "--message-id", message["message_id"], success=False))
+        cli(self.b, "ack", "--session", "b-lead", "--platform", "antigravity", "--message-id", message["message_id"])
+        self.assertEqual(cli(self.b, "inbox", "--session", "b-lead", "--platform", "antigravity")["messages"], [])
+        self.assertIn("Potential credential", cli(self.a, "send", "--session", "a-lead", "--to", "antigravity", "--message", "api_key=synthetic-long-secret-example", success=False))
+        c = self.claim(self.a, "M0-01", "a-lead")
+        git(self.a, "checkout", "-b", c["branch"], c["base_commit"])
+        (self.a / "outside.txt").write_text("nonowned", encoding="utf-8")
+        git(self.a, "add", "outside.txt")
+        git(self.a, "commit", "-m", "wrong scope")
+        commit = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", f"{c['branch']}:{c['branch']}")
+        self.assertIn("outside claimed path", cli(self.a, "checkpoint", "--task", "M0-01", "--session", "a-lead", "--branch", c["branch"], "--commit", commit, "--note", "not allowed", success=False))
+
+    def test_scope_extension_enforces_active_and_paused_reservations(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        b = self.claim(self.b, "M0-03", "b-lead", "antigravity")
+        self.branch_checkpoint(self.b, b, "b-lead", "docs/cost.md")
+        cli(self.b, "pause", "--task", "M0-03", "--session", "b-lead", "--note", "Preserve partial branch.")
+        denied = cli(self.a, "extend-scope", "--task", "M0-01", "--session", "a-lead", "--path", "docs/cost.md",
+                     "--note", "Would intersect cost work.", success=False)
+        self.assertIn("conflicts with M0-03 (PARTIAL)", denied)
+        accepted = cli(self.a, "extend-scope", "--task", "M0-01", "--session", "a-lead", "--path", "new-fixtures",
+                       "--resource", "fixture-generation", "--note", "Additional synthetic fixture belongs to toolchain.")
+        self.assertIn("new-fixtures", accepted["record"]["scope"]["paths"])
+        self.branch_checkpoint(self.a, a, "a-lead", "new-fixtures/data.txt")
+
+    def test_done_rejects_unreviewed_extra_or_reverted_reviewed_tree(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Reviewed.")
+        cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Ready.")
+        git(self.a, "checkout", "main")
+        git(self.a, "merge", "--no-ff", a["branch"], "-m", "merge")
+        extra = self.a / "tools/build/extra"
+        extra.write_text("unreviewed", encoding="utf-8")
+        git(self.a, "add", "tools/build/extra")
+        git(self.a, "commit", "-m", "extra path")
+        bad = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", "main")
+        self.assertIn("unreviewed changed paths", cli(self.a, "done", "--task", "M0-01", "--session", "a-lead", "--commit", bad, "--note", "cannot certify", success=False))
+        git(self.a, "rm", "tools/build/extra")
+        git(self.a, "rm", "tools/build/config")
+        git(self.a, "commit", "-m", "revert both")
+        bad2 = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", "main")
+        self.assertIn("differs from reviewed checkpoint", cli(self.a, "done", "--task", "M0-01", "--session", "a-lead", "--commit", bad2, "--note", "cannot certify", success=False))
+
+    def test_recovery_requires_explicit_stop_and_preserves_checkpoint(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        commit = self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        denied = cli(self.b, "recover", "--task", "M0-01", "--session", "b-lead", "--from-session", "a-lead", "--platform", "antigravity", "--note", "No confirmation.", success=False)
+        self.assertIn("explicit --confirm-stopped", denied)
+        recovered = cli(self.b, "recover", "--task", "M0-01", "--session", "b-lead", "--from-session", "a-lead", "--platform", "antigravity", "--confirm-stopped", "--note", "Confirmed lead exited; only pushed work recoverable.")
+        self.assertEqual(recovered["record"]["session"], "b-lead")
+        self.assertEqual(recovered["record"]["checkpoint"]["commit"], commit)
+        self.assertIsNone(recovered["record"]["review"])
+        self.assertIn("does not own", cli(self.a, "pause", "--task", "M0-01", "--session", "a-lead", "--note", "Former owner cannot write.", success=False))
+        self.assertIn("protected governance", cli(self.b, "extend-scope", "--task", "M0-01", "--session", "b-lead", "--path", "docs/autodev", "--note", "Forbidden", success=False))
+
+    def test_merged_but_unrecorded_cannot_release_merge_lock(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Reviewed.")
+        cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Ready.")
+        git(self.a, "checkout", "main")
+        git(self.a, "merge", "--no-ff", a["branch"], "-m", "merge")
+        actual = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", "main")
+        self.assertIn("already reached main", cli(self.a, "pause", "--task", "M0-01", "--session", "a-lead", "--note", "cannot", success=False))
+        rec = cli(self.b, "recover", "--task", "M0-01", "--session", "b-lead", "--from-session", "a-lead", "--platform", "antigravity", "--confirm-stopped", "--note", "Old session exited; verified old review and remote merge.")
+        self.assertEqual(rec["merge"]["session"], "b-lead")
+        self.assertEqual(rec["status"], "REVIEW")
+        cli(self.b, "done", "--task", "M0-01", "--session", "b-lead", "--commit", actual, "--note", "Replacement lead ran integration tests on actual main.")
+        self.assertIsNone(cli(self.b, "status")["merge"])
+
+
+if __name__ == "__main__":
+    unittest.main()
