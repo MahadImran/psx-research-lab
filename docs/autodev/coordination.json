@@ -1731,6 +1731,13 @@
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T20:48:08Z",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "IN_PROGRESS",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3633,17 +3640,17 @@
       "base_commit": "dccebd8397a44557e54462afc117c441d5471f3d",
       "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
       "checkpoint": {
-        "at": "2026-12-30T20:44:27Z",
+        "at": "2026-12-30T20:48:08Z",
         "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
-        "commit": "0f5fc8a1c917e75dc2816587cac56e4ad9930f9d",
-        "note": "Stale fencing import fixed; 226 collector and 47 TypeScript tests plus local migration and SQLite operator regression pass. Independent review cleared bounded rehearsal. Production cutover and rollback evidence pending."
+        "commit": "1ca733d24e757d23998a16410e342f8aa8c84f9e",
+        "note": "Reviewed code 0f5fc8a. Hosted disposable fencing/rollback 52836422474 and production 52836677226 passed. D1_ACTIVE, 48 rolling records; independent legacy fence and disabled workflow readback verified. Evidence docs/autodev/evidence/M3-02.md. Included 21%; verified fallback capacity, no debit evidence."
       },
       "claimed_at": "2026-12-30T20:32:25Z",
       "last_owner": "antigravity-overnight-6687aa5a650f4c1a",
       "pause_note": "STOP_REASON=TASK_BLOCKED (supervisor GOVERNANCE_PENDING pause at 15:44:39Z; pending inbox owner-early-history-20261230154435153-antigravity). Verified WIP ceb2921 (reviewed code 47d7aee PASS, Actions 52783784250 success). Scope reserved; no merge/DONE yet. Handle governance inbox then resume to review/merge M3-02.",
       "platform": "codex",
       "policy_revision": 6,
-      "quota": "29%",
+      "quota": "CREDITS",
       "review": null,
       "scope": {
         "paths": [
@@ -3666,7 +3673,7 @@
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
       "session": "codex-overnight-82be8ee279b0488a",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T20:44:27Z"
+      "updated_at": "2026-12-30T20:48:08Z"
     }
   }
 }
