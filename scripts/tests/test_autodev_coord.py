@@ -202,6 +202,47 @@ class CoordinationIntegration(unittest.TestCase):
         self.assertEqual(self.claim(self.b, "M0-03", "antigravity-lead", "antigravity",
                                    "--policy-revision", "2")["policy_revision"], 2)
 
+    def test_ordinary_backlog_notice_never_becomes_governance_from_its_id(self):
+        git(self.a, "fetch", "origin", "autodev/coordination")
+        remote_head = git(self.a, "rev-parse", "FETCH_HEAD")
+        git(self.a, "checkout", "--detach", remote_head)
+        state_file = self.a / STATE_PATH
+        state = json.loads(state_file.read_text())
+        state["mailbox"].append({"id": "owner-history-fixture", "from": "codex-conversation-coordinator",
+                                 "to": "codex", "ack": None, "at": "2026-12-30T00:00:00Z",
+                                 "message": "Ordinary fixture backlog priority."})
+        state_file.write_text(json.dumps(state))
+        git(self.a, "commit", "-am", "fixture legacy backlog message")
+        git(self.a, "push", "origin", "HEAD:refs/heads/autodev/coordination")
+        self.assertEqual(cli(self.a, "status")["governance_pending"]["codex"], [])
+        self.claim(self.a, "M0-01", "codex-lead")
+
+    def test_inbox_can_record_its_own_receipt_and_cannot_claim_or_change_policy(self):
+        session = "codex-inbox-fixture"
+        notice = cli(self.a, "send", "--session", "peer", "--to", "codex", "--governance",
+                     "--message", "Review fixture notice.")["message_id"]
+        cli(self.a, "claim", "--session", session, "--platform", "codex", "--task", "M0-01", success=False)
+        cli(self.a, "decision-record", "--session", session, "--platform", "codex",
+            "--source", "unauthorized-inbox-decision", "--note", "Fixture attempt.", success=False)
+        cli(self.a, "send", "--session", session, "--to", "codex", "--governance",
+            "--message", "Invalid inbox gate.", success=False)
+        cli(self.a, "ack", "--session", session, "--platform", "antigravity", "--message-id", notice, success=False)
+        cli(self.a, "ack", "--session", session, "--platform", "codex", "--message-id", notice)
+        status = cli(self.b, "status")
+        self.assertEqual(status["governance_receipts"][notice], session)
+        self.assertEqual(status["governance_pending"]["codex"], [])
+        self.claim(self.a, "M0-01", "codex-product")
+
+    def test_only_dependency_ready_blocked_task_is_offered_for_recheck(self):
+        self.claim(self.a, "M0-01", "codex-work")
+        cli(self.a, "blocked", "--task", "M0-01", "--session", "codex-work", "--no-changes",
+            "--reason", "OWNER_ACTION_REQUIRED", "--note", "Provisioning grant absent.")
+        status = cli(self.a, "status")
+        self.assertEqual(status["blocked_ready"], ["M0-01"])
+        self.assertNotIn("M0-01", status["eligible"])
+        self.assertNotIn("M1-01", status["eligible"])
+        self.assertEqual(status["tasks"]["M0-01"]["blocker_reason"], "OWNER_ACTION_REQUIRED")
+
     def test_governance_delivery_requires_handling_before_claim(self):
         notice = cli(self.a, "send", "--session", "codex-lead", "--to", "antigravity",
                      "--governance", "--message", "Review the scope clarification.")

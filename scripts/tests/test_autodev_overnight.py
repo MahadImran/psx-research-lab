@@ -64,7 +64,11 @@ class SupervisorTests(unittest.TestCase):
             root = home / f"{provider}-{len(self.launched)}"
             root.mkdir(mode=0o700)
             w = o.Worker(provider, f"{provider}-session-{len(self.launched)}", task, root, Process(), self.now,
-                         policy_revision=o.owner_policy(state)["revision"])
+                         policy_revision=o.owner_policy(state)["revision"],
+                         inbox_ids=tuple(o.governance_pending(state)[provider]) if task is None else (),
+                         inbox_needs_decision=(task is None and o.policy_blocker(o.owner_policy(state), provider)
+                                               == "POLICY_PENDING"),
+                         start_checkpoint=o.checkpoint_commit(state, task) if task is not None else None)
             self.launched.append(w)
             return w
         return o.Supervisor(self.home, self.home, hours, 60, 45, 1,
@@ -86,8 +90,9 @@ class SupervisorTests(unittest.TestCase):
         self.state["policy"] = {"revision": 1, "hold": False, "acknowledged": {"codex": 0, "antigravity": 1}}
         s = self.make()
         self.assertTrue(s.iteration())
-        self.assertEqual([worker.provider for worker in self.launched], ["antigravity"])
-        self.assertEqual(s.report["providers"]["codex"]["reason"], "POLICY_PENDING")
+        self.assertEqual([(w.provider, w.task) for w in self.launched],
+                         [("codex", None), ("antigravity", "M0-01")])
+        self.assertEqual(s.report["providers"]["codex"]["reason"], "INBOX_RUNNING")
         self.assertEqual(self.launched[0].policy_revision, 1)
 
     def test_policy_change_checkpoints_running_work_even_if_already_acknowledged(self):
@@ -105,23 +110,172 @@ class SupervisorTests(unittest.TestCase):
         self.assertFalse(self.launched)
         self.assertEqual(s.report["reason"], "POLICY_HOLD")
 
-    def test_unread_governance_blocks_dispatch_without_launching_inbox_ai(self):
+    def test_governance_checkpoints_only_affected_worker_then_resumes_without_restart(self):
+        s = self.make()
+        s.iteration()
+        codex, peer = self.launched
+        self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
+        s.iteration()
+        self.assertEqual(o.read_json(codex.marker)["reason"], "GOVERNANCE_PENDING")
+        self.assertIsNone(peer.pause_reason)
+        self.assertEqual(len(self.launched), 2)
+        self.state["tasks"][codex.task] = {"status": "PARTIAL", "last_owner": codex.session,
+                                          "checkpoint": {"commit": "b" * 40}}
+        codex.process.code = 0
+        self.assertTrue(s.iteration())
+        inbox = self.launched[-1]
+        self.assertIsNone(inbox.task)
+        self.assertEqual(inbox.inbox_ids, ("verified-owner-item",))
+        self.state["governance_pending"]["codex"] = []
+        self.state["governance_receipts"] = {"verified-owner-item": inbox.session}
+        inbox.process.code = 0
+        self.assertTrue(s.iteration())
+        self.assertEqual(self.launched[-1].task, codex.task)
+        self.assertEqual(s.report["providers"]["codex"]["last_inbox"]["outcome"], "HANDLED_VERIFIED")
+
+    def test_governance_pause_before_claim_does_not_halt_provider_after_inbox(self):
+        s = self.make(providers=("codex",))
+        s.iteration()
+        first = self.launched[-1]
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
+        first.process.code = 0
+        s.iteration()
+        inbox = self.launched[-1]
+        self.assertIsNone(inbox.task)
+        self.state["governance_pending"]["codex"] = []
+        self.state["governance_receipts"] = {"notice": inbox.session}
+        inbox.process.code = 0
+        s.iteration()
+        self.assertEqual(self.launched[-1].task, first.task)
+
+    def test_repeated_handoffs_at_unchanged_checkpoint_are_bounded(self):
+        task = "M0-01"
+        self.state["eligible"] = [task]
+        self.state["tasks"][task] = {"status": "PARTIAL", "checkpoint": {"commit": "a" * 40}}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        for _ in range(3):
+            worker = self.launched[-1]
+            self.state["tasks"][task]["last_owner"] = worker.session
+            worker.process.code = 0
+            self.assertTrue(s.iteration())
+        self.assertEqual(len(self.launched), 3)
+        self.assertEqual(s.report["reason"], "WAITING_FOR_TASK_EVIDENCE")
+        self.state["tasks"][task]["checkpoint"]["commit"] = "b" * 40
+        s.iteration()
+        self.assertEqual(len(self.launched), 4)
+
+    def test_inbox_exit_without_receipt_waits_and_retries_only_once(self):
         self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
         s = self.make(providers=("codex",))
+        s.iteration()
+        first = self.launched[-1]
+        first.process.code = 0
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.report["reason"], "WAITING_FOR_GOVERNANCE")
+        self.assertEqual(s.report["providers"]["codex"]["last_inbox"]["outcome"], "INBOX_UNCONFIRMED")
+        self.assertEqual(len(self.launched), 1)
+        self.now = 60
+        s.iteration()
+        self.launched[-1].process.code = 0
+        self.now = 120
+        s.iteration()
+        self.assertEqual(len(self.launched), 2)
+        self.state["governance_pending"]["codex"].append("new-owner-item")
+        s.iteration()
+        self.assertEqual(len(self.launched), 3)
+
+    def test_inbox_revision_readback_cannot_be_attributed_to_worker_without_receipt(self):
+        self.state["policy"] = {"revision": 2, "hold": False, "acknowledged": {"codex": 1, "antigravity": 2}}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        self.state["policy"]["acknowledged"]["codex"] = 2
+        self.state["decision_receipts"] = {"codex": "independent-manual-lead"}
+        s.workers["codex"].process.code = 0
+        s.iteration()
+        self.assertEqual(s.report["providers"]["codex"]["last_inbox"]["outcome"], "CLEARED_EXTERNALLY")
+        self.assertEqual(self.launched[-1].task, "M0-01")
+
+    def test_explicit_stop_and_deadline_win_even_with_pending_inbox(self):
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
+        s = self.make(providers=("codex",))
+        self.remote = True
         self.assertFalse(s.iteration())
         self.assertFalse(self.launched)
-        self.assertEqual(s.report["providers"]["codex"]["inbox_pending"], 1)
-        self.assertEqual(s.report["providers"]["codex"]["inbox_outcome"], "GOVERNANCE_PENDING")
-        self.assertEqual(s.report["reason"], "GOVERNANCE_PENDING")
+        self.assertEqual(s.report["reason"], "USER_STOP")
+        self.remote = False
+        s = self.make(hours=1)
+        self.now = 3600
+        self.assertFalse(s.iteration())
+        self.assertFalse(self.launched)
+        self.assertEqual(s.report["reason"], "WINDOW_ENDED")
 
-    def test_handled_inbox_allows_dispatch_on_next_start(self):
-        self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
-        self.assertFalse(self.make(providers=("codex",)).iteration())
-        self.state["governance_pending"]["codex"] = []
+    def test_inbox_time_limit_requests_checkpoint_without_starting_product_work(self):
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
         s = self.make(providers=("codex",))
+        s.iteration()
+        inbox = self.launched[0]
+        self.now = o.INBOX_SECONDS
+        s.iteration()
+        self.assertEqual(o.read_json(inbox.marker)["reason"], "INBOX_TIME_LIMIT")
+        self.assertEqual(len(self.launched), 1)
+
+    def test_remote_coordination_outage_backs_off_then_recovers_in_same_run(self):
+        s = self.make(providers=("codex",))
+        view = s.view
+        s.view = lambda _: (_ for _ in ()).throw(o.CoordinationUnavailable("fixture"))
+        for delay in (30, 60):
+            self.assertTrue(s.iteration())
+            self.assertEqual(s.wait_delay(), delay)
+            self.assertFalse(self.launched)
+        s.view = view
         self.assertTrue(s.iteration())
-        self.assertEqual([w.task for w in self.launched], ["M0-01"])
-        self.assertEqual(s.report["providers"]["codex"]["inbox_outcome"], "CLEAR")
+        self.assertEqual(self.launched[-1].task, "M0-01")
+
+    def test_blocked_recheck_failure_reports_actual_worker_failure(self):
+        task = "M0-01"
+        self.state["eligible"] = []
+        self.state["blocked_ready"] = [task]
+        self.state["tasks"][task] = {"status": "BLOCKED", "blocker_reason": "OWNER_ACTION_REQUIRED"}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        worker = self.launched[-1]
+        worker.log.write_text("permission denied\n")
+        worker.process.code = 1
+        self.assertFalse(s.iteration())
+        self.assertEqual(s.report["reason"], "PERMISSION_DENIED")
+        self.assertEqual(s.report["providers"]["codex"]["last_stop_reason"], "PERMISSION_DENIED")
+
+    def test_transient_setup_read_does_not_consume_inbox_attempt(self):
+        self.state["governance_pending"] = {"codex": ["notice"], "antigravity": []}
+        s = self.make(providers=("codex",))
+        launch = s.launcher
+        def unavailable(*_):
+            raise o.CoordinationUnavailable("fixture")
+        s.launcher = unavailable
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.report["reason"], "WAITING_FOR_COORDINATION")
+        self.assertEqual(s.inbox_attempts, {})
+        s.launcher = launch
+        self.assertTrue(s.iteration())
+        self.assertIsNone(self.launched[-1].task)
+
+    def test_blocked_task_recheck_requires_changed_evidence_or_new_run(self):
+        task = "M0-01"
+        self.state["eligible"] = []
+        self.state["blocked_ready"] = [task]
+        self.state["tasks"][task] = {"status": "BLOCKED", "checkpoint": {"commit": "a" * 40}}
+        s = self.make(providers=("codex",))
+        s.iteration()
+        self.launched[-1].process.code = 0
+        self.assertTrue(s.iteration())
+        self.assertEqual(s.report["reason"], "WAITING_FOR_PREREQUISITES")
+        self.assertEqual(len(self.launched), 1)
+        self.state["tasks"][task]["checkpoint"]["commit"] = "b" * 40
+        s.iteration()
+        self.assertEqual(len(self.launched), 2)
+        self.make(providers=("codex",)).iteration()
+        self.assertEqual(len(self.launched), 3)
 
     def test_unread_inbox_reports_billing_block_without_dispatch(self):
         self.state["governance_pending"] = {"codex": ["verified-owner-item"], "antigravity": []}
@@ -259,6 +413,9 @@ class SupervisorTests(unittest.TestCase):
     def test_unknown_quota_no_launch_or_retry_storm(self):
         self.quotas = {p: q(None, "UNKNOWN") for p in o.PROVIDERS}
         s = self.make()
+        for _ in range(2):
+            self.assertTrue(s.iteration())
+            self.assertEqual(s.report["reason"], "WAITING_FOR_QUOTA_STATUS")
         self.assertFalse(s.iteration())
         self.assertFalse(self.launched)
         self.assertEqual(s.report["reason"], "QUOTA_UNKNOWN")
@@ -434,7 +591,7 @@ class SupervisorTests(unittest.TestCase):
                          "QUOTA_UNKNOWN")
 
     def test_codex_existing_credit_launch_does_not_claim_fake_percentage(self):
-        with (patch.object(o, "run_command"),
+        with (patch.object(o, "run_command", return_value=o.load_project_profile()["origins"][0]),
               patch.object(o, "cli_help", return_value="--add-dir --approve-for-me --model"),
               patch.object(o.autodev_quota, "codex_account_model", return_value="advertised-model") as model,
               patch.object(o.subprocess, "Popen") as popen):
@@ -454,7 +611,7 @@ class SupervisorTests(unittest.TestCase):
 
     def test_codex_unverified_model_blocks_launch(self):
         unavailable = o.autodev_quota.ProbeError("Codex account did not advertise a supported model")
-        with (patch.object(o, "run_command"),
+        with (patch.object(o, "run_command", return_value=o.load_project_profile()["origins"][0]),
               patch.object(o, "cli_help", return_value="--add-dir --model"),
               patch.object(o.autodev_quota, "codex_account_model", side_effect=unavailable) as model,
               patch.object(o.subprocess, "Popen") as popen,
@@ -465,7 +622,7 @@ class SupervisorTests(unittest.TestCase):
 
     def test_codex_registered_high_effort_and_explicit_fallback(self):
         self.state["registry"]["M0-01"]["reasoning_effort"] = "high"
-        with (patch.object(o, "run_command"),
+        with (patch.object(o, "run_command", return_value=o.load_project_profile()["origins"][0]),
               patch.object(o, "cli_help", return_value="--add-dir --model"),
               patch.object(o.autodev_quota, "codex_account_model", return_value="gpt-6.2-sol") as model,
               patch.object(o.subprocess, "Popen") as popen):
@@ -498,7 +655,7 @@ class SupervisorTests(unittest.TestCase):
         flags = "\n".join(f"  {flag}  Description" for flag in (
             "--mode", "--effort", "--add-dir", "--settings", "--sandbox", "--no-server",
         ))
-        with (patch.object(o, "run_command"),
+        with (patch.object(o, "run_command", return_value=o.load_project_profile()["origins"][0]),
               patch.object(o, "cli_help", return_value=flags),
               patch.object(o.subprocess, "Popen") as popen):
             worker = o.launch_worker(self.home, self.home, "antigravity", "agy", self.state,
@@ -521,7 +678,7 @@ class SupervisorTests(unittest.TestCase):
         for missing in required_flags:
             with self.subTest(flag=missing):
                 flags = "\n".join(f"  {flag}  Description" for flag in required_flags - {missing})
-                with (patch.object(o, "run_command"),
+                with (patch.object(o, "run_command", return_value=o.load_project_profile()["origins"][0]),
                       patch.object(o, "cli_help", return_value=flags),
                       patch.object(o.subprocess, "Popen") as popen,
                       self.assertRaisesRegex(o.SupervisorError, "no unattended launch")):

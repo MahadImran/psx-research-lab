@@ -31,6 +31,8 @@ PROTECTED_PATHS = {
 VERSION = 1
 PLATFORMS = ("codex", "antigravity")
 ACTIVE = {"IN_PROGRESS", "REVIEW"}
+INBOX_SESSION = re.compile(r"^(codex|antigravity)-inbox-")
+BLOCKER_REASONS = ("BLOCKED", "AUTH_REQUIRED", "APPROVAL_REQUIRED", "OWNER_ACTION_REQUIRED", "TEST_FAILED")
 PAUSED = {"PARTIAL", "BLOCKED"}
 STATUSES = {"TODO", "DONE"} | ACTIVE | PAUSED
 IDENT = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
@@ -48,6 +50,10 @@ SECRET = re.compile(
 
 class CoordError(Exception):
     """Action denied or unable to verify a prerequisite."""
+
+
+class RemoteUnavailable(CoordError):
+    """Remote Git could not be reached or read."""
 
 
 def utc() -> str:
@@ -154,14 +160,13 @@ def require_current_policy(state: dict, platform: str, revision: int | None) -> 
     return current
 
 
+def is_governance(message: dict) -> bool:
+    return message.get("governance") is True or "decision_revision" in message
+
+
 def pending_governance(state: dict, platform: str) -> list[str]:
-    return [
-        message["id"] for message in state["mailbox"]
-        if message["to"] == platform and not message.get("ack")
-        and (message.get("governance") is True or "decision_revision" in message
-             or (message.get("from") == "codex-conversation-coordinator"
-                 and message["id"].startswith(("owner-", "stop-reason-owner-", "supervisor-published-"))))
-    ]
+    return [m["id"] for m in state["mailbox"]
+            if m["to"] == platform and not m.get("ack") and is_governance(m)]
 
 
 def path_prefix(path: str) -> tuple[str, ...]:
@@ -328,10 +333,12 @@ class Git:
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=90,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise CoordError(f"Git command unavailable or timed out ({args[0]}).") from exc
+            failure = RemoteUnavailable if args[0] in {"ls-remote", "fetch"} else CoordError
+            raise failure(f"Git command unavailable or timed out ({args[0]}).") from exc
         if check and result.returncode:
             # Git errors can include URLs/credentials. Do not echo them into public notes.
-            raise CoordError(f"Git {args[0]} failed (exit {result.returncode}); inspect locally without exposing credentials.")
+            failure = RemoteUnavailable if args[0] == "fetch" else CoordError
+            raise failure(f"Git {args[0]} failed (exit {result.returncode}); inspect locally without exposing credentials.")
         return result
 
     @classmethod
@@ -351,7 +358,8 @@ class Git:
             if r.returncode == 2 and not r.stdout and allow_missing:
                 return None
             if r.returncode:
-                raise CoordError(f"Remote ref {branch} unavailable; cannot verify durability.")
+                failure = CoordError if r.returncode == 2 else RemoteUnavailable
+                raise failure(f"Remote ref {branch} unavailable; cannot verify durability.")
             items = [line.split() for line in r.stdout.splitlines() if line.strip()]
             if len(items) != 1 or len(items[0]) != 2 or items[0][1] != ref:
                 raise CoordError(f"Ambiguous remote ref {branch}.")
@@ -362,7 +370,7 @@ class Git:
             if self.run("cat-file", "-e", f"{head}^{{commit}}", check=False).returncode == 0:
                 return head
             # Ref could have advanced between ls-remote and fetch.
-        raise CoordError(f"Remote ref {branch} kept moving; retry safely.")
+        raise RemoteUnavailable(f"Remote ref {branch} kept moving; retry safely.")
 
     def read_json(self, commit: str, path: str) -> dict:
         r = self.run("show", f"{sha(commit)}:{path}", check=False)
@@ -567,8 +575,6 @@ def owned(state: dict, tid: str, session: str) -> dict:
 
 
 def claim(state: dict, registry: dict, args: argparse.Namespace, git: Git, base: str) -> dict:
-    if re.match(r"^(?:codex|antigravity)-inbox-", args.session):
-        raise CoordError("Inbox-only sessions cannot claim product tasks.")
     policy_revision = require_current_policy(state, args.platform, args.policy_revision)
     quota = quota_observation(args.quota, args.platform)
     if low_quota(quota):
@@ -611,6 +617,7 @@ def claim(state: dict, registry: dict, args: argparse.Namespace, git: Git, base:
         "policy_revision": policy_revision,
         "review": None,
     }
+    row.pop("blocker_reason", None)
     state["tasks"][tid] = row
     event(state, args, task=tid, branch=branch)
     return {"task": tid, "status": row["status"], "branch": branch, "base_commit": row["base_commit"], "checkpoint": checkpoint,
@@ -624,6 +631,14 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
     tid = getattr(args, "task", None)
     if tid is not None and tid not in registry:
         raise CoordError(f"Unknown task {tid}; consult registry.")
+    inbox_session = INBOX_SESSION.match(args.session)
+    if inbox_session:
+        if command not in {"ack", "decision-ack", "send"}:
+            raise CoordError("Inbox-only sessions may only acknowledge or reply.")
+        if getattr(args, "platform", inbox_session[1]) != inbox_session[1]:
+            raise CoordError("Inbox-only sessions must use their own provider identity.")
+        if command == "send" and args.governance:
+            raise CoordError("Inbox-only replies cannot create governance gates.")
     if command == "claim":
         return claim(state, registry, args, git, base)
     if command == "decision-record":
@@ -644,6 +659,8 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         msg = next((m for m in state["mailbox"] if m["id"] == args.message_id), None)
         if not msg or msg["to"] not in {args.session, args.platform}:
             raise CoordError("Message not found or addressed to a different session/platform.")
+        if inbox_session and msg["to"] != args.platform:
+            raise CoordError("Inbox-only sessions may only handle their own provider mailbox.")
         if msg.get("ack"):
             raise CoordError("Message already acknowledged.")
         if "decision_revision" in msg:
@@ -653,8 +670,6 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         return {"ack": msg["id"]}
     assert tid
     if command == "recover":
-        if re.match(r"^(?:codex|antigravity)-inbox-", args.session):
-            raise CoordError("Inbox-only sessions cannot recover product tasks.")
         policy_revision = require_current_policy(state, args.platform, args.policy_revision)
         old = ident(args.from_session, "prior session")
         if old == args.session or not args.confirm_stopped:
@@ -802,6 +817,10 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
             state["merge"] = None
         row.update(status="BLOCKED" if command == "blocked" else "PARTIAL", session=None,
                    last_owner=args.session, pause_note=note(args.note), review=None)
+        if command == "blocked":
+            row["blocker_reason"] = args.reason
+        else:
+            row.pop("blocker_reason", None)
         if args.quota is not None:
             row["quota"] = quota_observation(args.quota, row["platform"])
     elif command == "quota":
@@ -817,16 +836,24 @@ def status(git: Git) -> dict:
     base, registry, head, state = git.snapshot()
     if not head:
         return {"initialized": False, "main_commit": base, "next": "run init"}
-    tasks = {}
+    tasks, blocked_ready = {}, []
     for tid, spec in registry.items():
         row = state["tasks"].get(tid, {})
         reasons = blockers(state, registry, tid)
         if row.get("status") == "BLOCKED" and not reasons:
+            blocked_ready.append(tid)
             reasons = ["resolve recorded blocker and explicitly claim --resume-blocked"]
         tasks[tid] = {"title": spec["title"], "status": task_status(state, tid), "blocked_by": reasons, **row}
     return {"initialized": True, "main_commit": base, "coordination_commit": head,
             "eligible": [tid for tid, row in tasks.items() if not row["blocked_by"]],
+            "blocked_ready": blocked_ready,
             "merge": state["merge"], "tasks": tasks, "policy": owner_policy(state),
+            "governance_receipts": {m["id"]: m["ack"]["session"] for m in state["mailbox"]
+                                    if m.get("ack") and is_governance(m)},
+            "decision_receipts": {p: next((e["session"] for e in reversed(state["history"])
+                                         if e["action"] == "decision-ack" and e.get("platform") == p
+                                         and e.get("revision") == owner_policy(state)["revision"]), None)
+                                  for p in PLATFORMS},
             "governance_pending": {provider: pending_governance(state, provider) for provider in PLATFORMS},
             "unacknowledged_messages": sum(not m.get("ack") for m in state["mailbox"])}
 
@@ -883,6 +910,8 @@ def parser() -> argparse.ArgumentParser:
         c.add_argument("--note", required=True)
         c.add_argument("--quota")
         c.add_argument("--no-changes", action="store_true", help="Affirm nothing edited only if no checkpointed work exists.")
+        if name == "blocked":
+            c.add_argument("--reason", choices=BLOCKER_REASONS, default="BLOCKED")
     c = session("quota", task=True)
     c.add_argument("--quota", required=True)
     c = session("send")
@@ -922,6 +951,9 @@ def main() -> int:
             result = {"policy": owner_policy(state), "coordination_commit": head}
         elif args.command == "inbox":
             ident(args.session, "session")
+            inbox_session = INBOX_SESSION.match(args.session)
+            if inbox_session and inbox_session[1] != args.platform:
+                raise CoordError("Inbox-only sessions must read their own provider mailbox.")
             _, _, head, state = git.snapshot()
             if not head:
                 raise CoordError("Coordination ref not initialized; run init.")
@@ -930,6 +962,9 @@ def main() -> int:
             result = git.transact(args)
         print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False))
         return 0
+    except RemoteUnavailable:
+        print("autodev coordination unavailable: remote Git read failed.", file=sys.stderr)
+        return 3
     except (CoordError, KeyError, TypeError, ValueError) as exc:
         # Fail closed on malformed state/registry. Avoid traceback of private config.
         print(f"autodev coordination refused: {exc}", file=sys.stderr)
