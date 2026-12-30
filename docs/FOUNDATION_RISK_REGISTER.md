@@ -1,8 +1,8 @@
 # PSX Research Lab — Foundation Risk Register
 
-**Status:** ACTIVE & MONITORED  
-**Last Updated:** 2026-11-03  
-**Scope:** Milestones 0, 1, and 2 Foundation Architecture, Security, Data Integrity, and Cost Controls  
+**Status:** M2-12 RECONCILED & ACTIVE (`2026-12-30 UTC`)
+**Scope:** Milestones 0, 1, and 2 Foundation Architecture, Security, Data Integrity, Concurrency, and Cost Controls
+**Baseline (`main` pre-M2-12):** `d591cf78873bcc2334b13773299cade40b1b569e`
 
 ---
 
@@ -10,145 +10,82 @@
 
 | Risk ID | Category | Severity | Likelihood | Status | Title & Brief Summary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FR-01** | Concurrency | HIGH | HIGH | **RESOLVED** | Ephemeral runner state loss on crash before socket request |
-| **FR-02** | Data Durability | CRITICAL | HIGH | **RESOLVED** | Daily manifest overwrite erasing morning poll cycles |
-| **FR-03** | Security | HIGH | MEDIUM | **RESOLVED** | Check-then-act race condition in replay attack protection |
-| **FR-04** | Data Integrity | MEDIUM | HIGH | **RESOLVED** | Geometry violations in OHLC bars (`High < max(Open, Close)`) |
-| **FR-05** | Security | HIGH | LOW | **RESOLVED** | Accidental credential leakage in CI logs via monitoring tracebacks |
-| **FR-06** | Reliability | HIGH | MEDIUM | **RESOLVED** | False-positive success reporting when cloud ingestion fails |
-| **FR-07** | Reliability | MEDIUM | MEDIUM | **RESOLVED** | GitHub REST API edge replication lag causing false readback failures |
-| **FR-08** | Data Quality | LOW | MEDIUM | **RESOLVED** | Nullable High/Low in PSX DPS index summary tables |
-| **FR-11** | Data Durability | HIGH | HIGH | **RESOLVED** | Raw archive object overwrite violating strict immutability |
-| **FR-12** | Security | HIGH | MEDIUM | **RESOLVED** | Cloudflare Access authorization bypass when unconfigured |
-| **FR-13** | Security & Concurrency | HIGH | MEDIUM | **RESOLVED** | KV-only fallback in HMAC nonce verification race conditions |
-| **FR-14** | Data Integrity | HIGH | MEDIUM | **RESOLVED** | Multi-batch D1 staging leaving unverified partial data queryable |
-| **FR-15** | Performance & Quota | MEDIUM | HIGH | **RESOLVED** | Redundant archive writes of unchanged intraday market snapshots |
-| **FR-09** | External | HIGH | LOW | **MONITORED** | Upstream PSX DPS endpoint breaking changes or anti-scraping blocks |
-| **FR-10** | Cost & Quota | LOW | LOW | **MONITORED** | GitHub Actions 2,000 free runner minutes exhaustion |
+| **FR-01** | Concurrency | HIGH | HIGH | **RESOLVED** | Ephemeral runner state loss on crash before socket request (`M2-01`) |
+| **FR-02** | Data Durability | CRITICAL | HIGH | **RESOLVED** | Daily manifest overwrite / stale-SHA CAS race (`M2-04`) |
+| **FR-03** | Security | HIGH | MEDIUM | **RESOLVED** | Check-then-act race condition in replay attack protection (`M2-08`) |
+| **FR-04** | Data Integrity | MEDIUM | HIGH | **RESOLVED** | Geometry violations & silent `0.0` substitutions (`M1-03`, `M2-07`) |
+| **FR-05** | Security | HIGH | LOW | **RESOLVED** | Accidental credential/UUID leakage in CI logs & pings (`M2-06`) |
+| **FR-06** | Reliability | HIGH | MEDIUM | **RESOLVED** | False-positive success pings on dry-run/empty/failed runs (`M2-06`) |
+| **FR-07** | Reliability | MEDIUM | MEDIUM | **RESOLVED** | GitHub REST API edge replication lag on readback (`M2-04`) |
+| **FR-08** | Data Quality | LOW | MEDIUM | **RESOLVED** | Nullable High/Low in PSX DPS index/EOD tables (`GRADE_B`, `M1-03`/`M2-07`) |
+| **FR-11** | Data Durability | HIGH | HIGH | **RESOLVED** | Raw archive object overwrite & parsed-vs-raw bytes (`M2-03`, `M2-04`, `M2-11`) |
+| **FR-12** | Security | HIGH | MEDIUM | **RESOLVED** | Cloudflare Access bypass when unconfigured (`M2-08`) |
+| **FR-13** | Security & Concurrency | HIGH | MEDIUM | **RESOLVED** | KV-only fallback in HMAC nonce verification (`M2-08`) |
+| **FR-14** | Data Integrity | HIGH | MEDIUM | **RESOLVED** | Multi-batch staging visibility & `INSERT OR REPLACE` overwrite (`M2-09`) |
+| **FR-15** | Performance & Quota | MEDIUM | HIGH | **RESOLVED** | Coupled/redundant snapshot & indices archive writes (`M2-05`) |
+| **FR-16** | Data Integrity | HIGH | HIGH | **RESOLVED** | Live `psx-dps` float-integer volume quarantine & snapshot key mismatch (`M2-11`) |
+| **FR-17** | Reliability | HIGH | MEDIUM | **RESOLVED** | `localeCompare` vs SQLite `BINARY` collation mismatch (`M2-09`) |
+| **FR-18** | Data Integrity | MEDIUM | LOW | **RESOLVED** | Unverified shards / quarantined rows in offline restore (`M2-10`) |
+| **FR-09** | External | HIGH | LOW–MED | **MONITORED** | Upstream PSX DPS endpoint changes or rate-limit blocks |
+| **FR-10** | Cost & Quota | LOW | LOW | **MONITORED** | GitHub Actions / Cloudflare Free-tier quota limits |
+| **FR-19** | Data Timing | MEDIUM | MEDIUM | **OPEN (M3)** | Live `intraday_OGDC` epoch 5h offset yields conservative `STALE_DATA` (`M2-11`) |
+| **FR-20** | Quota Efficiency | LOW | HIGH | **OPEN (M3)** | Conservative 2× budget reservation (adapter + transport = 12/6 reqs, `M2-11`) |
+| **FR-21** | Data Quality | LOW | MEDIUM | **OPEN (M3)** | Live quarantine drops 1/18 indices & 1/489 snapshot rows (fail-closed, `M2-11`) |
+| **FR-22** | Operations | MEDIUM | LOW | **OPEN (M3)** | `apps/api/wrangler.toml` `triggers.crons = ["45 * * * *"]` pre-deploy guard (`M0-03`) |
+| **FR-23** | Governance / Billing | MEDIUM | LOW | **OPEN (M3/M5)** | Owner-only dashboard confirmations (GitHub/CF/Healthchecks/Gemini, `COST_LIMITS.md`) |
+| **FR-24** | Maintenance | LOW | LOW | **OPEN (M3/M4)** | Minor hygiene backlog (CLI error redaction, `is_quarantined` filter, Node 20 Actions, UI banner) |
 
 ---
 
-## 2. Detailed Findings & Remediation Register
+## 2. Resolved Foundation Risks (Verified Through M2-12)
 
-### FR-01: Ephemeral Runner State Loss on Crash Before Socket Execution
-- **Severity:** HIGH  
-- **Vulnerability:** Request quota was recorded in memory and written remotely only after completing network operations. A runner crashing or terminated by GitHub mid-execution failed to account for upstream attempts, enabling potential upstream rate limit violations.
-- **Remediation:** Implemented `PersistentCoordinator.reserve_request()` in `persistent_budget.py`. Quota reservations are committed remotely to `state/budget_and_lease.json` using optimistic concurrency *before* the physical socket request is initiated.
-- **Verification Proof:**
-  - Automated Chaos Test: `test_crash_between_quota_reservation_and_network_request` in `services/collector/tests/test_adversarial_failures.py`.
-  - Live GitHub Runner Run: Run `41386016819` verified atomic reservation prior to raw DPS extraction.
-
-### FR-02: Daily Manifest Overwrite Erasing Morning Poll Cycles
-- **Severity:** CRITICAL  
-- **Vulnerability:** Each collector run wrote `manifests/{trading_date}.json` containing only the raw files staged during that specific execution, unintentionally wiping out the catalog of files committed in earlier intraday runs.
-- **Remediation:** Refactored `DurableArchiveManager.commit_daily_manifest()` in `archive.py` to read existing remote daily manifests, compute the union set of `verifiedArchiveFiles`, and preserve an immutable array of historical `cycles`.
-- **Verification Proof:**
-  - Automated Unit Test: `test_archive_manager_cumulative_manifest_merging` in `test_archive.py`.
-  - Chaos Test: `test_same_day_collection_collision_preserves_all_files` in `test_adversarial_failures.py`.
-
-### FR-03: Check-Then-Act Race Condition in Nonce Replay Protection
-- **Severity:** HIGH  
-- **Vulnerability:** KV check-then-set for HMAC request nonces allowed simultaneous identical requests to pass validation during KV replication windows.
-- **Remediation:** Anchored nonce replay protection in Cloudflare D1 via an atomic SQL insert (`INSERT INTO seen_nonces (nonce, timestamp_sec)`). The database enforces primary key uniqueness atomically; duplicate nonces instantly fail with HTTP 401. KV is retained as an optional edge cache only.
-- **Verification Proof:**
-  - Vitest Unit Tests: `apps/api/src/__tests__/api.test.ts` (9 tests passed).
-  - Schema definition: `apps/api/src/db/schema.sql`.
-
-### FR-04: Geometry Violations in OHLC Daily Bars
-- **Severity:** MEDIUM  
-- **Vulnerability:** Corrupted or out-of-order upstream ticks could generate daily candles where `High` was less than `Close` or `Low` was greater than `Open`.
-- **Remediation:** Enforced strict geometric invariants in `QuarantineAuditor.audit_daily_bar()` (`quarantine.py`). Candles violating `High >= max(Open, Close)` or `Low <= min(Open, Close)` are rejected and quarantined.
-- **Verification Proof:**
-  - Unit Tests: `test_quarantine_rejects_high_lower_than_close_or_open` and `test_quarantine_rejects_low_higher_than_close_or_open` in `test_quarantine.py`.
-  - Chaos Test: `services/collector/tests/test_quarantine.py` (all 7 quarantine tests passed).
-
-### FR-05: Accidental Credential Leakage in CI Logs
-- **Severity:** HIGH  
-- **Vulnerability:** Healthchecks monitoring URLs contain secret ping UUIDs. If an exception occurred during HTTP pinging, Python's default traceback could write the raw URL into Actions console logs.
-- **Remediation:** Added `HealthchecksNotifier._clean_url()` which strips the secret ping UUID from log strings and error messages, replacing it with `[REDACTED_UUID]`.
-- **Verification Proof:**
-  - Unit Test: `test_healthchecks_redacts_secret_url_on_errors` in `test_healthchecks.py`.
-  - GitHub Actions Runner Logs: Run `41386086661` shows `HEALTHCHECKS_PING_URL: ***` and sanitized console messages.
-
-### FR-06: False-Positive Success Reporting
-- **Severity:** HIGH  
-- **Vulnerability:** `pipeline.py` returned success when archiving succeeded even if ingestion failed, signaling false health to external monitoring.
-- **Remediation:** Introduced explicit multi-tier lifecycle statuses (`SUCCESS`, `DATA_UNCHANGED`, `ARCHIVE_COMMITTED_INGEST_PENDING`, `ARCHIVE_FAILED`, `INGEST_FAILED`, `MARKET_CLOSED`). Heartbeats send `/fail` on archive or fatal ingestion errors.
-- **Verification Proof:**
-  - Unit Tests: `test_pipeline_fails_closed_on_archive_failure` and `test_pipeline_reports_ingest_failure` in `test_pipeline.py`.
-  - Chaos Test: `test_false_positive_heartbeat_prevention` in `test_adversarial_failures.py`.
-
-### FR-07: GitHub REST API Edge Replication Lag Causing False Readback Failures
-- **Severity:** MEDIUM  
-- **Vulnerability:** Immediately after a successful HTTP 201 write to GitHub Contents API, an immediate GET could hit an out-of-sync edge replica returning 404 or an older SHA.
-- **Remediation:** Implemented bounded exponential backoff in `read_remote_file()` (up to 3 retries with 0.75s initial delay) and cache-busting request headers.
-- **Verification Proof:**
-  - Live GitHub Runner Run: Run `41386016819` verified readback verification across 8 steps without transient false negatives.
-
-### FR-08: Nullable High/Low in PSX DPS Index Summary Tables
-- **Severity:** LOW  
-- **Vulnerability:** PSX DPS index summary tables frequently omit intraday High and Low values for benchmark indices. Rigid schemas expecting non-null floats dropped valid index data.
-- **Remediation:** Modified `DailyBarSchema` and `QuarantineAuditor` to treat `high` and `low` as nullable floats (`Optional[float]`). Introduced `dataGrade` (`GRADE_B` for nullable High/Low; `GRADE_A` for complete OHLC).
-- **Verification Proof:**
-  - Unit Tests: `test_quarantine_accepts_valid_bar_with_nullable_high_low` in `test_quarantine.py`.
-  - Schema Contract: `packages/shared/src/schemas/market.ts`.
-
-### FR-11: Raw Archive Object Overwrite Violating Strict Immutability
-- **Severity:** HIGH  
-- **Vulnerability:** `DurableArchiveManager._commit_file()` previously allowed updating an existing path if the remote SHA was retrieved, risking accidental or malicious overwrite of historical raw response payloads.
-- **Remediation:** Enforced strict raw object immutability in `archive.py`. For any path under `raw/`, if the file exists with differing content, the commit raises `ArchiveCommitError` ("Immutability violation... raw archive objects are strictly immutable"). Idempotent re-commits with identical content are recognized as clean no-ops.
-- **Verification Proof:**
-  - Unit Test: `test_archive_manager_immutability_violation_raises` in `test_archive.py`.
-  - Live GitHub Runner Verification: Run `41687650867` Step 8 rejected a tampered content overwrite attempt and Step 9 confirmed clean idempotency.
-
-### FR-12: Cloudflare Access Authorization Bypass When Unconfigured
-- **Severity:** HIGH  
-- **Vulnerability:** `verifyCloudflareAccess` middleware defaulted to `requireAccess = false` if omitted in handler invocations, potentially allowing unauthenticated public requests to hit edge ingestion endpoints when Access credentials were missing.
-- **Remediation:** Refactored `verifyCloudflareAccess` in `apps/api/src/middleware/auth.ts` to fail closed by default (`requireAccess !== false`). Missing Access environment variables or missing `CF-Access-Authenticated-User-Email` headers immediately return HTTP 403. Gated `/v1/admin/ingest` with `requireAccess: true`.
-- **Verification Proof:**
-  - Vitest Unit Tests: `apps/api/src/__tests__/api.test.ts` (`should reject 403 when access is required but credentials are missing in worker env`, `should reject 403 when CF-Access-Authenticated-User-Email header is missing`).
-
-### FR-13: KV-Only Fallback in HMAC Nonce Verification Race Conditions
-- **Severity:** HIGH  
-- **Vulnerability:** `verifyAndRecordNonce` allowed falling back to KV-only nonce storage when D1 was unavailable, introducing a distributed check-then-set race condition where replay attacks could slip past during KV eventual consistency windows.
-- **Remediation:** Removed the KV-only fallback in `apps/api/src/middleware/auth.ts`. Cloudflare D1 is now the sole authoritative atomic store using SQLite `PRIMARY KEY (nonce)` constraint enforcement. If the D1 binding is absent, the middleware fails closed with HTTP 401. KV serves strictly as an optional performance read cache.
-- **Verification Proof:**
-  - Vitest Unit Tests: `apps/api/src/__tests__/api.test.ts` (`should reject 401 when D1 binding is missing`).
-
-### FR-14: Multi-Batch D1 Staging Atomicity and Two-Phase Publication
-- **Severity:** HIGH  
-- **Vulnerability:** Multi-batch D1 inserts could fail mid-stream, leaving partial, unverified market data visible and active in production tables for user queries.
-- **Remediation:** Implemented a two-phase staging and publication protocol in `apps/api/src/index.ts`. All staged records (`raw_ingestions`, `daily_bars`, `snapshots`) are written with `is_active = 0` and status `'STAGING'`. Only after all batches succeed is an atomic publication transaction executed setting `is_active = 1` and status `'ACCEPTED'`. If any batch fails, the ingestion is marked `'FAILED'`. Duplicate submissions of the same `ingestion_id` return HTTP 200 idempotently.
-- **Verification Proof:**
-  - Vitest Unit Tests: `apps/api/src/__tests__/api.test.ts` (19 / 19 passed across workspace).
-  - Schema migration: `apps/api/src/db/schema.sql`.
-
-### FR-15: Redundant Archive Writes of Unchanged Intraday Market Snapshots
-- **Severity:** MEDIUM  
-- **Vulnerability:** When the market is static, repeated polling cycles wrote duplicate multi-kilobyte snapshot shards to GitHub Git history, consuming Git repository storage and unnecessary runner minutes.
-- **Remediation:** Implemented persistent, source- and trading-date-aware snapshot hash caching (`snapshot_hashes`) inside `state/budget_and_lease.json`. `pipeline.py` compares the SHA-256 hash of new snapshots against `coordinator.get_last_snapshot_hash(source, trading_date)`. If identical, it records status `DATA_UNCHANGED` and safely skips redundant archive commits.
-- **Verification Proof:**
-  - Unit Test: `test_durable_snapshot_deduplication_skips_duplicate_archive` in `test_pipeline.py`.
-  - Persistent Coordinator Tests: `test_persistent_coordinator_lease_lifecycle` in `test_persistent_budget.py`.
+- **FR-01 (Fenced Lease & Crash-Safe Pre-Reservation):** `PersistentCoordinator` (`persistent_budget.py`, `lease.py`) uses unique `runner_id`, monotonic `lease_epoch`, operation-specific `_cas_update` with HTTP 409 reload, remote pre-reservation before sockets, and `flock` + `fsync` atomic local state (`M2-01`). Verified across chaos tests and live epochs `1 -> 5` (`250 -> 202` budget) in `M2-11`.
+- **FR-02 (Cumulative Manifest Overwrite / CAS Race):** `DurableArchiveManager.commit_daily_manifest()` (`archive.py`) enforces same-read-SHA CAS, strict `cycles` schema validation (failing closed on empty/null/invalid manifests), per-cycle `cycleId`/`cycleSha256`, unique remote/local forensic backups, and superseded-readback checks (`M2-04`). Verified live (`8,033 -> 9,173 -> 10,552` B) in `M2-11`.
+- **FR-03 & FR-13 (Nonce Replay Race / KV-Only Fallback):** D1/SQLite `PRIMARY KEY (nonce)` insert in `apps/api/src/middleware/auth.ts`; KV-only fallback removed; `503` on non-UNIQUE DB error; opportunistic >3,600s pruning; concurrent `Promise.all` test returns `[200, 401]` (`M2-08`).
+- **FR-04 & FR-08 (OHLC Geometry, Silent Zeroes & Nullable H/L):** `QuarantineAuditor.deduplicate_and_quarantine()` wired directly into `pipeline.py` and `verify_durable_archive.py`; rejects `NaN`/`±Inf`/`bool`/bad dates/geometry violations; preserves nullable `high`/`low` as `GRADE_B` (`M1-03`, `M2-07`); Zod `.superRefine()` parity.
+- **FR-05 & FR-06 (Secret Leakage & False-Positive Heartbeats):** `HealthchecksNotifier.redact_secret()` uses `urlsplit` + UUID/segment/query redaction; `dry_run=True` emits zero pings; `NO_DATA` emits `ping_fail`; CLI exits `1` on all failure/empty statuses (`M2-06`).
+- **FR-07 (GitHub Edge Replication Lag):** Bounded retry loop on remote readback with strict SHA-256 verification and cache-busting headers (`M2-04`).
+- **FR-11 (Exact Raw Bytes & Immutability):** Thread-local `ResponseBody` captures exact HTTP body bytes into `.raw.gz` with distinct `raw_sha256` / `semantic_sha256` / `compressed_sha256`; overwrites with differing bytes rejected fail-closed (`M2-03`, `M2-04`, `M2-11` Runs `52699052084` / `52699197832`). Legacy `2026-11-03` `.json.gz` kept unlabeled as raw bytes.
+- **FR-12 (Cloudflare Access Fail-Closed):** `verifyCloudflareAccess` defaults to `requireAccess !== false`, uses constant-time SHA-256 comparisons, rejects conflicting alias headers, and pairs with HMAC v2 (`M2-08`). Live deployed Access/JWT test pending `M3-03`.
+- **FR-14 & FR-17 (Atomic Staging, Isolation & Collation):** Zero `INSERT OR REPLACE` writes; `data_publications` monotonic `publish_version`, `ingestion_id`-scoped activation, `NOT NULL` publish preconditions, out-of-order revision protection, code-unit sorting matching SQLite `BINARY`, and `ACCEPTED`-only `/v1/health` + `/v1/data/manifest` (`M2-09`, 9 `node:sqlite` tests).
+- **FR-15 (Independent Semantic Dedup & Recovery):** Independent `source:endpoint:trading_date:session` keys; dedup advances only post-manifest; `recover_pending_cycles()` replays from archive without refetching PSX (`M2-05`).
+- **FR-16 (Live Float-Integer Volume & Snapshot Normalization):** Fixed `_build_snapshot_candidate()` call in `verify_durable_archive.py` (`85ce70e`), whole-number float acceptance in `pipeline._parse_snapshot_int()` (`83df383`), and Step 7 rejection message check (`390f6c2`) caught by `M2-11` live hosted verification.
+- **FR-18 (Offline Restore Fail-Closed):** `scripts/restore_archive.py` enforces zero network, strict 64-hex digest checks, path-traversal guard, quarantined-row skip, and immutable revisions (`M2-10`).
 
 ---
 
-## 3. Residual & Monitored Risks
+## 3. Open, Residual & Monitored Risks (Non-Blocking for M2-12)
 
-### FR-09: Upstream PSX DPS Endpoint Breaking Changes
-- **Category:** External Dependency  
-- **Severity:** HIGH  
-- **Likelihood:** LOW–MEDIUM  
-- **Mitigation Strategy:**
-  - The collector uses defensive HTML parsing (`vendor/psx_dps/parsing.py`) resilient against missing table tags and unclosed elements.
-  - Raw HTML and JSON payloads are archived unparsed into gzip shards. If an upstream format changes, raw data is preserved, and parsers can be updated retrospectively.
-  - Fail-closed design logs quarantine events and alerts via Healthchecks on consecutive parsing failures.
+### FR-09: Upstream PSX DPS Endpoint Changes or Blocks (HIGH / LOW–MED — MONITORED)
+- Exact raw payloads archived pre-parse so parser regressions can be replayed offline; shared cooldown (`Retry-After`) and 250 req/24h fuse prevent aggressive retries; no proxy rotation or evasion.
 
-### FR-10: GitHub Actions Runner Minute Quota Depletion
-- **Category:** Operational Limits ($0.00 Spend)  
-- **Severity:** LOW  
-- **Likelihood:** LOW  
-- **Mitigation Strategy:**
-  - Fast execution time: average collector cycle runs in 14–25 seconds.
-  - Schedule limited to trading hours only (~45 runs/day = ~560 minutes/month out of 2,000 free minutes).
-  - Unattended schedule cron is currently disabled (`workflow_dispatch` only) during foundation lockdown.
+### FR-10: Free-Tier Quota Exhaustion (LOW / LOW — MONITORED)
+- Governed by `docs/COST_LIMITS.md` (1,500 min/mo Actions ceiling, 600/800 MiB archive caps, 300/400 MB D1 DB caps, 1M reads / 60k writes/day caps). All unattended schedules remain off until M3 readiness.
+
+### FR-19: Live `intraday_OGDC` Epoch 5h Offset (MEDIUM / MEDIUM — OPEN, M3-05/M3-08)
+- `M2-11` live `REGULAR_SESSION` runs (`06:59Z`/`07:00Z`) showed ticks advancing (`1089 -> 1131`) while `source_timestamp_utc` reported `01:54:39Z -> 01:59:35Z` (5h behind UTC), causing `label_intraday_response()` to classify live ticks as `STALE_DATA`. Behavior is **fail-closed** (never fakes freshness). Verify raw upstream `/timeseries/int/{symbol}` epoch convention before enabling scheduled intraday alerting.
+
+### FR-20: Conservative 2× Request Budget Reservation (LOW / HIGH — OPEN, M3-02/M3-05)
+- Both `PSXDPSAdapter` and `Transport` reserve requests against `PersistentCoordinator` (`budgetSpent=12` per 6 actual upstream calls in `M2-11`). Strictly safe (never under-counts), but halves effective capacity from 250 to ~125 actual calls/24h. Deduplicate reservation ownership in M3.
+
+### FR-21: Live Quarantine Precision on 2 Rows (LOW / MEDIUM — OPEN, M3-04/M3-05)
+- `M2-11` live runs passed `17/18` indices and `488/489` snapshot rows (1 each quarantined fail-closed). Inspect the sanitized quarantine-reason histogram to confirm whether those rows are genuinely defective upstream records or legitimate schema edge cases — **never** weaken validation blindly.
+
+### FR-22: Pre-Deploy `wrangler.toml` Cron Trigger (MEDIUM / LOW — OPEN, M3-01/M3-03)
+- `apps/api/wrangler.toml` currently contains `triggers.crons = ["45 * * * *"]`. Clear/verify effective deploy config before the first M3 deployment until `M3-06` watchdog verification passes.
+
+### FR-23: Owner-Only Billing/Plan Dashboard Confirmations (MEDIUM / LOW — OPEN, M3/M5)
+- Repo-scoped tokens cannot read account-wide GitHub billing, Cloudflare plan/Zero Trust/billable usage, Healthchecks.io Hobbyist quota, or Gemini Cloud Billing linkage. Obtain redacted owner confirmation before enabling M3 cloud deploys/schedules or M5 Gemini calls (`COST_LIMITS.md`).
+
+### FR-24: Minor Non-Blocking Hygiene Backlog (LOW / LOW — OPEN, M3/M4)
+- `cli.py:107`: pass caught `result["error"]` through `_redact_secrets()` (`M2-06`).
+- `healthchecks.py:69`: handle query strings when appending `/start`/`/fail` (`M2-06`).
+- `pending_cycles`: add retry cap / dead-letter pruning (`M2-05`).
+- `apps/api/src/index.ts`: add `AND is_quarantined = 0` to `GET /v1/stocks/:ticker/history` (`M2-09`).
+- `reconciliation.py` / ingest payload: isolate quarantined invalid bars cleanly from strict `DailyBarSchema` (`M2-08`).
+- `pipeline.py`: ensure replay `batchId` is a UUID (`M2-08`).
+- `apps/web/src/App.tsx`: add explicit synthetic-data banner; `apps/web/tsconfig.json`: add `"noEmit": true` (`M0-02`/`M0-04` -> `M4`).
+- `.github/workflows/*.yml`: refresh SHA-pinned actions off Node 20 deprecation warnings (`M2-11` -> `M3`).
+- `backup.yml`: remains a scaffold until encrypted D1 export & monthly cloud restore drill (`M3-07`/`M6-03`).
+- `collector.yml`: live/dry-run dispatch deferred to `M3-04`/`M3-08` (unit-tested in `M2-06`).
+- `R-23` USD/PKR FX provider (no fallback rate ever): implemented in `M3-10` / `M4-14`.

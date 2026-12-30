@@ -1,144 +1,69 @@
 # Milestone 2 (M2) Acceptance & Verification Document
 
-**Milestone:** M2 — Persistent Request Budget, Distributed Lease, Durable Archiving, & Fail-Closed Remediation  
-**Status:** AWAITING OWNER ACCEPTANCE  
-**Verification Date:** 2026-11-03  
-**Sign-off Criteria:** Zero fail-open behavior in CI/production, remote state optimistic concurrency, pre-reservation request accounting surviving runner crashes, cumulative daily manifests, raw archive immutability, readback verification of committed blobs, durable snapshot deduplication, and multi-tier operational status reporting.
+**Milestone:** M2 — Durable Archive, Fenced Coordination, Local Transactional Ingestion, Restore/Replay & Foundation Gate
+**Status:** ACCEPTED BY LEAD (`M2-01`–`M2-12` DONE; unlocks M3 automatically)
+**Verification Date:** `2026-12-30 UTC` (reconciling historical `2026-11-03` baseline)
+**Integrated Baseline (`main` pre-M2-12):** `d591cf78873bcc2334b13773299cade40b1b569e`
+**Sign-off Criteria:** Fenced monotonic lease epochs & CAS concurrency, pre-socket cooldown propagation, exact raw-byte `.raw.gz` archival, same-read-SHA cumulative manifests, independent semantic dedup & recovery, truthful Healthchecks/CLI semantics, hardened HMAC v2 + atomic local SQLite D1 ingestion/isolation, offline zero-network restore/replay, live two-run hosted acceptance verification, and independent M2-12 foundation gate review.
 
 ---
 
-## 1. M2 Scope & Objectives
+## 1. M2 Task Completion Matrix (11/11 Predecessors DONE)
 
-Milestone 2 hardens the data persistence, concurrency, and reliability layers:
-- Cross-run distributed lease coordination eliminating split-brain execution across GitHub runners.
-- Durable quota pre-reservation committed to remote storage before physical socket connections.
-- Raw payload archiving into date-sharded compressed gzip files (`raw/YYYY/MM/DD/*.json.gz`).
-- Raw archive immutability: attempting to overwrite existing raw files with differing content fails closed.
-- Idempotent commits: repeated writes of identical content succeed cleanly without creating duplicate revisions.
-- Cumulative daily manifests aggregating verified files and cycle history (guaranteeing Cycle 1 is recorded).
-- Corrupt manifest quarantine: malformed manifests fail closed and preserve corrupted bytes for forensics.
-- Cryptographic readback verification after every remote commit (with bounded replica lag retry).
-- Durable snapshot deduplication: tracking `{source}:{trading_date}` SHA-256 hashes to prevent redundant archives.
-- Strict multi-tier lifecycle statuses eliminating false-positive monitoring alerts.
-
----
-
-## 2. Requirement Verification Matrix
-
-| Requirement | Specification Contract | Implementation Artifact | Status | Verification Evidence |
-| :--- | :--- | :--- | :--- | :--- |
-| **Fail-Closed Budgeting** | Missing tokens or remote errors must abort immediately in CI. | `collector/persistent_budget.py` | **VERIFIED** | Unit test `test_persistent_coordinator_fails_closed_in_ci_without_token` passed. |
-| **Durable Pre-Reservation** | Quota reserved remotely before socket request; survives crashes. | `PersistentCoordinator.reserve_request()` | **VERIFIED** | Chaos test `test_crash_between_quota_reservation_and_network_request` passed. |
-| **Optimistic Concurrency** | HTTP 409 conflict handling with jittered backoff. | `PersistentCoordinator.save_remote_state()` | **VERIFIED** | Unit test `test_persistent_coordinator_optimistic_concurrency_retry` passed. |
-| **Non-Clobbering Lease Release** | Lease release preserves competitor leases and merges request logs. | `PersistentCoordinator.release_lease()` | **VERIFIED** | Unit test `test_lease_release_does_not_clobber_competitor_lease_or_requests` passed. |
-| **Durable Archival** | Raw payloads stored compressed in private repository. | `collector/archive.py` | **VERIFIED** | Live Run `41687650867` committed compressed shards to `MahadImran/psx-research-data`. |
-| **Raw Object Immutability** | Overwriting existing raw archive object with different bytes is rejected. | `DurableArchiveManager._commit_file()` | **VERIFIED** | Live Run `41687650867` Step 8 rejected tampered overwrite with `ArchiveCommitError`. |
-| **Idempotent Re-Commit** | Repeated write of identical content succeeds cleanly. | `DurableArchiveManager._commit_file()` | **VERIFIED** | Live Run `41687650867` Step 9 handled identical rewrite cleanly without duplicate commit. |
-| **Cumulative Manifests** | Daily manifest merges files across all daily poll cycles without data loss; Cycle 1 recorded. | `DurableArchiveManager.commit_daily_manifest()` | **VERIFIED** | Unit tests `test_archive_manager_cumulative_manifest_merging` and `test_same_day_collection_collision_preserves_all_files` passed. |
-| **Corrupt Manifest Fail-Closed** | Corrupt remote manifest fails closed and isolates corrupt file. | `DurableArchiveManager.commit_daily_manifest()` | **VERIFIED** | Unit test `test_archive_manager_corrupted_manifest_fails_closed_and_preserves_file` passed. |
-| **Readback Verification** | Remote commits validated by immediate GET and SHA-256 check. | `DurableArchiveManager._commit_file()` | **VERIFIED** | Live Run `41687650867` Step 6 verified indices and snapshot blobs bit-for-bit against remote GET. |
-| **Durable Snapshot Deduplication** | Unchanged market snapshots skip duplicate archive writes. | `PersistentCoordinator.get_last_snapshot_hash()`, `pipeline.py` | **VERIFIED** | Unit test `test_durable_snapshot_deduplication_skips_duplicate_archive` passed. |
-| **Granular Status Reporting** | Distinguish full success, unchanged data, archive committed, and failures. | `collector/pipeline.py` | **VERIFIED** | Runner Run `41386086661` returned `MARKET_CLOSED` with zero false-positive alerts. |
+| Task | Integrated SHA | Summary | Evidence |
+| :--- | :--- | :--- | :--- |
+| **M2-01** | `d81d373` | Unique `runner_id`, monotonic `lease_epoch`, operation-specific `_cas_update`, `flock` + `fsync` atomic local state | [M2-01.md](autodev/evidence/M2-01.md) |
+| **M2-02** | `1a09a3f` | UTC-safe `Retry-After` cooldown, pre-socket enforcement in `Transport` & `PSXTokenProvider`, atomic `node.json` | [M2-02.md](autodev/evidence/M2-02.md) |
+| **M2-03** | `3bda559` | Thread-local exact raw HTTP byte capture into `.raw.gz`, distinct `raw`/`semantic`/`compressed` SHA-256 | [M2-03.md](autodev/evidence/M2-03.md) |
+| **M2-04** | `0d64d2f` | Same-read-SHA manifest CAS + HTTP 409/422 retry, strict `cycles` schema, remote/local corrupt forensics, superseded readback | [M2-04.md](autodev/evidence/M2-04.md) |
+| **M2-05** | `a847b9e` | Independent `source:endpoint:date:session` semantic dedup, post-manifest advance, `recover_pending_cycles()` without refetch | [M2-05.md](autodev/evidence/M2-05.md) |
+| **M2-06** | `56921f7` | Dry-run zero-ping, `NO_DATA` fail, truthful statuses, `urlsplit`/UUID redaction, exact CLI exit codes | [M2-06.md](autodev/evidence/M2-06.md) |
+| **M2-07** | `cdf5e31` | Epoch `.astimezone(PKT_ZONE)` fix, zero-coercion-free `EODReconciler` + revision retention, `.raw.gz` archive verifier | [M2-07.md](autodev/evidence/M2-07.md) |
+| **M2-08** | `edb1c21` | HMAC v2 signing, 32-char secret floor, `5 MiB` stream cap, D1/SQLite `PRIMARY KEY` nonce atomicity, Zod `.strict()`, `10` SQLite tests | [M2-08.md](autodev/evidence/M2-08.md) |
+| **M2-09** | `284fbea` | Zero `INSERT OR REPLACE`, `data_publications` atomic pointer, `ingestion_id`-scoped activation, code-unit sorting, `ACCEPTED`-only reads, `9` SQLite tests | [M2-09.md](autodev/evidence/M2-09.md) |
+| **M2-10** | `f1d5dce` | Zero-network `scripts/restore_archive.py` / `.sh`, mandatory digests, quarantined-row skip, immutable revisions (`60.21 ms` / `2.16 ms`) | [M2-10.md](autodev/evidence/M2-10.md) |
+| **M2-11** | `d591cf7` | Fixed 3 live bugs (`85ce70e`, `83df383`, `390f6c2`), `15/15` chaos tests, two consecutive live `REGULAR_SESSION` hosted archive runs | [M2-11.md](autodev/evidence/M2-11.md) |
+| **M2-12** | *(this branch)* | Consolidated acceptance docs, R-01–R-12 traceability, raw-quote redaction, independent gate review | [M2-12.md](autodev/evidence/M2-12.md) |
 
 ---
 
-## 3. Engineering Evidence & Runner Artifacts
+## 2. Live Hosted Verification Evidence (`M2-11` on `390f6c2`)
 
-### 3.1 Live Verification on GitHub Runner
-- **Run ID:** `41687650867`
-- **Job ID:** `126097554138`
-- **Workflow:** `Bounded Durable Archive Verification` (`.github/workflows/verify_durable_archive.yml`)
-- **Execution Timestamp:** `2026-11-03T17:47:43Z` – `2026-11-03T17:48:21Z` (Duration: 41s)
-- **Runner Environment:** Ubuntu 24.04 LTS (East US / North Central US Azure)
-- **Target Repository:** `MahadImran/psx-research-data` (Private)
-- **Exact Runner Log Output (10 of 10 Steps Verified):**
-  ```text
-  2026-11-03 17:47:52,704 [INFO] Starting Authorized Bounded Durable Archiving & Snapshot Verification
-  2026-11-03 17:47:52,704 [INFO] Target Archive: MahadImran/psx-research-data | Trading Date: 2026-11-03
-  2026-11-03 17:47:52,704 [INFO] ==================================================================
-  2026-11-03 17:47:52,704 [INFO] --> [Step 1/10] Acquiring remote lease and loading persistent budget...
-  2026-11-03 17:47:54,213 [INFO] Lease acquired successfully for runner gha-41687650867 until 2026-11-03T17:52:53.001250+00:00
-  2026-11-03 17:47:54,213 [INFO] ✓ Remote lease acquired. Remaining upstream budget: 250/250
-  2026-11-03 17:47:54,214 [INFO] --> [Step 2/10] Fetching real live indices from PSX DPS...
-  2026-11-03 17:48:06,241 [INFO] ✓ Retrieved 18 indices in 10538.1 ms | Status: 200
-  2026-11-03 17:48:06,241 [INFO] --> [Step 3/10] Fetching real live whole-market stock snapshot from PSX DPS...
-  2026-11-03 17:48:11,413 [INFO] ✓ Retrieved 500 market-wide symbols in 3628.5 ms | Status: 200
-  2026-11-03 17:48:11,413 [INFO] --> [Step 4/10] Validating data quality & geometric invariants...
-  2026-11-03 17:48:11,413 [INFO]   ✓ Indices validated: 18/18 valid records
-  2026-11-03 17:48:11,413 [INFO]   ✓ Stock snapshot validated: 500/500 valid active stocks
-  2026-11-03 17:48:11,413 [INFO] --> [Step 5/10] Staging and committing raw .json.gz shards to MahadImran/psx-research-data...
-  2026-11-03 17:48:13,262 [INFO] Durable archive committed and verified: raw/2026/11/03/psx-dps_indices_live_174811Z_0bfac25a.json.gz (914 bytes)
-  2026-11-03 17:48:13,262 [INFO]   ✓ Committed indices shard to raw/2026/11/03/psx-dps_indices_live_174811Z_0bfac25a.json.gz (914 bytes)
-  2026-11-03 17:48:15,207 [INFO] Durable archive committed and verified: raw/2026/11/03/psx-dps_market_snapshot_live_174813Z_58af8a39.json.gz (19562 bytes)
-  2026-11-03 17:48:15,207 [INFO]   ✓ Committed snapshot shard to raw/2026/11/03/psx-dps_market_snapshot_live_174813Z_58af8a39.json.gz (19562 bytes)
-  2026-11-03 17:48:15,207 [INFO] --> [Step 6/10] Reading back committed files from GitHub and recomputing hashes...
-  2026-11-03 17:48:15,434 [INFO]   ✓ Verified raw/2026/11/03/psx-dps_indices_live_174811Z_0bfac25a.json.gz: SHA-256 matches 0bfac25a274d2bae4e3380c2d8c0f213f430c2f4068bfbd760525a589682f50f
-  2026-11-03 17:48:15,699 [INFO]   ✓ Verified raw/2026/11/03/psx-dps_market_snapshot_live_174813Z_58af8a39.json.gz: SHA-256 matches 58af8a3953c05b4556530ae6ddf5e96cd4fb453565589fe2e61049265fe51288
-  2026-11-03 17:48:15,699 [INFO] --> [Step 7/10] Committing daily cumulative manifest...
-  2026-11-03 17:48:18,231 [INFO] ✓ Daily cumulative manifest committed: manifests/2026-11-03.json
-  2026-11-03 17:48:18,459 [INFO] ✓ Manifest readback verified: cumulative files=2, cycles=1
-  2026-11-03 17:48:18,459 [INFO] --> [Step 8/10] Testing raw archive immutability protection...
-  2026-11-03 17:48:18,760 [INFO] ✓ Immutability protection verified: rejected overwrite (Immutability violation: raw archive object raw/2026/11/03/psx-dps_market_snapshot_live_174813Z_58af8a39.json.gz already exists with differing content (19562 bytes existing vs 38 bytes incoming). Raw archive objects are strictly immutable and cannot be overwritten.)
-  2026-11-03 17:48:18,760 [INFO] --> [Step 9/10] Testing idempotency on repeated commit of identical bytes...
-  2026-11-03 17:48:19,020 [INFO] File already durably archived with identical content: raw/2026/11/03/psx-dps_market_snapshot_live_174813Z_58af8a39.json.gz
-  2026-11-03 17:48:19,021 [INFO] ✓ Idempotent write handled cleanly without duplicate revision.
-  2026-11-03 17:48:19,021 [INFO] --> [Step 10/10] Verifying persistent budget pre-reservation tracking...
-  2026-11-03 17:48:20,140 [INFO] ✓ Persistent budget verified: 6 requests tracked remotely (remaining: 244/250)
-  2026-11-03 17:48:20,140 [INFO] ==================================================================
-  2026-11-03 17:48:20,140 [INFO] SUCCESS: All 10 Bounded Durable Archiving & Live Market Steps PASSED!
-  2026-11-03 17:48:20,140 [INFO] ==================================================================
-  2026-11-03 17:48:21,537 [INFO] Lease cleanly released and history merged for runner gha-41687650867
-  2026-11-03 17:48:21,538 [INFO] Lease cleanly released.
-  ```
-
-### 3.2 Automated Test Coverage for M2
-- **Python Collector Suite (71 / 71 passed):**
-  - `test_persistent_budget.py` (9 tests passed):
-    - `test_persistent_coordinator_lease_lifecycle`: PASS
-    - `test_persistent_coordinator_budget_fuse_enforcement`: PASS
-    - `test_persistent_coordinator_fails_closed_in_ci_without_token`: PASS
-    - `test_persistent_coordinator_fails_closed_when_repo_inaccessible`: PASS
-    - `test_persistent_coordinator_optimistic_concurrency_retry`: PASS
-    - `test_pre_reservation_commits_before_request_and_survives_crash`: PASS
-    - `test_reserve_request_fails_closed_when_lease_expired`: PASS
-    - `test_lease_release_does_not_clobber_competitor_lease_or_requests`: PASS
-    - `test_lease_renewal_lifecycle`: PASS
-  - `test_archive.py` (8 tests passed):
-    - `test_archive_manager_stages_sharded_gzip`: PASS
-    - `test_archive_manager_fails_closed_in_production_without_token`: PASS
-    - `test_archive_manager_commits_with_readback_verification`: PASS
-    - `test_archive_manager_readback_hash_mismatch_raises`: PASS
-    - `test_archive_manager_idempotent_existing_file`: PASS
-    - `test_archive_manager_cumulative_manifest_merging`: PASS
-    - `test_archive_manager_immutability_violation_raises`: PASS
-    - `test_archive_manager_corrupted_manifest_fails_closed_and_preserves_file`: PASS
-  - `test_adversarial_failures.py` (8 chaos tests passed):
-    - `test_concurrent_runners_racing_for_lease_fails_loser_closed`: PASS
-    - `test_crash_between_quota_reservation_and_network_request`: PASS
-    - `test_same_day_collection_collision_preserves_all_files`: PASS
-    - `test_readback_bit_flip_triggers_controlled_archive_failure`: PASS
-    - `test_malformed_html_table_parsing_resilience`: PASS
-    - `test_stale_or_expired_lease_stealing_is_clean`: PASS
-    - `test_false_positive_heartbeat_prevention`: PASS
-    - `test_budget_exhaustion_stops_all_outbound_requests`: PASS
-  - `test_pipeline.py` (9 tests passed, including `test_durable_snapshot_deduplication_skips_duplicate_archive`): PASS
-- **TypeScript Workspace Suite (19 / 19 passed):**
-  - Edge auth, fail-closed Cloudflare Access, D1 atomic nonces, and two-phase staging validation: PASS
+- **Run 1 (`REGULAR_SESSION`):** [`52699052084`](https://github.com/MahadImran/psx-research-lab/actions/runs/52699052084) (Job `163093768153`, `2026-12-30T06:59:02Z`)
+  - Runner `gha-52699052084-4da2aecc`, epoch `4`, `budgetBefore=226`, `budgetSpent=12`, `budgetRemaining=214`.
+  - Archived `indices_live` (`17/18` valid); 4 identical shards skipped idempotently (`market_snapshot_live` `488/489`, `eod_OGDC` `1238`, `eod_ENGROH` `1221`, `intraday_OGDC` `1089`).
+  - Cumulative `manifests/2026-12-30.json` grew `8,033 -> 9,173` bytes. Immutability rejection & idempotency passed.
+- **Run 2 (`REGULAR_SESSION`):** [`52699197832`](https://github.com/MahadImran/psx-research-lab/actions/runs/52699197832) (Job `163094264704`, `2026-12-30T07:00:09Z`)
+  - Runner `gha-52699197832-e33ed431`, epoch `5`, **`budgetBefore=214`** (exact persistence from Run 1), `budgetSpent=12`, `budgetRemaining=202`.
+  - Updated live shards archived (`indices_live` `17/18`, `market_snapshot_live` `488/489`, `intraday_OGDC` `1131` ticks — up from `1089`); unchanged EOD skipped idempotently.
+  - Cumulative `manifests/2026-12-30.json` grew **`9,173 -> 10,552` bytes**. Immutability rejection & idempotency passed.
+- **Budget Continuity Across 5 Fresh Runners:** `250 -> 244 -> 238 -> 226 -> 214 -> 202` (epochs `1 -> 2 -> 3 -> 4 -> 5`).
+- **Legacy Reconciliation:** Prior `2026-11-03` Run `41687650867` (`95903756`) wrote parsed `.json.gz` artifacts before M2-03/M1-03; preserved as legacy and **not** relabeled as raw bytes.
 
 ---
 
-## 4. Market Data Coverage Classification Matrix
+## 3. Current Offline Suite Results (`M2-12` on `d591cf7`)
 
-| Data Stream / Capability | Coverage Status | Evidence & Rationale |
-| :--- | :--- | :--- |
-| **Market Benchmark Indices** | **PASS** | 18 live indices retrieved from PSX DPS and archived; verified on GitHub runners `41386016819` and `41687650867`. |
-| **Whole-Market Stock Snapshot** | **PASS** | 500 active equity symbols retrieved via `/market-watch` and archived; verified on runner `41687650867`. |
-| **Historical Daily EOD Bars** | **PARTIAL** | Upstream adapter and parsing verified with fixtures and probe workflow (`probe.yml`); full multi-year archive backfill deferred to Milestone 3 to honor the 250 requests/day budget ceiling. |
-| **Full-Session Intraday Stream** | **PARTIAL / DEFERRED** | Intraday snapshot schema, deduplication, and quarantine verified; scheduled polling during market sessions is deferred to Milestone 3 when scheduled cron is enabled. |
+- `services/collector` `pytest -q`: **222 / 222 passed** (`14.87s`, incl. `15/15` adversarial chaos scenarios in `test_adversarial_failures.py`, see [FAILURE_TEST_REPORT.md](FAILURE_TEST_REPORT.md)).
+- `pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && pnpm build`: **PASS** (`40 / 40` Vitest: `6` `@psx/shared`, `33` `@psx/api` incl. `19` real `node:sqlite` D1 emulator tests, `1` `@psx/web`).
+- `python3 -m unittest discover -s scripts/tests -p 'test_autodev_*.py'`: **89 / 89 passed** (`29.254s`).
+- `bash scripts/doctor.sh` (authenticated `gh`): **PASS**.
+- Hosted CI on `d591cf7`: Run [`52699704500`](https://github.com/MahadImran/psx-research-lab/actions/runs/52699704500) **success**.
 
 ---
 
-## 5. Milestone 2 Acceptance Status
+## 4. Residual Findings & M3 Carry-Forwards
 
-**Status: AWAITING OWNER ACCEPTANCE**  
-Milestone 2 satisfies all remediation requirements set forth in the M2 Acceptance Review. Concurrency is provably atomic, budget accounting is crash-safe, and raw market data is durably preserved. Awaiting owner review and formal acceptance.
+Non-blocking items tracked in [FOUNDATION_RISK_REGISTER.md](FOUNDATION_RISK_REGISTER.md):
+- `FR-19`: Live `intraday_OGDC` epoch 5h offset yields conservative `STALE_DATA` classification (fail-closed; verify before M3 live intraday alerting).
+- `FR-20`: Conservative 2× budget reservation (`12` reserved per `6` actual requests; tighten in M3).
+- `FR-21`: Inspect 2 quarantined live rows (`1/18` indices, `1/489` snapshot) without weakening validation.
+- `FR-22`: Clear `apps/api/wrangler.toml` `triggers.crons = ["45 * * * *"]` before first M3 deploy.
+- `collector.yml` live/dry-run dispatch (unit-tested M2-06) and live `POST /historical` reconciliation remain deferred to M3.
+
+---
+
+## 5. Milestone 2 Acceptance Decision
+
+**Status: ACCEPTED BY LEAD (`2026-12-30 UTC`)**
+Under the owner's delegated technical approval policy (`AGENTS.md`), Milestone 2 (`M2-01`–`M2-12`) passes independent engineering review and **automatically unlocks Milestone 3 (`M3-01`)**.
