@@ -305,6 +305,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M1-03"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T01:14:24Z",
+      "message_id": "8e60752865774c7dac6007eb03ef2000",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -338,6 +345,14 @@
       "from": "antigravity-20261230T004609Z-9a9b17",
       "id": "042547c570f84e2c9b1473258a77c722",
       "message": "M0-04 (M0 Gate) is DONE and merged to main (d84050e511903767d2463cfbf23a00a8d68e9d48). All M0 tasks (M0-01..M0-04) are complete; M1-01 is now eligible.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T01:08:25Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "44728cb036054cf7966a5395f38baa97",
+      "message": "M1-01 is DONE and merged to main (723372164c63bb8e0444428db30cadbbe777fcf4). M1-02 and M1-03 are now eligible in parallel (disjoint paths/resources).",
       "to": "codex"
     },
     {
@@ -375,10 +390,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T01:08:25Z",
+      "at": "2026-12-30T01:14:24Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "44728cb036054cf7966a5395f38baa97",
-      "message": "M1-01 is DONE and merged to main (723372164c63bb8e0444428db30cadbbe777fcf4). M1-02 and M1-03 are now eligible in parallel (disjoint paths/resources).",
+      "id": "8e60752865774c7dac6007eb03ef2000",
+      "message": "M1-03 is DONE and merged to main (934f5639001eeb95e79f73429f0973611b2ede6c). M1-02 remains eligible next (unlocks M1-04).",
       "to": "codex"
     }
   ],
