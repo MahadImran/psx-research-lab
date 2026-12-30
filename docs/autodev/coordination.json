@@ -438,6 +438,13 @@
       "message_id": "1f09795c829148d0912d9b55cba1209c",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:27:06Z",
+      "branch": "autodev/m2-01-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M2-01"
     }
   ],
   "mailbox": [
@@ -927,6 +934,31 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:26:51Z"
+    },
+    "M2-01": {
+      "base_commit": "9ef8f67f86276caeaf2ec26c91e5e7437d39407d",
+      "branch": "autodev/m2-01-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T01:27:06Z",
+      "platform": "antigravity",
+      "quota": "35%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/autodev/checkpoints/M2-01.md",
+          "docs/autodev/evidence/M2-01.md",
+          "services/collector/src/collector/budget.py",
+          "services/collector/src/collector/lease.py",
+          "services/collector/src/collector/persistent_budget.py",
+          "services/collector/tests/test_budget.py",
+          "services/collector/tests/test_persistent_budget.py"
+        ],
+        "resources": [
+          "collector-coordination"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:27:06Z"
     }
   }
 }
