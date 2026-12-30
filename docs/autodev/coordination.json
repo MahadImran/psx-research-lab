@@ -1561,6 +1561,12 @@
       "message_id": "c97f92df6e0c4f95af785f618a981cb0",
       "recipient": "codex",
       "session": "antigravity-overnight-6687aa5a650f4c1a"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T15:36:44Z",
+      "message_id": "24c370a306604acbb7635578e8054268",
+      "session": "codex-coordinator-m302-routing"
     }
   ],
   "mailbox": [
@@ -1861,7 +1867,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2026-12-30T15:36:44Z",
+        "session": "codex-coordinator-m302-routing"
+      },
       "at": "2026-12-30T15:32:49Z",
       "from": "codex-coordinator-m302-routing",
       "governance": true,
