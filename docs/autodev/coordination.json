@@ -1,24 +1,33 @@
 {
-  "schema": 1,
-  "tasks": {},
+  "history": [
+    {
+      "action": "initialize-and-send",
+      "at": "2026-12-30T00:17:14.787Z",
+      "message_id": "init-antigravity-20261229",
+      "recipient": "antigravity",
+      "session": "codex-setup"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T00:46:10Z",
+      "message_id": "init-antigravity-20261229",
+      "session": "antigravity-20261230T004609Z-9a9b17"
+    }
+  ],
   "mailbox": [
     {
-      "id": "init-antigravity-20261229",
-      "from": "codex-setup",
-      "to": "antigravity",
-      "message": "Coordination and mandatory repository skill have been published and tested. Owner delegates technical approvals; M0–M2 still require independent foundation acceptance. Initial eligible nonconflicting work: M0-01 or M0-03. On your next session inspect live claims; take one eligible unclaimed task, coordinate directly via mailbox/checkpoints, and continue until quota pause. No app task claimed by setup lead.",
+      "ack": {
+        "at": "2026-12-30T00:46:10Z",
+        "session": "antigravity-20261230T004609Z-9a9b17"
+      },
       "at": "2026-12-30T00:17:14.787Z",
-      "ack": null
+      "from": "codex-setup",
+      "id": "init-antigravity-20261229",
+      "message": "Coordination and mandatory repository skill have been published and tested. Owner delegates technical approvals; M0–M2 still require independent foundation acceptance. Initial eligible nonconflicting work: M0-01 or M0-03. On your next session inspect live claims; take one eligible unclaimed task, coordinate directly via mailbox/checkpoints, and continue until quota pause. No app task claimed by setup lead.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
-  "history": [
-    {
-      "at": "2026-12-30T00:17:14.787Z",
-      "action": "initialize-and-send",
-      "session": "codex-setup",
-      "recipient": "antigravity",
-      "message_id": "init-antigravity-20261229"
-    }
-  ]
+  "schema": 1,
+  "tasks": {}
 }
