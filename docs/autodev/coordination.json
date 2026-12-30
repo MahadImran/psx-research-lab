@@ -1195,6 +1195,13 @@
       "message_id": "3db6abfbf89c4d3da71780b5e841f1e2",
       "recipient": "codex",
       "session": "antigravity-overnight-6e97fbfb55434a04"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T06:52:40Z",
+      "branch": "autodev/m2-11-antigravity-overnight-f135b12f5be84612",
+      "session": "antigravity-overnight-f135b12f5be84612",
+      "task": "M2-11"
     }
   ],
   "mailbox": [
@@ -2606,6 +2613,36 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T06:51:16Z"
+    },
+    "M2-11": {
+      "base_commit": "f1d5dce1c94cd6adadfdde799900786dacef809c",
+      "branch": "autodev/m2-11-antigravity-overnight-f135b12f5be84612",
+      "claimed_at": "2026-12-30T06:52:40Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "26%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows",
+          "apps/api/src/__tests__",
+          "docs/FAILURE_TEST_REPORT.md",
+          "docs/autodev/checkpoints/M2-11.md",
+          "docs/autodev/evidence/M2-11.md",
+          "services/collector/src/collector/verify_durable_archive.py",
+          "services/collector/tests"
+        ],
+        "resources": [
+          "api-contract",
+          "archive-contract",
+          "ci-workflows",
+          "foundation-gate",
+          "psx-live"
+        ]
+      },
+      "session": "antigravity-overnight-f135b12f5be84612",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T06:52:40Z"
     }
   }
 }
