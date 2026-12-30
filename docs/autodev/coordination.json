@@ -1493,6 +1493,13 @@
       "message_id": "1af73775551346dc8530cd08e5ec5172",
       "recipient": "antigravity",
       "session": "codex-coordinator-m302-restart"
+    },
+    {
+      "action": "extend-scope",
+      "at": "2026-12-30T15:30:41Z",
+      "session": "codex-overnight-2fcc1e0db8ea4e9b",
+      "status": "IN_PROGRESS",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3207,6 +3214,7 @@
       "review": null,
       "scope": {
         "paths": [
+          ".github/workflows/m3-02-storage-verification.yml",
           "apps/api",
           "docs/DATA_CONTRACT.md",
           "docs/autodev/checkpoints/M3-02.md",
@@ -3222,9 +3230,10 @@
           "db-schema"
         ]
       },
+      "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
       "session": "codex-overnight-2fcc1e0db8ea4e9b",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:29:10Z"
+      "updated_at": "2026-12-30T15:30:41Z"
     }
   }
 }
