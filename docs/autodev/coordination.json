@@ -1437,6 +1437,13 @@
       "session": "codex-coordinator-m302-restart",
       "status": "IN_PROGRESS",
       "task": "M3-02"
+    },
+    {
+      "action": "pause",
+      "at": "2026-12-30T15:24:09Z",
+      "session": "codex-coordinator-m302-restart",
+      "status": "PARTIAL",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3095,8 +3102,8 @@
         "note": "Both leads acknowledged FR-23 and revision 5. Actions run 52779829122 passed Cloudflare account identity and read access to D1, KV and Workers. Owner dashboard billing evidence recorded. Existing independently reviewed code retained; live scoped writes and controlled cutover remain pending."
       },
       "claimed_at": "2026-12-30T15:23:14Z",
-      "last_owner": "antigravity-overnight-01d58144e2814b5d",
-      "pause_note": "Local M3-02 code/migration/emulator suite reviewed PASS at fe76788. Live Free D1 provisioning and controlled cutover blocked on missing owner prerequisites verified at 2026-12-30T09:50Z: CLOUDFLARE_ACCOUNT_ID, least-privilege CLOUDFLARE_API_TOKEN (absent from env & GH repo secrets), and redacted FR-23 billing/plan confirmations. No deployment or split-authority cutover performed.",
+      "last_owner": "codex-coordinator-m302-restart",
+      "pause_note": "Original missing-secret blocker resolved. Release manual claim for explicitly authorized both-provider supervisor to resume verified checkpoint 60ae1ba. Provision and apply migrations on Free D1/KV through bounded authorized Actions, then verify cutover and rollback. Keep all collection disabled through the transition.",
       "platform": "codex",
       "policy_revision": 5,
       "quota": "82%",
@@ -3118,9 +3125,9 @@
           "db-schema"
         ]
       },
-      "session": "codex-coordinator-m302-restart",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T15:24:05Z"
+      "session": null,
+      "status": "PARTIAL",
+      "updated_at": "2026-12-30T15:24:09Z"
     }
   }
 }
