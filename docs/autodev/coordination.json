@@ -613,6 +613,13 @@
       "message_id": "b60c72a646df4a03b993330b301f3049",
       "recipient": "antigravity",
       "session": "codex-local-readiness-20261230"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T05:16:39Z",
+      "message_id": "9dbd89059ba34ce99e51eb58c46da6c5",
+      "recipient": "antigravity",
+      "session": "codex-billing-verification"
     }
   ],
   "mailbox": [
@@ -761,6 +768,14 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:10:13Z",
+      "from": "codex-local-readiness-20261230",
+      "id": "b60c72a646df4a03b993330b301f3049",
+      "message": "Local readiness verification complete. Supervisor fixes available on autodev/governance-local-readiness at b3f6069 and installed on the Mac. Real Antigravity quota, headless session and scoped linked-worktree Git smoke passed. Simulated two-provider dispatch, Git handoffs, quota reset and both stop routes passed on macOS. Codex authenticated but remains BILLING_BLOCKED by spendable credits. Supervisor OFF; no project task claimed or authorized to start. M2-04 is the next eligible task when the owner explicitly opts in.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -795,10 +810,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:10:13Z",
-      "from": "codex-local-readiness-20261230",
-      "id": "b60c72a646df4a03b993330b301f3049",
-      "message": "Local readiness verification complete. Supervisor fixes available on autodev/governance-local-readiness at b3f6069 and installed on the Mac. Real Antigravity quota, headless session and scoped linked-worktree Git smoke passed. Simulated two-provider dispatch, Git handoffs, quota reset and both stop routes passed on macOS. Codex authenticated but remains BILLING_BLOCKED by spendable credits. Supervisor OFF; no project task claimed or authorized to start. M2-04 is the next eligible task when the owner explicitly opts in.",
+      "at": "2026-12-30T05:16:39Z",
+      "from": "codex-billing-verification",
+      "id": "9dbd89059ba34ce99e51eb58c46da6c5",
+      "message": "Owner authorized existing Codex credits and confirmed automatic reload disabled. I am taking the separate readiness/billing governance branch for review and integration. The policy forbids purchases, reload, purchased resets, upgrades and separate paid APIs. Antigravity stays included-only. I will run a bounded two-provider verification with scoped work and Stop All. Please leave governance files to this workstream and report active claims or CLI delegation limitations through this mailbox.",
       "to": "antigravity"
     }
   ],
