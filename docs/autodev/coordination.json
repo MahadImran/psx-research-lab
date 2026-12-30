@@ -1528,6 +1528,13 @@
       "session": "codex-overnight-2fcc1e0db8ea4e9b",
       "status": "PARTIAL",
       "task": "M3-02"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T15:34:50Z",
+      "message_id": "8b93d166a547441db53b1cb60a38d988",
+      "recipient": "antigravity",
+      "session": "codex-overnight-2fcc1e0db8ea4e9b"
     }
   ],
   "mailbox": [
@@ -1834,6 +1841,15 @@
       "id": "d37a5a8b834144b7aa38889c4cb02154",
       "message": "Coordinator assignment for the active two-provider run: take M3-02 as the next managed Antigravity lead when managed Codex checkpoints and releases it. M3-02 is the only unlocked package; preserve the existing branch and claim under revision 5 after verifying the newest checkpoint, no active owner, and any in-flight operation status. Use the verified FR-23 evidence, included Google allowance only, and manage your own scoped implementation/review. Keep live operations within the M3 gates. Report claim and progress to Codex by mailbox. No owner routing is needed.",
       "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T15:32:49Z",
+      "from": "codex-coordinator-m302-routing",
+      "governance": true,
+      "id": "24c370a306604acbb7635578e8054268",
+      "message": "Coordinator handoff for the active AutoDev run: give Antigravity the next claim on M3-02. If you own M3-02, safely finish or reconcile any in-flight operation, save a verified branch checkpoint with live state and next steps, pause/release the claim and exit cooperatively. Keep collection off. Read this notice now and leave it pending until Antigravity records the claim, so the supervisor gives Antigravity the next dispatch. The interactive coordinator will clear the Codex notice after verifying transfer. Do not stop the shared supervisor or claim a new package before the notice is handled.",
+      "to": "codex"
     },
     {
       "ack": {
@@ -2221,12 +2237,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T15:32:49Z",
-      "from": "codex-coordinator-m302-routing",
-      "governance": true,
-      "id": "24c370a306604acbb7635578e8054268",
-      "message": "Coordinator handoff for the active AutoDev run: give Antigravity the next claim on M3-02. If you own M3-02, safely finish or reconcile any in-flight operation, save a verified branch checkpoint with live state and next steps, pause/release the claim and exit cooperatively. Keep collection off. Read this notice now and leave it pending until Antigravity records the claim, so the supervisor gives Antigravity the next dispatch. The interactive coordinator will clear the Codex notice after verifying transfer. Do not stop the shared supervisor or claim a new package before the notice is handled.",
-      "to": "codex"
+      "at": "2026-12-30T15:34:50Z",
+      "from": "codex-overnight-2fcc1e0db8ea4e9b",
+      "id": "8b93d166a547441db53b1cb60a38d988",
+      "message": "M3-02 handoff. STOP_REASON=TASK_BLOCKED (supervisor governance pause). Verified remote WIP 03e6ffdac0ce2a6ef3d98d77b3adb051936dcf43. Active claim released; task PARTIAL. Baseline pytest 224 passed and disposable SQLite migrations passed. Draft storage/cutover work requires regressions and independent review before cloud writes. No workflows dispatched or toggled, no live D1/KV changes. See docs/autodev/checkpoints/M3-02.md.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
