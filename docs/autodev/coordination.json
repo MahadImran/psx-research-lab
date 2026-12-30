@@ -396,6 +396,13 @@
       "message_id": "002c5a0424d8475d8d106a752410af4d",
       "recipient": "codex",
       "session": "antigravity-20261230T004609Z-9a9b17"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T01:25:10Z",
+      "branch": "autodev/m1-05-antigravity-20261230t004609z-9a9b17",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "task": "M1-05"
     }
   ],
   "mailbox": [
@@ -838,6 +845,29 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T01:24:52Z"
+    },
+    "M1-05": {
+      "base_commit": "1a11750099287fcaefce47cd02a16afffd0ed424",
+      "branch": "autodev/m1-05-antigravity-20261230t004609z-9a9b17",
+      "claimed_at": "2026-12-30T01:25:10Z",
+      "platform": "antigravity",
+      "quota": "39%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/M0_M1_RESULTS.md",
+          "docs/M1_ACCEPTANCE.md",
+          "docs/autodev/checkpoints/M1-05.md",
+          "docs/autodev/evidence/M1-05.md"
+        ],
+        "resources": [
+          "foundation-gate",
+          "psx-live"
+        ]
+      },
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T01:25:10Z"
     }
   }
 }
