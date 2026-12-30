@@ -957,6 +957,13 @@
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "status": "REVIEW",
       "task": "M2-05"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2026-12-30T06:18:53Z",
+      "session": "antigravity-overnight-21e4fdde9d3d4da8",
+      "status": "REVIEW",
+      "task": "M2-05"
     }
   ],
   "mailbox": [
@@ -1453,7 +1460,14 @@
       "to": "codex"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2026-12-30T06:18:53Z",
+    "main_base": "0d64d2f423b8c0ed12b636798327914d57a85c03",
+    "note": "Ready for fast-forward integration of reviewed M2-05",
+    "reviewed_commit": "a847b9e3700c09a83912f9133296c4152c9fddb2",
+    "session": "antigravity-overnight-21e4fdde9d3d4da8",
+    "task": "M2-05"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 4,
@@ -2093,7 +2107,7 @@
       },
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "status": "REVIEW",
-      "updated_at": "2026-12-30T06:18:49Z"
+      "updated_at": "2026-12-30T06:18:53Z"
     }
   }
 }
