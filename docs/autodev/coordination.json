@@ -1710,6 +1710,13 @@
       "message_id": "7d1dadd602594348989e58d6ca35791b",
       "recipient": "codex-recovery-lead",
       "session": "codex-inbox-7961b56499304f56"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T20:32:25Z",
+      "branch": "autodev/m3-02-antigravity-overnight-01d58144e2814b5d",
+      "session": "codex-overnight-82be8ee279b0488a",
+      "task": "M3-02"
     }
   ],
   "mailbox": [
@@ -3609,12 +3616,12 @@
         "commit": "ceb2921b8a864b75f8fc6439948027e7295696ff",
         "note": "Reviewed code 47d7aee PASS (atomic import rollback sentinel + regressions). pytest 226 pass, pnpm lint/typecheck/test/build pass. Actions 52783784250 provisioned Free D1/KV, applied 0001+0002, verified checksums/schema/LEGACY_GITHUB. Paused before merge lock on supervisor GOVERNANCE_PENDING."
       },
-      "claimed_at": "2026-12-30T15:36:16Z",
+      "claimed_at": "2026-12-30T20:32:25Z",
       "last_owner": "antigravity-overnight-6687aa5a650f4c1a",
       "pause_note": "STOP_REASON=TASK_BLOCKED (supervisor GOVERNANCE_PENDING pause at 15:44:39Z; pending inbox owner-early-history-20261230154435153-antigravity). Verified WIP ceb2921 (reviewed code 47d7aee PASS, Actions 52783784250 success). Scope reserved; no merge/DONE yet. Handle governance inbox then resume to review/merge M3-02.",
-      "platform": "antigravity",
-      "policy_revision": 5,
-      "quota": "46%",
+      "platform": "codex",
+      "policy_revision": 6,
+      "quota": "59%",
       "review": null,
       "scope": {
         "paths": [
@@ -3635,9 +3642,9 @@
         ]
       },
       "scope_rationale": "Uniquely named temporary operations workflow on a dedicated M3-02 ref for scoped hosted Free D1/KV verification using existing repository secrets. No existing workflow file or other task is edited.",
-      "session": null,
-      "status": "PARTIAL",
-      "updated_at": "2026-12-30T15:45:32Z"
+      "session": "codex-overnight-82be8ee279b0488a",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T20:32:25Z"
     }
   }
 }
