@@ -179,6 +179,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "REVIEW",
       "task": "M0-03"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-30T01:01:40Z",
+      "session": "antigravity-20261230T004609Z-9a9b17",
+      "status": "DONE",
+      "task": "M0-03"
     }
   ],
   "mailbox": [
@@ -240,14 +247,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T01:01:35Z",
-    "main_base": "00cb30595fbfe75ed7f6406fb5986c490236bf9f",
-    "note": "Integrating reviewed M0-03 commit 03e21e001035fb87f363dece068e4e23264c2b8e into main",
-    "reviewed_commit": "03e21e001035fb87f363dece068e4e23264c2b8e",
-    "session": "antigravity-20261230T004609Z-9a9b17",
-    "task": "M0-03"
-  },
+  "merge": null,
   "schema": 1,
   "tasks": {
     "M0-01": {
@@ -351,7 +351,11 @@
         "note": "M0-03 cost limits and ADRs independently verified (recovered Codex WIP)"
       },
       "claimed_at": "2026-12-30T01:01:23Z",
+      "completed_at": "2026-12-30T01:01:40Z",
+      "completed_by": "antigravity-20261230T004609Z-9a9b17",
+      "integration_evidence": "M0-03 merged to main and verified; evidence in docs/autodev/evidence/M0-03.md",
       "last_owner": "antigravity-20261230T004609Z-9a9b17",
+      "merged_commit": "03e21e001035fb87f363dece068e4e23264c2b8e",
       "pause_note": "Re-anchoring recovered M0-03 branch onto current main (00cb3059) without force-push",
       "platform": "antigravity",
       "quota": "79%",
@@ -375,9 +379,9 @@
           "cost-policy"
         ]
       },
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T01:01:35Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-30T01:01:40Z"
     }
   }
 }
