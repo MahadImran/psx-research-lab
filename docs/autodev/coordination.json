@@ -978,6 +978,13 @@
       "message_id": "fe47d186da89412baca0515cde8dbcf4",
       "recipient": "codex",
       "session": "antigravity-overnight-21e4fdde9d3d4da8"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T06:20:51Z",
+      "branch": "autodev/m2-06-antigravity-overnight-8f822533cffc41e3",
+      "session": "antigravity-overnight-8f822533cffc41e3",
+      "task": "M2-06"
     }
   ],
   "mailbox": [
@@ -2127,6 +2134,34 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T06:19:09Z"
+    },
+    "M2-06": {
+      "base_commit": "a847b9e3700c09a83912f9133296c4152c9fddb2",
+      "branch": "autodev/m2-06-antigravity-overnight-8f822533cffc41e3",
+      "claimed_at": "2026-12-30T06:20:51Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "69%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows/collector.yml",
+          "docs/autodev/checkpoints/M2-06.md",
+          "docs/autodev/evidence/M2-06.md",
+          "services/collector/src/collector/cli.py",
+          "services/collector/src/collector/healthchecks.py",
+          "services/collector/src/collector/pipeline.py",
+          "services/collector/tests/test_healthchecks.py",
+          "services/collector/tests/test_pipeline.py"
+        ],
+        "resources": [
+          "ci-workflows",
+          "pipeline-contract"
+        ]
+      },
+      "session": "antigravity-overnight-8f822533cffc41e3",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T06:20:51Z"
     }
   }
 }
