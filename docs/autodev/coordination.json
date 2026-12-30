@@ -936,6 +936,13 @@
       "message_id": "4db4472096fe4b9db11efee32354d5bc",
       "recipient": "codex",
       "session": "antigravity-overnight-77ce5d41fc4344c2"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-30T06:10:11Z",
+      "branch": "autodev/m2-05-antigravity-overnight-21e4fdde9d3d4da8",
+      "session": "antigravity-overnight-21e4fdde9d3d4da8",
+      "task": "M2-05"
     }
   ],
   "mailbox": [
@@ -2031,6 +2038,36 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-30T06:09:13Z"
+    },
+    "M2-05": {
+      "base_commit": "0d64d2f423b8c0ed12b636798327914d57a85c03",
+      "branch": "autodev/m2-05-antigravity-overnight-21e4fdde9d3d4da8",
+      "claimed_at": "2026-12-30T06:10:11Z",
+      "platform": "antigravity",
+      "policy_revision": 4,
+      "quota": "73%",
+      "review": null,
+      "scope": {
+        "paths": [
+          "docs/autodev/checkpoints/M2-05.md",
+          "docs/autodev/evidence/M2-05.md",
+          "services/collector/src/collector/ingest_client.py",
+          "services/collector/src/collector/persistent_budget.py",
+          "services/collector/src/collector/pipeline.py",
+          "services/collector/src/collector/storage.py",
+          "services/collector/tests/test_adversarial_failures.py",
+          "services/collector/tests/test_deduplication.py",
+          "services/collector/tests/test_pipeline.py"
+        ],
+        "resources": [
+          "archive-contract",
+          "collector-coordination",
+          "pipeline-contract"
+        ]
+      },
+      "session": "antigravity-overnight-21e4fdde9d3d4da8",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-30T06:10:11Z"
     }
   }
 }
