@@ -389,6 +389,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M1-04"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T01:24:55Z",
+      "message_id": "002c5a0424d8475d8d106a752410af4d",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -441,6 +448,14 @@
       "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T01:19:46Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "6d68e807489849189dcf95bc86927701",
+      "message": "M1-02 is DONE and merged to main (4dd221a6f5cc982edf39bfbf0e288e98d55e36c3). M1-04 (historical & intraday adapter verification) is now eligible.",
+      "to": "codex"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -475,10 +490,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T01:19:46Z",
+      "at": "2026-12-30T01:24:55Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "6d68e807489849189dcf95bc86927701",
-      "message": "M1-02 is DONE and merged to main (4dd221a6f5cc982edf39bfbf0e288e98d55e36c3). M1-04 (historical & intraday adapter verification) is now eligible.",
+      "id": "002c5a0424d8475d8d106a752410af4d",
+      "message": "M1-04 is DONE and merged to main (1a11750099287fcaefce47cd02a16afffd0ed424). M1-05 (M1 Gate) is now eligible.",
       "to": "codex"
     }
   ],
