@@ -943,6 +943,13 @@
       "branch": "autodev/m2-05-antigravity-overnight-21e4fdde9d3d4da8",
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "task": "M2-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-30T06:18:46Z",
+      "session": "antigravity-overnight-21e4fdde9d3d4da8",
+      "status": "IN_PROGRESS",
+      "task": "M2-05"
     }
   ],
   "mailbox": [
@@ -2042,10 +2049,16 @@
     "M2-05": {
       "base_commit": "0d64d2f423b8c0ed12b636798327914d57a85c03",
       "branch": "autodev/m2-05-antigravity-overnight-21e4fdde9d3d4da8",
+      "checkpoint": {
+        "at": "2026-12-30T06:18:46Z",
+        "branch": "autodev/m2-05-antigravity-overnight-21e4fdde9d3d4da8",
+        "commit": "a847b9e3700c09a83912f9133296c4152c9fddb2",
+        "note": "Independent semantic dedup, post-manifest atomic commit, and archive recovery implemented and verified; pytest 193 passed; reviewed code b30b0b5"
+      },
       "claimed_at": "2026-12-30T06:10:11Z",
       "platform": "antigravity",
       "policy_revision": 4,
-      "quota": "73%",
+      "quota": "70%",
       "review": null,
       "scope": {
         "paths": [
@@ -2067,7 +2080,7 @@
       },
       "session": "antigravity-overnight-21e4fdde9d3d4da8",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-30T06:10:11Z"
+      "updated_at": "2026-12-30T06:18:46Z"
     }
   }
 }
