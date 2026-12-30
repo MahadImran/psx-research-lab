@@ -784,6 +784,14 @@
       "platform": "codex",
       "revision": 2,
       "session": "codex-owner-policy"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-30T05:57:42Z",
+      "hold": false,
+      "platform": "codex",
+      "revision": 3,
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -1046,6 +1054,24 @@
       "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:57:39Z",
+      "decision_revision": 2,
+      "from": "codex-owner-policy",
+      "id": "ead6f383656d4e7c9e0ad51ef5a1c85a",
+      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-30T05:57:39Z",
+      "decision_revision": 2,
+      "from": "codex-owner-policy",
+      "id": "254d98f3fca3487abfba3886ebf9f6dd",
+      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
+      "to": "antigravity"
+    },
+    {
       "ack": {
         "at": "2026-12-30T05:36:53Z",
         "session": "codex-owner-policy"
@@ -1146,20 +1172,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:39Z",
-      "decision_revision": 2,
+      "at": "2026-12-30T05:57:42Z",
+      "decision_revision": 3,
       "from": "codex-owner-policy",
-      "id": "ead6f383656d4e7c9e0ad51ef5a1c85a",
-      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
+      "id": "a1155e43f7a549a99ebd6426cc2e9435",
+      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
       "to": "codex"
     },
     {
       "ack": null,
-      "at": "2026-12-30T05:57:39Z",
-      "decision_revision": 2,
+      "at": "2026-12-30T05:57:42Z",
+      "decision_revision": 3,
       "from": "codex-owner-policy",
-      "id": "254d98f3fca3487abfba3886ebf9f6dd",
-      "message": "Read the shared owner decision log and acknowledge revision 2 before new work.",
+      "id": "905517a23a594a328d41103c9fda8173",
+      "message": "Read the shared owner decision log and acknowledge revision 3 before new work.",
       "to": "antigravity"
     }
   ],
@@ -1189,10 +1215,20 @@
         "revision": 2,
         "session": "codex-owner-policy",
         "source": "owner-proportional-effort-20261230054054791-codex"
+      },
+      {
+        "at": "2026-12-30T05:57:42Z",
+        "hold": false,
+        "note": "Install and verify the authoritative repository skill and local release on the Mac. Clear stale launch paths. Each provider handles its own inbox and posts an observed response. A bounded verification pass must use Antigravity included quota only.",
+        "platform": "codex",
+        "resolves": null,
+        "revision": 3,
+        "session": "codex-owner-policy",
+        "source": "owner-skill-install-inbox-20261230054505741-codex"
       }
     ],
     "hold": false,
-    "revision": 2
+    "revision": 3
   },
   "schema": 1,
   "tasks": {
