@@ -205,6 +205,7 @@ export const IndexDataSchema = z
     high: z.number().finite().positive().nullable().optional(),
     low: z.number().finite().positive().nullable().optional(),
     volume: z.number().int().nonnegative(),
+    revision: z.number().int().nonnegative().default(0),
     tradingDate: TradingDateSchema,
     fetchedAtUtc: UtcIsoDatetimeSchema,
   })

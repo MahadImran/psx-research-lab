@@ -28,11 +28,33 @@ CREATE TABLE IF NOT EXISTS raw_ingestions (
     source TEXT NOT NULL,
     trading_date TEXT NOT NULL,
     sha256 TEXT NOT NULL,
+    content_sha256 TEXT, -- Server-computed SHA-256 over canonical batch contents
     archive_path TEXT,
-    status TEXT NOT NULL DEFAULT 'ACCEPTED', -- ACCEPTED, QUARANTINED, SUPERSEDED
+    status TEXT NOT NULL DEFAULT 'STAGING', -- STAGING, ACCEPTED, FAILED, QUARANTINED, SUPERSEDED
+    records_count INTEGER NOT NULL DEFAULT 0,
+    manifest_json TEXT, -- Serialized validated manifest for atomic accepted reads
+    fetched_at_utc TEXT NOT NULL,
+    accepted_at_utc TEXT,
+    publish_version INTEGER, -- Monotonic version assigned atomically on publication
+    created_at_utc TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_raw_ingestions_status_version
+ON raw_ingestions (status, publish_version DESC);
+
+-- 3b. Atomic Accepted Publication Pointer (Monotonic version history)
+CREATE TABLE IF NOT EXISTS data_publications (
+    publish_version INTEGER PRIMARY KEY AUTOINCREMENT,
+    ingestion_id TEXT NOT NULL UNIQUE,
+    manifest_json TEXT NOT NULL,
+    payload_sha256 TEXT NOT NULL,
+    content_sha256 TEXT,
+    trading_date TEXT NOT NULL,
+    source TEXT NOT NULL,
     records_count INTEGER NOT NULL DEFAULT 0,
     fetched_at_utc TEXT NOT NULL,
-    created_at_utc TEXT NOT NULL DEFAULT (datetime('now'))
+    published_at_utc TEXT NOT NULL,
+    FOREIGN KEY (ingestion_id) REFERENCES raw_ingestions (ingestion_id)
 );
 
 -- 4. Daily Bars (Immutable revisions, canonical identity: source + symbol + trading_date + revision)
@@ -49,15 +71,21 @@ CREATE TABLE IF NOT EXISTS daily_bars (
     is_quarantined INTEGER NOT NULL DEFAULT 0,
     quarantine_reason TEXT,
     data_grade TEXT NOT NULL DEFAULT 'GRADE_B',
+    row_hash TEXT, -- Per-bar canonical digest from bar.hash
     payload_sha256 TEXT NOT NULL,
+    ingestion_id TEXT, -- Owning ingestion batch (NULL only for legacy rows)
     fetched_at_utc TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1, -- Only latest accepted revision is active
+    is_active INTEGER NOT NULL DEFAULT 0, -- Only published accepted revision is active
     PRIMARY KEY (source, symbol, trading_date, revision),
-    FOREIGN KEY (symbol) REFERENCES symbols (symbol)
+    FOREIGN KEY (symbol) REFERENCES symbols (symbol),
+    FOREIGN KEY (ingestion_id) REFERENCES raw_ingestions (ingestion_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_daily_bars_lookup 
 ON daily_bars (symbol, trading_date, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_daily_bars_ingestion
+ON daily_bars (ingestion_id, is_active);
 
 -- 5. Market Snapshots (Board-wide quotes)
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -66,9 +94,17 @@ CREATE TABLE IF NOT EXISTS snapshots (
     trading_date TEXT NOT NULL,
     raw_sha256 TEXT NOT NULL,
     symbols_count INTEGER NOT NULL,
+    ingestion_id TEXT,
     fetched_at_utc TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1
+    is_active INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (ingestion_id) REFERENCES raw_ingestions (ingestion_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_snapshots_active
+ON snapshots (is_active, trading_date DESC, fetched_at_utc DESC);
+
+CREATE INDEX IF NOT EXISTS idx_snapshots_ingestion
+ON snapshots (ingestion_id, is_active);
 
 CREATE TABLE IF NOT EXISTS snapshot_observations (
     batch_id TEXT NOT NULL,
@@ -95,17 +131,28 @@ CREATE TABLE IF NOT EXISTS intraday_ticks (
     PRIMARY KEY (symbol, trading_date, sequence_id)
 );
 
--- 7. Indices
+-- 7. Indices (Immutable revisions with atomic staging/activation isolation)
 CREATE TABLE IF NOT EXISTS index_history (
     code TEXT NOT NULL,
     trading_date TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
     current_value REAL NOT NULL,
     change_value REAL NOT NULL,
     change_percent REAL NOT NULL,
     volume INTEGER NOT NULL,
+    payload_sha256 TEXT,
+    ingestion_id TEXT,
     fetched_at_utc TEXT NOT NULL,
-    PRIMARY KEY (code, trading_date)
+    is_active INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (code, trading_date, revision),
+    FOREIGN KEY (ingestion_id) REFERENCES raw_ingestions (ingestion_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_index_history_lookup
+ON index_history (code, trading_date, is_active);
+
+CREATE INDEX IF NOT EXISTS idx_index_history_ingestion
+ON index_history (ingestion_id, is_active);
 
 -- 8. Upstream Circuit Breaker & 24h Rolling Budget
 -- Shared persistently across all ephemeral GitHub runners and Cloudflare watchdog

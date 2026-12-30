@@ -136,12 +136,12 @@ export const IngestPayloadSchema = z
     const indexKeys = new Set<string>();
     for (let i = 0; i < payload.indices.length; i++) {
       const idx = payload.indices[i];
-      const key = `${idx.code}\0${idx.tradingDate}`;
+      const key = `${idx.code}\0${idx.tradingDate}\0${idx.revision}`;
       if (indexKeys.has(key)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['indices', i],
-          message: `Duplicate index key (${idx.code}, ${idx.tradingDate})`,
+          message: `Duplicate index key (${idx.code}, ${idx.tradingDate}, rev ${idx.revision})`,
         });
       }
       indexKeys.add(key);

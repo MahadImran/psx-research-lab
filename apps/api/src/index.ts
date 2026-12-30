@@ -16,6 +16,155 @@ import {
 
 const CONTENT_LENGTH_REGEX = /^\d+$/;
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+const LOOKUP_CHUNK_SIZE = 80;
+const STAGING_CHUNK_SIZE = 90;
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function compareCodeUnits(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+async function computeCanonicalBatchDigest(payload: {
+  manifest: Record<string, unknown>;
+  bars: Array<Record<string, unknown>>;
+  snapshot: Record<string, unknown> | null | undefined;
+  indices: Array<Record<string, unknown>>;
+}): Promise<string> {
+  const sortedBars = [...payload.bars].sort((a, b) => {
+    const ka = `${a.source}\0${a.symbol}\0${a.tradingDate}\0${String(a.revision).padStart(10, '0')}`;
+    const kb = `${b.source}\0${b.symbol}\0${b.tradingDate}\0${String(b.revision).padStart(10, '0')}`;
+    return compareCodeUnits(ka, kb);
+  });
+  const sortedIndices = [...payload.indices].sort((a, b) => {
+    const ka = `${a.code}\0${a.tradingDate}\0${String(a.revision ?? 0).padStart(10, '0')}`;
+    const kb = `${b.code}\0${b.tradingDate}\0${String(b.revision ?? 0).padStart(10, '0')}`;
+    return compareCodeUnits(ka, kb);
+  });
+  const normalizedSnapshot = payload.snapshot
+    ? {
+        ...payload.snapshot,
+        observations: [
+          ...((payload.snapshot.observations as Array<Record<string, unknown>>) || []),
+        ].sort((a, b) => compareCodeUnits(String(a.symbol), String(b.symbol))),
+      }
+    : null;
+
+  return sha256Hex(
+    stableStringify({
+      manifest: payload.manifest,
+      bars: sortedBars,
+      snapshot: normalizedSnapshot,
+      indices: sortedIndices,
+    })
+  );
+}
+
+interface AcceptedPublicationRow {
+  publish_version: number;
+  ingestion_id: string;
+  manifest_json: string;
+  payload_sha256: string;
+  content_sha256: string | null;
+  trading_date: string;
+  source: string;
+  records_count: number;
+  fetched_at_utc: string;
+  published_at_utc: string;
+}
+
+interface ExistingAcceptedIngestionRow {
+  ingestion_id: string;
+  source: string;
+  trading_date: string;
+  sha256: string;
+  content_sha256: string | null;
+  records_count: number;
+  fetched_at_utc: string;
+  accepted_at_utc: string | null;
+  publish_version: number | null;
+}
+
+async function getLatestAcceptedPublication(db: D1Database): Promise<AcceptedPublicationRow | null> {
+  const pub = await db
+    .prepare(
+      `SELECT publish_version, ingestion_id, manifest_json, payload_sha256, content_sha256,
+              trading_date, source, records_count, fetched_at_utc, published_at_utc
+       FROM data_publications
+       ORDER BY publish_version DESC
+       LIMIT 1`
+    )
+    .first<AcceptedPublicationRow>();
+
+  if (pub) return pub;
+
+  // Fallback for legacy pre-publication ACCEPTED rows only
+  const legacy = await db
+    .prepare(
+      `SELECT ingestion_id, source, trading_date, sha256, content_sha256, records_count,
+              fetched_at_utc, accepted_at_utc, publish_version
+       FROM raw_ingestions
+       WHERE status = 'ACCEPTED'
+       ORDER BY COALESCE(publish_version, 0) DESC, COALESCE(accepted_at_utc, created_at_utc) DESC, rowid DESC
+       LIMIT 1`
+    )
+    .first<ExistingAcceptedIngestionRow>();
+
+  if (!legacy) return null;
+
+  return {
+    publish_version: legacy.publish_version ?? 0,
+    ingestion_id: legacy.ingestion_id,
+    manifest_json: '',
+    payload_sha256: legacy.sha256,
+    content_sha256: legacy.content_sha256,
+    trading_date: legacy.trading_date,
+    source: legacy.source,
+    records_count: legacy.records_count,
+    fetched_at_utc: legacy.fetched_at_utc,
+    published_at_utc: legacy.accepted_at_utc ?? legacy.fetched_at_utc,
+  };
+}
+
+function formatActiveDataVersion(pub: AcceptedPublicationRow): string {
+  return pub.publish_version > 0 ? `${pub.trading_date}-v${pub.publish_version}` : pub.trading_date;
+}
+
+async function markIngestionFailed(db: D1Database, ingestionId: string): Promise<void> {
+  await db
+    .prepare("UPDATE raw_ingestions SET status = 'FAILED' WHERE ingestion_id = ? AND status = 'STAGING'")
+    .bind(ingestionId)
+    .run()
+    .catch(() => {});
+}
 
 async function readBodyWithByteLimit(
   req: Request,
@@ -124,11 +273,9 @@ app.get('/v1/health', async (c) => {
   }
 
   try {
-    const latestIngest = await c.env.DB
-      .prepare('SELECT ingestion_id, trading_date, fetched_at_utc, status FROM raw_ingestions ORDER BY created_at_utc DESC LIMIT 1')
-      .first<{ ingestion_id: string; trading_date: string; fetched_at_utc: string; status: string }>();
+    const latestAccepted = await getLatestAcceptedPublication(c.env.DB);
 
-    if (!latestIngest) {
+    if (!latestAccepted) {
       return c.json({
         status: 'NO_VERIFIED_DATA',
         marketStatus: 'UNKNOWN',
@@ -143,26 +290,26 @@ app.get('/v1/health', async (c) => {
       });
     }
 
-    const lastIngestDate = new Date(latestIngest.fetched_at_utc);
+    const lastIngestDate = new Date(latestAccepted.fetched_at_utc);
     const ageHours = (Date.now() - lastIngestDate.getTime()) / (1000 * 60 * 60);
     const isStale = ageHours > 24;
 
     const statusPayload = {
       status: isStale ? 'DEGRADED' : 'HEALTHY',
       marketStatus: 'ACTIVE',
-      lastSuccessfulIngestUtc: latestIngest.fetched_at_utc,
-      lastAttemptUtc: latestIngest.fetched_at_utc,
+      lastSuccessfulIngestUtc: latestAccepted.fetched_at_utc,
+      lastAttemptUtc: latestAccepted.fetched_at_utc,
       upstreamRequests24h: 2,
       remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H - 2,
       isCircuitBreakerTripped: false,
       cooldownUntilUtc: null,
-      activeDataVersion: latestIngest.trading_date,
+      activeDataVersion: formatActiveDataVersion(latestAccepted),
       staleBadge: isStale,
     };
 
     const parsed = HealthStatusSchema.safeParse(statusPayload);
     return c.json(parsed.success ? parsed.data : statusPayload);
-  } catch (err: any) {
+  } catch {
     return c.json({
       status: 'DEGRADED',
       marketStatus: 'UNKNOWN',
@@ -174,7 +321,7 @@ app.get('/v1/health', async (c) => {
       cooldownUntilUtc: null,
       activeDataVersion: 'ERROR',
       staleBadge: true,
-      error: 'Failed to query database health: ' + err.message,
+      error: 'Failed to query database health',
     }, 500);
   }
 });
@@ -189,27 +336,46 @@ app.get('/v1/data/status', (c) => {
 });
 
 app.get('/v1/data/manifest', async (c) => {
-  if (c.env?.KV) {
-    const cached = await c.env.KV.get('latest_manifest');
-    if (cached) {
-      return c.json(JSON.parse(cached));
-    }
-  }
-
+  // D1 is authoritative for accepted publication state (KV is non-authoritative cache only)
   if (c.env?.DB) {
-    const latest = await c.env.DB
-      .prepare('SELECT ingestion_id, source, trading_date, sha256, records_count, fetched_at_utc FROM raw_ingestions ORDER BY created_at_utc DESC LIMIT 1')
-      .first<{ ingestion_id: string; source: string; trading_date: string; sha256: string; records_count: number; fetched_at_utc: string }>();
-
+    const latest = await getLatestAcceptedPublication(c.env.DB);
     if (latest) {
+      let manifestVersion = '1.0.0';
+      if (latest.manifest_json) {
+        try {
+          const parsedManifest = JSON.parse(latest.manifest_json) as { manifestVersion?: string };
+          if (typeof parsedManifest.manifestVersion === 'string') {
+            manifestVersion = parsedManifest.manifestVersion;
+          }
+        } catch {
+          // Ignore malformed legacy manifest_json and serve authoritative columns
+        }
+      }
       return c.json({
-        manifestVersion: '1.0.0',
+        manifestVersion,
+        publishVersion: latest.publish_version,
+        activeDataVersion: formatActiveDataVersion(latest),
+        ingestionId: latest.ingestion_id,
         latestTradingDate: latest.trading_date,
         source: latest.source,
         recordsCount: latest.records_count,
-        payloadSha256: latest.sha256,
+        payloadSha256: latest.payload_sha256,
+        contentSha256: latest.content_sha256,
         fetchedAtUtc: latest.fetched_at_utc,
+        publishedAtUtc: latest.published_at_utc,
       });
+    }
+    return c.json({ status: 'NO_VERIFIED_DATA', message: 'No manifest has been ingested.' }, 404);
+  }
+
+  if (c.env?.KV) {
+    const cached = await c.env.KV.get('latest_manifest');
+    if (cached) {
+      try {
+        return c.json(JSON.parse(cached));
+      } catch {
+        return c.json({ status: 'NO_VERIFIED_DATA', message: 'Cached manifest is invalid.' }, 404);
+      }
     }
   }
 
@@ -246,7 +412,9 @@ app.get('/v1/market/latest', async (c) => {
   }
 
   const snapshot = await c.env.DB
-    .prepare('SELECT batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc FROM snapshots WHERE is_active = 1 ORDER BY trading_date DESC LIMIT 1')
+    .prepare(
+      'SELECT batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc FROM snapshots WHERE is_active = 1 ORDER BY trading_date DESC, fetched_at_utc DESC, rowid DESC LIMIT 1'
+    )
     .first<{ batch_id: string; source: string; trading_date: string; raw_sha256: string; symbols_count: number; fetched_at_utc: string }>();
 
   if (!snapshot) {
@@ -293,7 +461,7 @@ app.get('/v1/stocks/:ticker/history', async (c) => {
     params.push(toDate);
   }
 
-  query += ' ORDER BY trading_date ASC';
+  query += ' ORDER BY trading_date ASC, revision DESC';
 
   const bars = await c.env.DB
     .prepare(query)
@@ -314,7 +482,9 @@ app.get('/v1/indices/:code', async (c) => {
   }
 
   const idx = await c.env.DB
-    .prepare('SELECT code, trading_date, current_value, change_value, change_percent, volume, fetched_at_utc FROM index_history WHERE code = ? ORDER BY trading_date DESC LIMIT 1')
+    .prepare(
+      'SELECT code, trading_date, revision, current_value, change_value, change_percent, volume, fetched_at_utc FROM index_history WHERE code = ? AND is_active = 1 ORDER BY trading_date DESC, revision DESC LIMIT 1'
+    )
     .bind(code)
     .first();
 
@@ -456,28 +626,43 @@ app.post('/v1/admin/ingest', async (c) => {
 
   const db = c.env.DB;
   const expectedRecordsCount = bars.length + (snapshot?.observations.length || 0) + indices.length;
+  const manifestJson = JSON.stringify(manifest);
+  const contentSha256 = await computeCanonicalBatchDigest({
+    manifest: manifest as unknown as Record<string, unknown>,
+    bars: bars as unknown as Array<Record<string, unknown>>,
+    snapshot: (snapshot ?? null) as unknown as Record<string, unknown> | null,
+    indices: indices as unknown as Array<Record<string, unknown>>,
+  });
+
+  let ownsStagingClaim = false;
 
   try {
     // 8. Idempotency & Batch Identity Conflict Check
     const existingIngest = await db
       .prepare(
-        'SELECT status, sha256, source, trading_date, records_count FROM raw_ingestions WHERE ingestion_id = ?'
+        'SELECT status, sha256, content_sha256, source, trading_date, records_count, publish_version FROM raw_ingestions WHERE ingestion_id = ?'
       )
       .bind(collectorRunId)
       .first<{
         status: string;
         sha256: string;
+        content_sha256: string | null;
         source: string;
         trading_date: string;
         records_count: number;
+        publish_version: number | null;
       }>();
 
     if (existingIngest) {
+      const contentMatches =
+        existingIngest.content_sha256 === null ||
+        existingIngest.content_sha256.toLowerCase() === contentSha256;
       const identityMatches =
         existingIngest.sha256.toLowerCase() === manifest.payloadSha256.toLowerCase() &&
         existingIngest.source === manifest.source &&
         existingIngest.trading_date === manifest.tradingDate &&
-        existingIngest.records_count === expectedRecordsCount;
+        existingIngest.records_count === expectedRecordsCount &&
+        contentMatches;
 
       if (!identityMatches) {
         return c.json(
@@ -495,6 +680,7 @@ app.post('/v1/admin/ingest', async (c) => {
           status: 'ACCEPTED',
           idempotent: true,
           batchId: collectorRunId,
+          publishVersion: existingIngest.publish_version,
           message: 'Ingestion already committed and verified (idempotent)',
           processedBars: bars.length,
           processedSnapshotObservations: snapshot?.observations.length || 0,
@@ -514,60 +700,362 @@ app.post('/v1/admin/ingest', async (c) => {
       }
     }
 
-    const stagingStatements: D1PreparedStatement[] = [];
-
-    // 1. Audit Staging Record: Never overwrite a conflicting or active row
+    // 9. Atomically claim STAGING ownership of collectorRunId before touching any data table
     if (existingIngest) {
-      stagingStatements.push(
+      const claimRes = await db
+        .prepare(
+          `UPDATE raw_ingestions
+           SET status = 'STAGING',
+               archive_path = ?,
+               fetched_at_utc = ?,
+               content_sha256 = ?,
+               manifest_json = ?
+           WHERE ingestion_id = ?
+             AND lower(sha256) = ?
+             AND source = ?
+             AND trading_date = ?
+             AND records_count = ?
+             AND status = 'FAILED'
+             AND (content_sha256 IS NULL OR lower(content_sha256) = ?)`
+        )
+        .bind(
+          manifest.archivePath || null,
+          manifest.generatedAtUtc,
+          contentSha256,
+          manifestJson,
+          collectorRunId,
+          manifest.payloadSha256,
+          manifest.source,
+          manifest.tradingDate,
+          expectedRecordsCount,
+          contentSha256
+        )
+        .run();
+
+      if ((claimRes.meta?.changes ?? 0) !== 1) {
+        return c.json(
+          {
+            error: 'Conflict',
+            reason: 'Concurrent retry conflict for collectorRunId',
+            batchId: collectorRunId,
+          },
+          409
+        );
+      }
+      ownsStagingClaim = true;
+
+      // Clear ONLY this failed run's own inactive staging rows in FK-safe order before re-staging
+      await db.batch([
         db
           .prepare(
-            `UPDATE raw_ingestions SET status = 'STAGING', archive_path = ?, fetched_at_utc = ?
-             WHERE ingestion_id = ? AND lower(sha256) = ? AND status = 'FAILED'`
+            `DELETE FROM snapshot_observations
+             WHERE batch_id IN (SELECT batch_id FROM snapshots WHERE ingestion_id = ? AND is_active = 0)`
           )
-          .bind(manifest.archivePath || null, manifest.generatedAtUtc, collectorRunId, manifest.payloadSha256)
-      );
-    } else {
-      stagingStatements.push(
+          .bind(collectorRunId),
         db
+          .prepare(`DELETE FROM snapshots WHERE ingestion_id = ? AND is_active = 0`)
+          .bind(collectorRunId),
+        db
+          .prepare(`DELETE FROM daily_bars WHERE ingestion_id = ? AND is_active = 0`)
+          .bind(collectorRunId),
+        db
+          .prepare(`DELETE FROM index_history WHERE ingestion_id = ? AND is_active = 0`)
+          .bind(collectorRunId),
+      ]);
+    } else {
+      try {
+        await db
           .prepare(
-            `INSERT INTO raw_ingestions (ingestion_id, source, trading_date, sha256, archive_path, status, records_count, fetched_at_utc)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO raw_ingestions (ingestion_id, source, trading_date, sha256, content_sha256, archive_path, status, records_count, manifest_json, fetched_at_utc)
+             VALUES (?, ?, ?, ?, ?, ?, 'STAGING', ?, ?, ?)`
           )
           .bind(
             collectorRunId,
             manifest.source,
             manifest.tradingDate,
             manifest.payloadSha256,
+            contentSha256,
             manifest.archivePath || null,
-            'STAGING',
             expectedRecordsCount,
+            manifestJson,
             manifest.generatedAtUtc
           )
-      );
+          .run();
+        ownsStagingClaim = true;
+      } catch (insertErr: any) {
+        const errMsg = String(insertErr?.message || '');
+        if (errMsg.includes('UNIQUE') || errMsg.includes('PRIMARY KEY')) {
+          return c.json(
+            {
+              error: 'Conflict',
+              reason: 'Concurrent ingestion conflict for collectorRunId',
+              batchId: collectorRunId,
+            },
+            409
+          );
+        }
+        throw insertErr;
+      }
     }
 
-    // Ensure referenced symbols exist to satisfy daily_bars FOREIGN KEY without weakening constraints
+    // 10. Detect row-level conflicts against existing immutable rows (NO destructive INSERT OR REPLACE)
+    // Daily bars: group lookups by (source, tradingDate) in chunks of LOOKUP_CHUNK_SIZE
+    const barsToInsert: typeof bars = [];
+    if (bars.length > 0) {
+      type ExistingBarRow = {
+        source: string;
+        symbol: string;
+        trading_date: string;
+        revision: number;
+        open: number;
+        high: number | null;
+        low: number | null;
+        close: number;
+        volume: number;
+        is_quarantined: number;
+        quarantine_reason: string | null;
+        data_grade: string;
+        row_hash: string | null;
+        is_active: number;
+      };
+      const existingBarMap = new Map<string, ExistingBarRow>();
+      const barGroups = new Map<string, { source: string; tradingDate: string; symbols: Set<string> }>();
+      for (const bar of bars) {
+        const gKey = `${bar.source}\0${bar.tradingDate}`;
+        let group = barGroups.get(gKey);
+        if (!group) {
+          group = { source: bar.source, tradingDate: bar.tradingDate, symbols: new Set() };
+          barGroups.set(gKey, group);
+        }
+        group.symbols.add(bar.symbol);
+      }
+      for (const group of barGroups.values()) {
+        for (const symChunk of chunkArray(Array.from(group.symbols), LOOKUP_CHUNK_SIZE)) {
+          const placeholders = symChunk.map(() => '?').join(',');
+          const res = await db
+            .prepare(
+              `SELECT source, symbol, trading_date, revision, open, high, low, close, volume,
+                      is_quarantined, quarantine_reason, data_grade, row_hash, is_active
+               FROM daily_bars
+               WHERE source = ? AND trading_date = ? AND symbol IN (${placeholders})`
+            )
+            .bind(group.source, group.tradingDate, ...symChunk)
+            .all<ExistingBarRow>();
+          for (const row of res.results || []) {
+            existingBarMap.set(`${row.source}\0${row.symbol}\0${row.trading_date}\0${row.revision}`, row);
+          }
+        }
+      }
+
+      for (const bar of bars) {
+        const key = `${bar.source}\0${bar.symbol}\0${bar.tradingDate}\0${bar.revision}`;
+        const existing = existingBarMap.get(key);
+        if (!existing) {
+          barsToInsert.push(bar);
+          continue;
+        }
+        const identicalActive =
+          existing.is_active === 1 &&
+          existing.open === bar.open &&
+          (existing.high ?? null) === (bar.high ?? null) &&
+          (existing.low ?? null) === (bar.low ?? null) &&
+          existing.close === bar.close &&
+          existing.volume === bar.volume &&
+          existing.is_quarantined === (bar.isQuarantined ? 1 : 0) &&
+          (existing.quarantine_reason ?? null) === (bar.quarantineReason ?? null) &&
+          existing.data_grade === (bar.dataGrade || 'GRADE_B') &&
+          existing.row_hash !== null &&
+          existing.row_hash.toLowerCase() === bar.hash.toLowerCase();
+
+        if (!identicalActive) {
+          await markIngestionFailed(db, collectorRunId);
+          return c.json(
+            {
+              error: 'Conflict',
+              reason: `Conflicting or non-active daily bar already exists for (${bar.source}, ${bar.symbol}, ${bar.tradingDate}, rev ${bar.revision})`,
+              batchId: collectorRunId,
+            },
+            409
+          );
+        }
+      }
+    }
+
+    // Indices: group lookups by tradingDate in chunks of LOOKUP_CHUNK_SIZE
+    const indicesToInsert: typeof indices = [];
+    if (indices.length > 0) {
+      type ExistingIndexRow = {
+        code: string;
+        trading_date: string;
+        revision: number;
+        current_value: number;
+        change_value: number;
+        change_percent: number;
+        volume: number;
+        is_active: number;
+      };
+      const existingIndexMap = new Map<string, ExistingIndexRow>();
+      const idxGroups = new Map<string, Set<string>>();
+      for (const idx of indices) {
+        let codes = idxGroups.get(idx.tradingDate);
+        if (!codes) {
+          codes = new Set();
+          idxGroups.set(idx.tradingDate, codes);
+        }
+        codes.add(idx.code);
+      }
+      for (const [tradingDate, codes] of idxGroups.entries()) {
+        for (const codeChunk of chunkArray(Array.from(codes), LOOKUP_CHUNK_SIZE)) {
+          const placeholders = codeChunk.map(() => '?').join(',');
+          const res = await db
+            .prepare(
+              `SELECT code, trading_date, revision, current_value, change_value, change_percent, volume, is_active
+               FROM index_history
+               WHERE trading_date = ? AND code IN (${placeholders})`
+            )
+            .bind(tradingDate, ...codeChunk)
+            .all<ExistingIndexRow>();
+          for (const row of res.results || []) {
+            existingIndexMap.set(`${row.code}\0${row.trading_date}\0${row.revision}`, row);
+          }
+        }
+      }
+
+      for (const idx of indices) {
+        const rev = idx.revision ?? 0;
+        const key = `${idx.code}\0${idx.tradingDate}\0${rev}`;
+        const existing = existingIndexMap.get(key);
+        if (!existing) {
+          indicesToInsert.push(idx);
+          continue;
+        }
+        const identicalActive =
+          existing.is_active === 1 &&
+          existing.current_value === idx.current &&
+          existing.change_value === idx.change &&
+          existing.change_percent === idx.changePercent &&
+          existing.volume === idx.volume;
+
+        if (!identicalActive) {
+          await markIngestionFailed(db, collectorRunId);
+          return c.json(
+            {
+              error: 'Conflict',
+              reason: `Conflicting or non-active index row already exists for (${idx.code}, ${idx.tradingDate}, rev ${rev})`,
+              batchId: collectorRunId,
+            },
+            409
+          );
+        }
+      }
+    }
+
+    // Snapshot: check existing batch_id before staging
+    let insertSnapshot = false;
+    if (snapshot) {
+      const existingSnap = await db
+        .prepare(
+          `SELECT batch_id, source, trading_date, raw_sha256, symbols_count, is_active
+           FROM snapshots WHERE batch_id = ?`
+        )
+        .bind(snapshot.batchId)
+        .first<{
+          batch_id: string;
+          source: string;
+          trading_date: string;
+          raw_sha256: string;
+          symbols_count: number;
+          is_active: number;
+        }>();
+
+      if (!existingSnap) {
+        insertSnapshot = true;
+      } else {
+        let identicalSnap =
+          existingSnap.is_active === 1 &&
+          existingSnap.source === snapshot.source &&
+          existingSnap.trading_date === snapshot.tradingDate &&
+          existingSnap.raw_sha256.toLowerCase() === snapshot.rawSha256.toLowerCase() &&
+          existingSnap.symbols_count === snapshot.totalSymbols;
+
+        if (identicalSnap) {
+          const existingObs = await db
+            .prepare(
+              `SELECT symbol, current_price, change_value, change_percent, volume, high, low
+               FROM snapshot_observations WHERE batch_id = ? ORDER BY symbol ASC`
+            )
+            .bind(snapshot.batchId)
+            .all<{
+              symbol: string;
+              current_price: number;
+              change_value: number;
+              change_percent: number;
+              volume: number;
+              high: number | null;
+              low: number | null;
+            }>();
+          const obsRows = existingObs.results || [];
+          const existingObsBySymbol = new Map(obsRows.map((row) => [row.symbol, row]));
+          if (obsRows.length !== snapshot.observations.length) {
+            identicalSnap = false;
+          } else {
+            for (const inc of snapshot.observations) {
+              const r = existingObsBySymbol.get(inc.symbol);
+              if (
+                !r ||
+                r.current_price !== inc.current ||
+                r.change_value !== inc.change ||
+                r.change_percent !== inc.changePercent ||
+                r.volume !== inc.volume ||
+                (r.high ?? null) !== (inc.high ?? null) ||
+                (r.low ?? null) !== (inc.low ?? null)
+              ) {
+                identicalSnap = false;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!identicalSnap) {
+          await markIngestionFailed(db, collectorRunId);
+          return c.json(
+            {
+              error: 'Conflict',
+              reason: `Conflicting or non-active snapshot already exists for batchId ${snapshot.batchId}`,
+              batchId: collectorRunId,
+            },
+            409
+          );
+        }
+      }
+    }
+
+    // 11. Build Staging Statements (strictly INSERT, never INSERT OR REPLACE; everything is_active = 0)
+    const stagingStatements: D1PreparedStatement[] = [];
+
+    // Ensure referenced symbols exist with is_active = 0 so failed runs never leak symbols
     const seenSymbols = new Set<string>();
-    for (const bar of bars) {
+    for (const bar of barsToInsert) {
       if (seenSymbols.has(bar.symbol)) continue;
       seenSymbols.add(bar.symbol);
       stagingStatements.push(
         db
           .prepare(
             `INSERT OR IGNORE INTO symbols (symbol, name, is_index, is_active, first_seen_date, last_seen_date)
-             VALUES (?, ?, 0, 1, ?, ?)`
+             VALUES (?, ?, 0, 0, ?, ?)`
           )
           .bind(bar.symbol, bar.symbol, bar.tradingDate, bar.tradingDate)
       );
     }
 
-    // 2. Stage daily bars with is_active = 0 (unverified until whole transaction completes)
-    for (const bar of bars) {
+    // Stage daily bars with is_active = 0 and owning ingestion_id + row_hash
+    for (const bar of barsToInsert) {
       stagingStatements.push(
         db
           .prepare(
-            `INSERT OR REPLACE INTO daily_bars (source, symbol, trading_date, revision, open, high, low, close, volume, is_quarantined, quarantine_reason, data_grade, payload_sha256, fetched_at_utc, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+            `INSERT INTO daily_bars (source, symbol, trading_date, revision, open, high, low, close, volume, is_quarantined, quarantine_reason, data_grade, row_hash, payload_sha256, ingestion_id, fetched_at_utc, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
           )
           .bind(
             bar.source,
@@ -582,19 +1070,21 @@ app.post('/v1/admin/ingest', async (c) => {
             bar.isQuarantined ? 1 : 0,
             bar.quarantineReason || null,
             bar.dataGrade || 'GRADE_B',
+            bar.hash,
             manifest.payloadSha256,
+            collectorRunId,
             bar.fetchedAtUtc
           )
       );
     }
 
-    // 3. Stage snapshot observations with is_active = 0
-    if (snapshot) {
+    // Stage snapshot and observations with is_active = 0 and owning ingestion_id
+    if (snapshot && insertSnapshot) {
       stagingStatements.push(
         db
           .prepare(
-            `INSERT OR REPLACE INTO snapshots (batch_id, source, trading_date, raw_sha256, symbols_count, fetched_at_utc, is_active)
-             VALUES (?, ?, ?, ?, ?, ?, 0)`
+            `INSERT INTO snapshots (batch_id, source, trading_date, raw_sha256, symbols_count, ingestion_id, fetched_at_utc, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 0)`
           )
           .bind(
             snapshot.batchId,
@@ -602,6 +1092,7 @@ app.post('/v1/admin/ingest', async (c) => {
             snapshot.tradingDate,
             snapshot.rawSha256,
             snapshot.totalSymbols,
+            collectorRunId,
             snapshot.fetchedAtUtc
           )
       );
@@ -610,7 +1101,7 @@ app.post('/v1/admin/ingest', async (c) => {
         stagingStatements.push(
           db
             .prepare(
-              `INSERT OR REPLACE INTO snapshot_observations (batch_id, symbol, current_price, change_value, change_percent, volume, high, low)
+              `INSERT INTO snapshot_observations (batch_id, symbol, current_price, change_value, change_percent, volume, high, low)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
@@ -627,108 +1118,254 @@ app.post('/v1/admin/ingest', async (c) => {
       }
     }
 
-    // 4. Upsert index history
-    for (const idx of indices) {
+    // Stage index history with is_active = 0 and owning ingestion_id + revision
+    for (const idx of indicesToInsert) {
       stagingStatements.push(
         db
           .prepare(
-            `INSERT OR REPLACE INTO index_history (code, trading_date, current_value, change_value, change_percent, volume, fetched_at_utc)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO index_history (code, trading_date, revision, current_value, change_value, change_percent, volume, payload_sha256, ingestion_id, fetched_at_utc, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
           )
           .bind(
             idx.code,
             idx.tradingDate,
+            idx.revision ?? 0,
             idx.current,
             idx.change,
             idx.changePercent,
             idx.volume,
+            manifest.payloadSha256,
+            collectorRunId,
             idx.fetchedAtUtc
           )
       );
     }
 
-    // 5. Multi-Batch Staging Execution: Fail closed if ANY statement in any batch fails
-    try {
-      const chunkSize = 90;
-      for (let i = 0; i < stagingStatements.length; i += chunkSize) {
-        await db.batch(stagingStatements.slice(i, i + chunkSize));
-      }
-    } catch (batchErr: any) {
-      const errMsg = String(batchErr?.message || '');
-      if (errMsg.includes('UNIQUE') || errMsg.includes('PRIMARY KEY')) {
+    // 12. Multi-Batch Staging Execution: Fail closed if ANY statement in any batch fails
+    if (stagingStatements.length > 0) {
+      try {
+        for (const chunk of chunkArray(stagingStatements, STAGING_CHUNK_SIZE)) {
+          await db.batch(chunk);
+        }
+      } catch (batchErr: any) {
+        await markIngestionFailed(db, collectorRunId);
+        const errMsg = String(batchErr?.message || '');
+        if (errMsg.includes('UNIQUE') || errMsg.includes('PRIMARY KEY')) {
+          return c.json(
+            {
+              error: 'Conflict',
+              reason: 'Concurrent row conflict during staging; existing records preserved',
+              batchId: collectorRunId,
+            },
+            409
+          );
+        }
+
         return c.json(
           {
-            error: 'Conflict',
-            reason: 'Concurrent ingestion conflict for collectorRunId',
-            batchId: collectorRunId,
+            error: 'Persistence Error',
+            reason: 'Database staging batch failed (all records held in unverified state)',
           },
-          409
+          500
         );
       }
+    }
 
-      // Mark ingestion failed so incomplete data is never published
-      await db
-        .prepare("UPDATE raw_ingestions SET status = 'FAILED' WHERE ingestion_id = ? AND status = 'STAGING'")
-        .bind(collectorRunId)
-        .run()
-        .catch(() => {});
+    // 13. Atomic Publication Phase: single db.batch guarded by NOT NULL subquery on data_publications
+    const publishedAtUtc = new Date().toISOString();
+    const expectedNewBars = barsToInsert.length;
+    const expectedNewSnapshots = snapshot && insertSnapshot ? 1 : 0;
+    const expectedNewSnapshotObs = snapshot && insertSnapshot ? snapshot.observations.length : 0;
+    const expectedNewIndices = indicesToInsert.length;
 
-      return c.json(
-        {
-          error: 'Persistence Error',
-          reason: 'Database staging batch failed (all records held in unverified state)',
-        },
-        500
+    const publishStatements: D1PreparedStatement[] = [
+      // Guarded publication insert: rolls back ENTIRE batch if status != STAGING, digest mismatches, or staged counts differ
+      db
+        .prepare(
+          `INSERT INTO data_publications (
+             ingestion_id, manifest_json, payload_sha256, content_sha256,
+             trading_date, source, records_count, fetched_at_utc, published_at_utc
+           ) VALUES (
+             (SELECT r.ingestion_id
+              FROM raw_ingestions r
+              WHERE r.ingestion_id = ?
+                AND r.status = 'STAGING'
+                AND lower(r.sha256) = ?
+                AND lower(COALESCE(r.content_sha256, '')) = ?
+                AND (SELECT COUNT(*) FROM daily_bars b WHERE b.ingestion_id = r.ingestion_id AND b.is_active = 0) = ?
+                AND (SELECT COUNT(*) FROM snapshots s WHERE s.ingestion_id = r.ingestion_id AND s.is_active = 0) = ?
+                AND (SELECT COUNT(*) FROM snapshot_observations o INNER JOIN snapshots s ON s.batch_id = o.batch_id WHERE s.ingestion_id = r.ingestion_id AND s.is_active = 0) = ?
+                AND (SELECT COUNT(*) FROM index_history i WHERE i.ingestion_id = r.ingestion_id AND i.is_active = 0) = ?),
+             ?, ?, ?, ?, ?, ?, ?, ?
+           )`
+        )
+        .bind(
+          collectorRunId,
+          manifest.payloadSha256,
+          contentSha256,
+          expectedNewBars,
+          expectedNewSnapshots,
+          expectedNewSnapshotObs,
+          expectedNewIndices,
+          manifestJson,
+          manifest.payloadSha256,
+          contentSha256,
+          manifest.tradingDate,
+          manifest.source,
+          expectedRecordsCount,
+          manifest.generatedAtUtc,
+          publishedAtUtc
+        ),
+      // Activate newly staged symbols referenced by THIS ingestion's staged bars
+      db
+        .prepare(
+          `UPDATE symbols
+           SET is_active = 1
+           WHERE is_active = 0
+             AND symbol IN (SELECT DISTINCT symbol FROM daily_bars WHERE ingestion_id = ? AND is_active = 0)`
+        )
+        .bind(collectorRunId),
+      // Supersede lower active daily_bars revisions ONLY when this ingestion publishes a strictly higher revision
+      db
+        .prepare(
+          `UPDATE daily_bars
+           SET is_active = 0
+           WHERE is_active = 1
+             AND daily_bars.ingestion_id IS NOT ?
+             AND EXISTS (
+               SELECT 1 FROM daily_bars staged
+               WHERE staged.ingestion_id = ?
+                 AND staged.is_active = 0
+                 AND staged.source = daily_bars.source
+                 AND staged.symbol = daily_bars.symbol
+                 AND staged.trading_date = daily_bars.trading_date
+                 AND staged.revision > daily_bars.revision
+             )`
+        )
+        .bind(collectorRunId, collectorRunId),
+      // Activate ONLY this ingestion's staged daily_bars where no higher active/staged revision supersedes them
+      db
+        .prepare(
+          `UPDATE daily_bars
+           SET is_active = 1
+           WHERE ingestion_id = ?
+             AND is_active = 0
+             AND NOT EXISTS (
+               SELECT 1 FROM daily_bars newer
+               WHERE newer.source = daily_bars.source
+                 AND newer.symbol = daily_bars.symbol
+                 AND newer.trading_date = daily_bars.trading_date
+                 AND (newer.is_active = 1 OR newer.ingestion_id = daily_bars.ingestion_id)
+                 AND newer.revision > daily_bars.revision
+             )`
+        )
+        .bind(collectorRunId),
+      // Supersede lower active index_history revisions ONLY when this ingestion publishes a strictly higher revision
+      db
+        .prepare(
+          `UPDATE index_history
+           SET is_active = 0
+           WHERE is_active = 1
+             AND index_history.ingestion_id IS NOT ?
+             AND EXISTS (
+               SELECT 1 FROM index_history staged
+               WHERE staged.ingestion_id = ?
+                 AND staged.is_active = 0
+                 AND staged.code = index_history.code
+                 AND staged.trading_date = index_history.trading_date
+                 AND staged.revision > index_history.revision
+             )`
+        )
+        .bind(collectorRunId, collectorRunId),
+      // Activate ONLY this ingestion's staged index_history where no higher active/staged revision supersedes them
+      db
+        .prepare(
+          `UPDATE index_history
+           SET is_active = 1
+           WHERE ingestion_id = ?
+             AND is_active = 0
+             AND NOT EXISTS (
+               SELECT 1 FROM index_history newer
+               WHERE newer.code = index_history.code
+                 AND newer.trading_date = index_history.trading_date
+                 AND (newer.is_active = 1 OR newer.ingestion_id = index_history.ingestion_id)
+                 AND newer.revision > index_history.revision
+             )`
+        )
+        .bind(collectorRunId),
+    ];
+
+    if (snapshot && insertSnapshot) {
+      publishStatements.push(
+        db
+          .prepare(`UPDATE snapshots SET is_active = 1 WHERE ingestion_id = ? AND batch_id = ? AND is_active = 0`)
+          .bind(collectorRunId, snapshot.batchId)
       );
     }
 
-    // 6. Publication Phase: Atomically activate staged data and mark ingestion ACCEPTED
+    publishStatements.push(
+      db
+        .prepare(
+          `UPDATE raw_ingestions
+           SET status = 'ACCEPTED',
+               accepted_at_utc = ?,
+               publish_version = (SELECT publish_version FROM data_publications WHERE ingestion_id = ?)
+           WHERE ingestion_id = ? AND status = 'STAGING'`
+        )
+        .bind(publishedAtUtc, collectorRunId, collectorRunId)
+    );
+
     try {
-      const publishStatements: D1PreparedStatement[] = [
-        // Activate daily bars staged for this ingestion
-        db
-          .prepare(`UPDATE daily_bars SET is_active = 1 WHERE payload_sha256 = ? AND is_active = 0`)
-          .bind(manifest.payloadSha256),
-        // Mark raw ingestion ACCEPTED
-        db
-          .prepare(`UPDATE raw_ingestions SET status = 'ACCEPTED' WHERE ingestion_id = ?`)
-          .bind(collectorRunId),
-      ];
-
-      if (snapshot) {
-        publishStatements.push(
-          db
-            .prepare(`UPDATE snapshots SET is_active = 1 WHERE batch_id = ? AND is_active = 0`)
-            .bind(snapshot.batchId)
-        );
-      }
-
       await db.batch(publishStatements);
     } catch {
+      await markIngestionFailed(db, collectorRunId);
       return c.json(
         {
           error: 'Publication Error',
-          reason: 'Staging succeeded but atomic publication failed',
+          reason: 'Staging succeeded but atomic publication failed; previous active state preserved',
         },
         500
       );
     }
 
-    // 7. Cache manifest in KV only after atomic publication completes
+    const pubRow = await db
+      .prepare('SELECT publish_version FROM data_publications WHERE ingestion_id = ?')
+      .bind(collectorRunId)
+      .first<{ publish_version: number }>();
+    const publishVersion = pubRow?.publish_version ?? null;
+
+    // 14. Best-effort KV cache update AFTER D1 commit (never fails an accepted ingestion)
     if (c.env?.KV) {
-      await c.env.KV.put('latest_manifest', JSON.stringify(manifest));
-      await c.env.KV.put('last_ingest_utc', new Date().toISOString());
+      try {
+        await c.env.KV.put(
+          'latest_manifest',
+          JSON.stringify({
+            ...manifest,
+            publishVersion,
+            ingestionId: collectorRunId,
+            contentSha256,
+            publishedAtUtc,
+          })
+        );
+        await c.env.KV.put('last_ingest_utc', publishedAtUtc);
+      } catch {
+        // Non-fatal: D1 is the authoritative source of truth
+      }
     }
 
     return c.json({
       status: 'ACCEPTED',
       batchId: collectorRunId,
+      publishVersion,
       processedBars: bars.length,
       processedSnapshotObservations: snapshot?.observations.length || 0,
       processedIndices: indices.length,
-      receivedAtUtc: new Date().toISOString(),
+      receivedAtUtc: publishedAtUtc,
     });
   } catch {
+    if (ownsStagingClaim) {
+      await markIngestionFailed(db, collectorRunId);
+    }
     return c.json({ error: 'Persistence Error', reason: 'Unexpected ingestion persistence error' }, 500);
   }
 });
