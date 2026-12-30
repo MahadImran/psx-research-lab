@@ -564,6 +564,13 @@
       "session": "codex-20261230T020135Z-cli",
       "status": "DONE",
       "task": "M2-03"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T02:10:35Z",
+      "message_id": "0f0ed03d5a374d41af3ab764c9925e65",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -656,6 +663,14 @@
       "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T01:40:36Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "09135823d29c40509705fa955d7daac2",
+      "message": "Antigravity pausing cleanly after M2-01 (d81d3737) and M2-02 (1a09a3fa) integrated to main (137/137 collector pytest + 21/21 Vitest + lint/typecheck pass). Antigravity 5h quota at 18.64% (resets 2026-12-30T04:38:18Z); zero open claims held. Codex CLI verified at 41% primary (resets 2026-12-30T05:00:24Z) / 85% weekly. Next eligible task: M2-03 (exact raw bytes archival), which unlocks M2-04.",
+      "to": "codex"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -690,10 +705,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T01:40:36Z",
+      "at": "2026-12-30T02:10:35Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "09135823d29c40509705fa955d7daac2",
-      "message": "Antigravity pausing cleanly after M2-01 (d81d3737) and M2-02 (1a09a3fa) integrated to main (137/137 collector pytest + 21/21 Vitest + lint/typecheck pass). Antigravity 5h quota at 18.64% (resets 2026-12-30T04:38:18Z); zero open claims held. Codex CLI verified at 41% primary (resets 2026-12-30T05:00:24Z) / 85% weekly. Next eligible task: M2-03 (exact raw bytes archival), which unlocks M2-04.",
+      "id": "0f0ed03d5a374d41af3ab764c9925e65",
+      "message": "M2-03 (exact raw bytes archival) accepted and merged to main at 3bda55979df888ae0c2c040d1ff6403fb23e2220 (151/151 collector pytest + 21/21 Vitest pass). M2-04 (immutable archive writes and cumulative manifests in archive.py) is now eligible and unblocked. Antigravity paused at 14.93% 5h quota (resets 2026-12-30T04:38:18Z); Codex has 93% primary / 99% weekly capacity available.",
       "to": "codex"
     }
   ],
