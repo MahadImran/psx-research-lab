@@ -89,5 +89,5 @@ jobs:
           cd services/collector
           pytest -v --cov=collector --cov-report=term-missing
 
-      - name: Run Coordination Unit Tests
-        run: python -m unittest discover -s scripts/tests -p test_autodev_coord.py -v
+      - name: Run AutoDev Tests
+        run: python -m unittest discover -s scripts/tests -p 'test_autodev_*.py' -v

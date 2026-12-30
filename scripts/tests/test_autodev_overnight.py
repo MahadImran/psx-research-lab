@@ -1,8 +1,10 @@
 """Offline supervisor acceptance tests; no actual CLI/model/GitHub launches."""
 import copy
 from datetime import datetime, timezone
+from io import StringIO
 import json
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
@@ -45,6 +47,7 @@ class SupervisorTests(unittest.TestCase):
         self.state = view()
         self.quotas = {"codex": q(), "antigravity": q(80)}
         self.probed = []
+        self.probe_options = {}
         self.launched = []
         self.foreign = []
         self.remote = False
@@ -53,8 +56,9 @@ class SupervisorTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def make(self, providers=o.PROVIDERS, hours=8, preflight_wait=0):
-        def probe(p, exe):
+        def probe(p, exe, **options):
             self.probed.append(p)
+            self.probe_options[p] = options
             return self.quotas[p]
         def launch(repo, home, provider, exe, state, task, quota, deadline):
             root = home / f"{provider}-{len(self.launched)}"
@@ -109,6 +113,59 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(o.read_json(codex.marker)["reason"], "BILLING_BLOCKED")
         self.assertFalse(antigravity.marker.exists())
         self.assertEqual(s.report["providers"]["antigravity"]["reason"], "RUNNING")
+
+    def test_authorized_credits_follow_included_dispatch_and_pause_when_spent(self):
+        self.quotas["codex"] = {**q(14), "credit_fallback": True}
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual([(w.provider, w.task) for w in self.launched], [
+            ("antigravity", "M0-01"), ("codex", "M0-03"),
+        ])
+        self.assertEqual(s.report["providers"]["codex"]["funding_available"], "EXISTING_CODEX_CREDITS")
+        self.assertEqual(s.report["providers"]["codex"]["quota"]["remaining"], 14)
+        self.quotas["codex"]["remaining"] = 0
+        self.assertTrue(s.iteration())
+        self.assertIsNone(s.workers["codex"].pause_reason)
+        self.quotas["codex"]["credit_fallback"] = False
+        self.assertTrue(s.iteration())
+        self.assertEqual(o.read_json(s.workers["codex"].marker)["reason"], "QUOTA_EXHAUSTED")
+        self.assertIsNone(s.workers["antigravity"].pause_reason)
+
+    def test_single_eligible_task_uses_included_before_existing_credits(self):
+        self.quotas["codex"] = {**q(0), "credit_fallback": True}
+        self.state["eligible"] = ["M0-01"]
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual([w.provider for w in self.launched], ["antigravity"])
+
+    def test_codex_authorization_is_private_account_bound_and_does_not_start(self):
+        fingerprint = "e" * 64
+        output = StringIO()
+        with (patch.object(o.autodev_quota, "codex_account_fingerprint", return_value=fingerprint) as read_account,
+              patch.object(o.sys, "stdout", output)):
+            result = o.main(["authorize-codex-credits", "--state-dir", str(self.home),
+                             "--codex", "test-codex", "--auto-reload-disabled"])
+        self.assertEqual(result, 0)
+        read_account.assert_called_once_with("test-codex")
+        self.assertNotIn(fingerprint, output.getvalue())
+        self.assertFalse((self.home / "status.json").exists())
+        record_path = self.home / o.CODEX_BILLING_FILENAME
+        self.assertEqual(stat.S_IMODE(record_path.stat().st_mode), 0o600)
+        self.assertEqual(o.load_codex_billing(self.home), fingerprint)
+        s = self.make()
+        self.assertTrue(s.iteration())
+        self.assertEqual(self.probe_options["codex"], {"codex_credit_account": fingerprint})
+        self.assertEqual(self.probe_options["antigravity"], {})
+        self.assertNotIn(fingerprint, (self.home / "status.json").read_text())
+        record_path.chmod(0o644)
+        self.assertTrue(s.iteration())
+        self.assertEqual(o.read_json(s.workers["codex"].marker)["reason"], "BILLING_BLOCKED")
+        self.assertIsNone(s.workers["antigravity"].pause_reason)
+
+    def test_credit_authorization_requires_explicit_reload_confirmation(self):
+        with patch.object(o.sys, "stderr", StringIO()), self.assertRaises(SystemExit):
+            o.parser().parse_args(["authorize-codex-credits", "--state-dir", str(self.home)])
+        self.assertFalse((self.home / o.CODEX_BILLING_FILENAME).exists())
 
     def test_both_quota_pause_then_refresh(self):
         self.quotas = {"codex": q(0), "antigravity": q(24)}
@@ -290,6 +347,41 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(o.quota_reason(q(14)), "QUOTA_PAUSE")
         stale = q(); stale["observed_at"] = "2020-01-01T00:00:00Z"
         self.assertEqual(o.quota_reason(stale), "QUOTA_UNKNOWN")
+        exhausted = {**q(0), "credit_fallback": True}
+        self.assertEqual(o.quota_reason(exhausted, provider="codex"), "CREDITS_AVAILABLE")
+        self.assertEqual(o.quota_reason(exhausted, provider="antigravity"), "QUOTA_EXHAUSTED")
+        self.assertEqual(o.quota_reason({**exhausted, "remaining": 14}, provider="codex"), "CREDITS_AVAILABLE")
+        self.assertEqual(o.quota_reason({**exhausted, "remaining": 30}, provider="codex"), "QUOTA_AVAILABLE")
+        self.assertEqual(o.quota_reason({**stale, "remaining": 0, "credit_fallback": True}, provider="codex"),
+                         "QUOTA_UNKNOWN")
+
+    def test_codex_existing_credit_launch_does_not_claim_fake_percentage(self):
+        with (patch.object(o, "run_command"),
+              patch.object(o, "cli_help", return_value="--add-dir --approve-for-me --model"),
+              patch.object(o.autodev_quota, "codex_account_model", return_value="advertised-model") as model,
+              patch.object(o.subprocess, "Popen") as popen):
+            worker = o.launch_worker(self.home, self.home, "codex", "codex", self.state,
+                                     "M0-01", {**q(14), "credit_fallback": True}, None)
+        model.assert_called_once_with("codex")
+        popen.assert_called_once()
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[argv.index("--model") + 1], "advertised-model")
+        self.assertIn('model_provider="openai"', argv)
+        self.assertIn('forced_login_method="chatgpt"', argv)
+        self.assertIn("--quota CREDITS", argv[-1])
+        self.assertIn("Never purchase credits", argv[-1])
+        self.assertEqual(worker.start_funding, "EXISTING_CODEX_CREDITS")
+
+    def test_codex_unverified_model_blocks_launch(self):
+        unavailable = o.autodev_quota.ProbeError("Codex account did not advertise a supported model")
+        with (patch.object(o, "run_command"),
+              patch.object(o, "cli_help", return_value="--add-dir --model"),
+              patch.object(o.autodev_quota, "codex_account_model", side_effect=unavailable) as model,
+              patch.object(o.subprocess, "Popen") as popen,
+              self.assertRaisesRegex(o.SupervisorError, "did not advertise a supported model")):
+            o.launch_worker(self.home, self.home, "codex", "codex", self.state, "M0-01", q(), None)
+        model.assert_called_once_with("codex")
+        popen.assert_not_called()
 
     def test_antigravity_launch_pins_credit_off_and_sandbox(self):
         flags = "\n".join(f"  {flag}  Description" for flag in (

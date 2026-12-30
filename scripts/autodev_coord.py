@@ -73,13 +73,17 @@ def sha(text: str) -> str:
     return text
 
 
-def quota_observation(text: str) -> str:
+def quota_observation(text: str, platform: str) -> str:
     text = text.strip().upper()
+    if text == "CREDITS":
+        if platform != "codex":
+            raise CoordError("Only Codex may report verified existing credits.")
+        return text
     if text in {"UNKNOWN", "LOW", "EXHAUSTED"}:
         return text
     if re.fullmatch(r"\d{1,3}%", text) and int(text[:-1]) <= 100:
         return text
-    raise CoordError("Quota is a platform-observed percentage (e.g. 70%), UNKNOWN, LOW or EXHAUSTED.")
+    raise CoordError("Quota must be an observed percentage, UNKNOWN, LOW, EXHAUSTED or verified Codex CREDITS.")
 
 
 def low_quota(text: str) -> bool:
@@ -435,7 +439,7 @@ def owned(state: dict, tid: str, session: str) -> dict:
 
 
 def claim(state: dict, registry: dict, args: argparse.Namespace, git: Git, base: str) -> dict:
-    quota = quota_observation(args.quota)
+    quota = quota_observation(args.quota, args.platform)
     if low_quota(quota):
         raise CoordError("Do not start work at 25% or less (or observed LOW/EXHAUSTED); hand off instead.")
     if any(row.get("session") == args.session and row.get("status") in ACTIVE for row in state["tasks"].values()):
@@ -515,7 +519,7 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         old = ident(args.from_session, "prior session")
         if old == args.session or not args.confirm_stopped:
             raise CoordError("Hard-cutoff recovery requires another session and explicit --confirm-stopped based on actual evidence.")
-        quota = quota_observation(args.quota)
+        quota = quota_observation(args.quota, args.platform)
         if low_quota(quota):
             raise CoordError("Insufficient observed quota to resume a task safely.")
         if any(row.get("session") == args.session and row.get("status") in ACTIVE for row in state["tasks"].values()):
@@ -591,7 +595,7 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
             raise CoordError("Checkpoint rewrites previous work; only fast-forward task checkpoints are allowed.")
         row.update(status="IN_PROGRESS", checkpoint={"branch": args.branch, "commit": args.commit, "note": note(args.note), "at": utc()}, review=None)
         if args.quota is not None:
-            row["quota"] = quota_observation(args.quota)
+            row["quota"] = quota_observation(args.quota, row["platform"])
     elif command == "review":
         if owns_lock:
             raise CoordError("Cannot change review while merge lock is held.")
@@ -657,9 +661,9 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         row.update(status="BLOCKED" if command == "blocked" else "PARTIAL", session=None,
                    last_owner=args.session, pause_note=note(args.note), review=None)
         if args.quota is not None:
-            row["quota"] = quota_observation(args.quota)
+            row["quota"] = quota_observation(args.quota, row["platform"])
     elif command == "quota":
-        row["quota"] = quota_observation(args.quota)
+        row["quota"] = quota_observation(args.quota, row["platform"])
     else:
         raise CoordError(f"Unknown transition {command}")
     row["updated_at"] = utc()

@@ -48,6 +48,18 @@ def codex_fixture():
     return account, {"rateLimits": base, "rateLimitsByLimitId": {"codex": copy.deepcopy(base)}}
 
 
+def credit_snapshots(limits):
+    return limits["rateLimits"], limits["rateLimitsByLimitId"]["codex"]
+
+
+def parse_authorized(account, limits):
+    return q.parse_codex(account, limits, codex_credit_account=q._fingerprint(account["account"]))
+
+
+def funded_wallet():
+    return {"hasCredits": True, "unlimited": False, "balance": "123.45"}
+
+
 class QuotaParsing(unittest.TestCase):
     def test_agy_min_includes_two_windows_and_model_groups(self):
         result = q.parse_agy(agy_fixture())
@@ -108,7 +120,7 @@ class QuotaParsing(unittest.TestCase):
 
     def test_codex_auth_two_windows_and_sanitization(self):
         account, limits = codex_fixture()
-        result = q.parse_codex(account, limits)
+        result = parse_authorized(account, limits)
         self.assertEqual(result["state"], "OK")
         self.assertEqual(result["remaining"], 93)
         self.assertEqual(len(result["windows"]), 2)
@@ -119,32 +131,109 @@ class QuotaParsing(unittest.TestCase):
         account["account"]["type"] = "apiKey"
         self.assertEqual(q.parse_codex(account, limits)["state"], "AUTH_REQUIRED")
 
-    def test_codex_paid_credit_not_authorized(self):
+    def test_codex_blocks_without_matching_authorization_even_if_balance_is_zero(self):
         account, limits = codex_fixture()
-        for metadata in ({"hasCredits": True, "unlimited": False, "balance": "20"}, {
-            "hasCredits": False, "unlimited": True}, {"hasCredits": False, "unlimited": False, "balance": "20"}):
-            copy_limits = copy.deepcopy(limits)
-            for row in (copy_limits["rateLimits"], copy_limits["rateLimitsByLimitId"]["codex"]):
-                row["credits"] = metadata
-            result = q.parse_codex(account, copy_limits)
-            self.assertEqual(result["state"], "BILLING_BLOCKED")
-            self.assertIsNone(result["remaining"])
-            self.assertEqual([window["remaining"] for window in result["windows"]], [93, 99])
-        limits["rateLimits"]["credits"] = "malformed"
-        self.assertEqual(q.parse_codex(account, limits)["state"], "UNKNOWN")
+        for authorization in (None, q._fingerprint({"email": "different@example.test"}), "invalid-☃"):
+            with self.subTest(authorization_present=authorization is not None):
+                result = q.parse_codex(account, limits, codex_credit_account=authorization)
+                self.assertEqual(result["state"], "BILLING_BLOCKED")
+                self.assertIsNone(result["remaining"])
+                self.assertEqual([window["remaining"] for window in result["windows"]], [93, 99])
+                self.assertFalse(result["credit_fallback"])
 
-    def test_codex_optional_credits_observation_requires_manual_preflight(self):
+    def test_known_finite_credits_do_not_block_included_allowance_for_authorized_account(self):
         account, limits = codex_fixture()
-        for row in (limits["rateLimits"], limits["rateLimitsByLimitId"]["codex"]):
-            row["credits"] = None
-        result = q.parse_codex(account, limits)
+        for row in credit_snapshots(limits):
+            row["credits"] = funded_wallet()
+        result = parse_authorized(account, limits)
         self.assertEqual(result["state"], "OK")
-        self.assertIn("owner billing preflight required", result["billing_observation"])
+        self.assertEqual(result["remaining"], 93)
+        self.assertTrue(result["credit_fallback"])
+        self.assertNotIn("123.45", json.dumps(result))
+        self.assertNotIn(q._fingerprint(account["account"]), json.dumps(result))
 
-    def test_codex_paid_credits_in_duplicate_view_not_ignored(self):
+    def test_known_finite_credits_can_continue_when_included_quota_is_exhausted(self):
         account, limits = codex_fixture()
-        limits["rateLimits"]["credits"] = {"hasCredits": True, "unlimited": False, "balance": "100"}
-        self.assertEqual(q.parse_codex(account, limits)["state"], "BILLING_BLOCKED")
+        for row in credit_snapshots(limits):
+            row["credits"] = funded_wallet()
+            row["primary"]["usedPercent"] = 100
+            row["rateLimitReachedType"] = "rate_limit_reached"
+        result = parse_authorized(account, limits)
+        self.assertEqual(result["state"], "OK")
+        self.assertEqual(result["remaining"], 0)
+        self.assertTrue(result["credit_fallback"])
+
+    def test_credit_backing_keeps_the_real_remaining_percentage_at_the_reserve(self):
+        account, limits = codex_fixture()
+        for row in credit_snapshots(limits):
+            row["credits"] = funded_wallet()
+            row["primary"]["usedPercent"] = 86
+        result = parse_authorized(account, limits)
+        self.assertEqual(result["state"], "OK")
+        self.assertEqual(result["remaining"], 14)
+        self.assertTrue(result["credit_fallback"])
+
+    def test_unobservable_balance_and_reset_credits_cannot_authorize_credit_fallback(self):
+        account, limits = codex_fixture()
+        for row in credit_snapshots(limits):
+            row["credits"] = None
+            row["primary"]["usedPercent"] = 100
+        limits["rateLimitResetCredits"] = {"availableCount": 2}
+        result = parse_authorized(account, limits)
+        self.assertEqual(result["state"], "OK")
+        self.assertEqual(result["remaining"], 0)
+        self.assertFalse(result["credit_fallback"])
+        self.assertIn("credits-unobservable", result["billing_observation"])
+
+    def test_codex_duplicate_views_with_different_wallet_status_fail_closed(self):
+        account, limits = codex_fixture()
+        limits["rateLimits"]["credits"] = funded_wallet()
+        self.assertEqual(parse_authorized(account, limits)["state"], "BILLING_BLOCKED")
+
+    def test_codex_unbounded_or_inconsistent_credit_metadata_fails_closed(self):
+        account, limits = codex_fixture()
+        for metadata in (
+            {"hasCredits": True, "unlimited": True},
+            {"hasCredits": True, "unlimited": False, "balance": "NaN"},
+            {"hasCredits": False, "unlimited": False, "balance": "100"},
+            {"hasCredits": True, "unlimited": False, "balance": "0"},
+            "malformed",
+        ):
+            with self.subTest(metadata=metadata):
+                for row in credit_snapshots(limits):
+                    row["credits"] = metadata
+                result = parse_authorized(account, limits)
+                self.assertEqual(result["state"], "BILLING_BLOCKED")
+                self.assertFalse(result["credit_fallback"])
+
+    def test_codex_enabled_reload_overrides_local_authorization(self):
+        account, limits = codex_fixture()
+        limits["rateLimits"]["credits"]["autoReloadEnabled"] = True
+        result = parse_authorized(account, limits)
+        self.assertEqual(result["state"], "BILLING_BLOCKED")
+        self.assertIn("automatic reload", result["reason"])
+        self.assertFalse(result["credit_fallback"])
+
+    def test_account_limit_and_other_meters_do_not_authorize_credit_fallback(self):
+        account, limits = codex_fixture()
+        for row in credit_snapshots(limits):
+            row["credits"] = funded_wallet()
+            row["primary"]["usedPercent"] = 100
+            row["rateLimitReachedType"] = "workspace_member_usage_limit_reached"
+        result = parse_authorized(account, limits)
+        self.assertEqual(result["state"], "UNKNOWN")
+        self.assertFalse(result["credit_fallback"])
+        for row in credit_snapshots(limits):
+            row["rateLimitReachedType"] = "rate_limit_reached"
+        other = copy.deepcopy(limits["rateLimits"])
+        other["limitId"] = "model-meter"
+        other["primary"]["usedPercent"] = 75
+        limits["rateLimitsByLimitId"]["model-meter"] = other
+        self.assertFalse(parse_authorized(account, limits)["credit_fallback"])
+        other["primary"]["usedPercent"] = 74
+        self.assertTrue(parse_authorized(account, limits)["credit_fallback"])
+        limits["rateLimits"]["individualLimit"] = {"remainingPercent": 0}
+        self.assertEqual(parse_authorized(account, limits)["state"], "BILLING_BLOCKED")
 
     def test_codex_explicit_baseline_exhaustion(self):
         account, limits = codex_fixture()
@@ -152,7 +241,7 @@ class QuotaParsing(unittest.TestCase):
             row["primary"]["usedPercent"] = 100
             row["rateLimitReachedType"] = "rate_limit_reached"
         limits["ordinaryUsageAllowed"] = False
-        result = q.parse_codex(account, limits)
+        result = parse_authorized(account, limits)
         self.assertEqual(result["state"], "OK")
         self.assertEqual(result["remaining"], 0)
         self.assertEqual(result["reason"], "baseline quota exhausted")
@@ -162,7 +251,7 @@ class QuotaParsing(unittest.TestCase):
         limits["rateLimitsByLimitId"]["codex"]["secondary"]["usedPercent"] = 96
         self.assertEqual(q.parse_codex(account, limits)["state"], "UNKNOWN")
         limits["rateLimits"]["secondary"]["usedPercent"] = 96
-        self.assertEqual(q.parse_codex(account, limits)["remaining"], 4)
+        self.assertEqual(parse_authorized(account, limits)["remaining"], 4)
 
     def test_codex_missing_weekly_or_stale_or_blocked(self):
         account, limits = codex_fixture()
@@ -203,6 +292,32 @@ class QuotaParsing(unittest.TestCase):
     def test_unknown_cli_fails_closed(self):
         self.assertEqual(q.probe("codex", "/nonexistent/cli")["state"], "UNKNOWN")
 
+    def test_codex_prefers_bundled_cli_but_honors_explicit_and_portable_cli(self):
+        executables = {q.CODEX_APP: q.CODEX_APP, "codex": "/portable/bin/codex",
+                       "/explicit/bin/codex": "/explicit/bin/codex"}
+        with patch.object(q.shutil, "which", side_effect=executables.get):
+            self.assertEqual(q.resolve_cli("codex"), q.CODEX_APP)
+            self.assertEqual(q.resolve_cli("codex", "/explicit/bin/codex"), "/explicit/bin/codex")
+            self.assertIsNone(q.resolve_cli("codex", "/missing/bin/codex"))
+            del executables[q.CODEX_APP]
+            self.assertEqual(q.resolve_cli("codex"), "/portable/bin/codex")
+
+    def test_codex_uses_configured_advertised_model_or_unique_visible_default(self):
+        catalog = {"data": [
+            {"model": "configured-model", "hidden": False, "isDefault": False},
+            {"model": "official-default", "hidden": False, "isDefault": True},
+            {"model": "hidden-model", "hidden": True, "isDefault": True},
+        ]}
+        self.assertEqual(q._catalog_model("configured-model", catalog), "configured-model")
+        self.assertEqual(q._catalog_model("unavailable-model", catalog), "official-default")
+        self.assertEqual(q._catalog_model("hidden-model", catalog), "official-default")
+        catalog["data"][0]["isDefault"] = True
+        with self.assertRaises(q.ProbeError):
+            q._catalog_model("unavailable-model", catalog)
+        catalog["data"][0]["model"] = "--malformed"
+        with self.assertRaises(q.ProbeError):
+            q._catalog_model("unavailable-model", catalog)
+
 
 class SubprocessAdapter(unittest.TestCase):
     def make_executable(self, root: Path, body: str):
@@ -215,16 +330,51 @@ class SubprocessAdapter(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             account, limits = codex_fixture()
+            config = {"config": {"model_provider": "openai", "forced_login_method": "chatgpt",
+                                 "chatgpt_base_url": "https://chatgpt.com/backend-api/"}}
             script = self.make_executable(root, (
                 "import json,sys\n"
-                "assert sys.argv[1:] == ['app-server']\n"
-                "expected=['initialize','initialized','account/read','account/rateLimits/read']\n"
-                "replies={0:{},1:" + repr(account) + ",2:" + repr(limits) + "}\n"
+                "assert sys.argv[1:] == " + repr(["app-server", *q.CODEX_SUBSCRIPTION_CONFIG]) + "\n"
+                "expected=['initialize','initialized','config/read','account/read','account/rateLimits/read']\n"
+                "replies=" + repr({0: {}, 1: config, 2: account, 3: limits}) + "\n"
                 "for method in expected:\n"
+                "  msg=json.loads(sys.stdin.readline()); assert msg['method']==method\n"
+                "  if method == 'account/read': assert msg['params'] == {'refreshToken':False}\n"
+                "  if 'id' in msg: print(json.dumps({'id':msg['id'],'result':replies[msg['id']]}),flush=True)\n"
+            ))
+            fingerprint = q.codex_account_fingerprint(script, 3)
+            self.assertEqual(q.probe("codex", script, 3, codex_credit_account=fingerprint)["remaining"], 93)
+
+    def test_codex_configured_alternate_endpoint_blocks_account_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = {"config": {"model_provider": "openai", "forced_login_method": "chatgpt",
+                                 "openai_base_url": "https://example.invalid"}}
+            script = self.make_executable(Path(tmp), (
+                "import json,sys\n"
+                "replies=" + repr({0: {}, 1: config}) + "\n"
+                "for method in ('initialize','initialized','config/read'):\n"
                 "  msg=json.loads(sys.stdin.readline()); assert msg['method']==method\n"
                 "  if 'id' in msg: print(json.dumps({'id':msg['id'],'result':replies[msg['id']]}),flush=True)\n"
             ))
-            self.assertEqual(q.probe("codex", script, 3)["remaining"], 93)
+            result = q.probe("codex", script, 3)
+            self.assertEqual(result["state"], "BILLING_BLOCKED")
+            self.assertIn("endpoint override", result["reason"])
+
+    def test_codex_model_is_resolved_with_read_only_account_and_catalog_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            account, _ = codex_fixture()
+            config = {"config": {"model_provider": "openai", "forced_login_method": "chatgpt",
+                                 "model": "not-advertised"}}
+            catalog = {"data": [{"model": "official-default", "hidden": False, "isDefault": True}]}
+            script = self.make_executable(Path(tmp), (
+                "import json,sys\n"
+                "replies=" + repr({0: {}, 1: config, 2: account, 3: catalog}) + "\n"
+                "for method in ('initialize','initialized','config/read','account/read','model/list'):\n"
+                "  msg=json.loads(sys.stdin.readline()); assert msg['method']==method\n"
+                "  if method == 'model/list': assert msg['params']['includeHidden'] is False\n"
+                "  if 'id' in msg: print(json.dumps({'id':msg['id'],'result':replies[msg['id']]}),flush=True)\n"
+            ))
+            self.assertEqual(q.codex_account_model(script, 3), "official-default")
 
     def test_codex_timeout_reaped(self):
         with tempfile.TemporaryDirectory() as tmp:
