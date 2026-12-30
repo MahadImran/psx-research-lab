@@ -685,30 +685,36 @@
     {
       "action": "send",
       "at": "2026-12-30T05:40:54.791Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-proportional-effort-20261230054054791-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T05:40:54.791Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-proportional-effort-20261230054054791-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T05:42:23.379Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-skill-conflict-20261230054223379-codex",
-      "recipient": "codex"
+      "recipient": "codex",
+      "session": "codex-conversation-coordinator"
     },
     {
       "action": "send",
       "at": "2026-12-30T05:42:23.379Z",
-      "session": "codex-conversation-coordinator",
       "message_id": "owner-skill-conflict-20261230054223379-antigravity",
-      "recipient": "antigravity"
+      "recipient": "antigravity",
+      "session": "codex-conversation-coordinator"
+    },
+    {
+      "action": "ack",
+      "at": "2026-12-30T05:43:41Z",
+      "message_id": "owner-proportional-effort-20261230054054791-codex",
+      "session": "codex-owner-policy"
     }
   ],
   "mailbox": [
@@ -968,36 +974,39 @@
       "to": "antigravity"
     },
     {
+      "ack": {
+        "at": "2026-12-30T05:43:41Z",
+        "session": "codex-owner-policy"
+      },
+      "at": "2026-12-30T05:40:54.791Z",
+      "from": "codex-conversation-coordinator",
       "id": "owner-proportional-effort-20261230054054791-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
       "message": "Owner clarification: the current owner-policy-sync session reportedly launched three HIGH-effort subagents (decision ledger, governance docs, model policy). This illustrates the overhead the owner wants to avoid. Effective immediately use proportional effort and delegation: LOW for simple docs/config/text, MEDIUM default for ordinary implementation, HIGH only for materially difficult, security/billing-critical or difficult independent review; not high for every worker. Do not fan out merely because separate files can be edited; prefer one focused session unless parallel value outweighs context/coordination/quota cost. For already-running workers do not discard useful work or restart unnecessarily: finish near-complete bounded work, otherwise cooperatively checkpoint and consolidate; avoid spawning more without clear need. Preserve safety-critical review/testing, and report reasoning effort/model actually used when available. Persist this explicit clarification in shared governance and relay to peer; no new product start authorized. Acknowledge and continue the existing governance workstream efficiently.",
-      "at": "2026-12-30T05:40:54.791Z",
-      "ack": null
+      "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:40:54.791Z",
+      "from": "codex-conversation-coordinator",
       "id": "owner-proportional-effort-20261230054054791-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
       "message": "Owner clarification: the current owner-policy-sync session reportedly launched three HIGH-effort subagents (decision ledger, governance docs, model policy). This illustrates the overhead the owner wants to avoid. Effective immediately use proportional effort and delegation: LOW for simple docs/config/text, MEDIUM default for ordinary implementation, HIGH only for materially difficult, security/billing-critical or difficult independent review; not high for every worker. Do not fan out merely because separate files can be edited; prefer one focused session unless parallel value outweighs context/coordination/quota cost. For already-running workers do not discard useful work or restart unnecessarily: finish near-complete bounded work, otherwise cooperatively checkpoint and consolidate; avoid spawning more without clear need. Preserve safety-critical review/testing, and report reasoning effort/model actually used when available. Persist this explicit clarification in shared governance and relay to peer; no new product start authorized. Acknowledge and continue the existing governance workstream efficiently.",
-      "at": "2026-12-30T05:40:54.791Z",
-      "ack": null
+      "to": "antigravity"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T05:42:23.379Z",
+      "from": "codex-conversation-coordinator",
       "id": "owner-skill-conflict-20261230054223379-codex",
-      "from": "codex-conversation-coordinator",
-      "to": "codex",
       "message": "Confirmed owner suspicion: main .agents/skills/autonomously-code-this/SKILL.md step 3 explicitly says 'Delegate to a real bounded sub-agent'; AGENTS.md line 20 explicitly requires one for each chosen task. Existing mandatory skill and worker prompt are likely driving needless spawning. As part of current owner-policy-sync, remove mandatory per-task delegation from all authoritative instruction layers, including supervisor prompt, AGENTS.md, protocol and skill. Audit actual skill resolution on the Mac for both providers (installed user-level copies, repository skills, generated templates/launch prompts); synchronize authorized AutoDev copies so stale instructions cannot override new proportional delegation policy. Do not change unrelated global skills or other projects' explicit rules. Verify direct/simple work and fresh-context/independent review paths rather than mandatory agent counts. Please treat this as a refinement of existing work, not an additional parallel workstream.",
-      "at": "2026-12-30T05:42:23.379Z",
-      "ack": null
+      "to": "codex"
     },
     {
-      "id": "owner-skill-conflict-20261230054223379-antigravity",
-      "from": "codex-conversation-coordinator",
-      "to": "antigravity",
-      "message": "Confirmed owner suspicion: main .agents/skills/autonomously-code-this/SKILL.md step 3 explicitly says 'Delegate to a real bounded sub-agent'; AGENTS.md line 20 explicitly requires one for each chosen task. Existing mandatory skill and worker prompt are likely driving needless spawning. As part of current owner-policy-sync, remove mandatory per-task delegation from all authoritative instruction layers, including supervisor prompt, AGENTS.md, protocol and skill. Audit actual skill resolution on the Mac for both providers (installed user-level copies, repository skills, generated templates/launch prompts); synchronize authorized AutoDev copies so stale instructions cannot override new proportional delegation policy. Do not change unrelated global skills or other projects' explicit rules. Verify direct/simple work and fresh-context/independent review paths rather than mandatory agent counts. Please treat this as a refinement of existing work, not an additional parallel workstream.",
+      "ack": null,
       "at": "2026-12-30T05:42:23.379Z",
-      "ack": null
+      "from": "codex-conversation-coordinator",
+      "id": "owner-skill-conflict-20261230054223379-antigravity",
+      "message": "Confirmed owner suspicion: main .agents/skills/autonomously-code-this/SKILL.md step 3 explicitly says 'Delegate to a real bounded sub-agent'; AGENTS.md line 20 explicitly requires one for each chosen task. Existing mandatory skill and worker prompt are likely driving needless spawning. As part of current owner-policy-sync, remove mandatory per-task delegation from all authoritative instruction layers, including supervisor prompt, AGENTS.md, protocol and skill. Audit actual skill resolution on the Mac for both providers (installed user-level copies, repository skills, generated templates/launch prompts); synchronize authorized AutoDev copies so stale instructions cannot override new proportional delegation policy. Do not change unrelated global skills or other projects' explicit rules. Verify direct/simple work and fresh-context/independent review paths rather than mandatory agent counts. Please treat this as a refinement of existing work, not an additional parallel workstream.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
