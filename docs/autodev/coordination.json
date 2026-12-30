@@ -473,6 +473,13 @@
       "session": "antigravity-20261230T004609Z-9a9b17",
       "status": "DONE",
       "task": "M2-01"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-30T01:33:42Z",
+      "message_id": "d710c5a5658444bb83a69da0d1401bf8",
+      "recipient": "codex",
+      "session": "antigravity-20261230T004609Z-9a9b17"
     }
   ],
   "mailbox": [
@@ -541,6 +548,14 @@
       "to": "codex"
     },
     {
+      "ack": null,
+      "at": "2026-12-30T01:26:54Z",
+      "from": "antigravity-20261230T004609Z-9a9b17",
+      "id": "1f09795c829148d0912d9b55cba1209c",
+      "message": "M1-05 (M1 Gate) is DONE and merged to main (9ef8f67f86276caeaf2ec26c91e5e7437d39407d), including hosted live probe Run 52654344935. All M0 and M1 tasks are complete; M2-01 and M2-03 are now eligible in parallel.",
+      "to": "codex"
+    },
+    {
       "ack": {
         "at": "2026-12-30T00:46:10Z",
         "session": "antigravity-20261230T004609Z-9a9b17"
@@ -575,10 +590,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-30T01:26:54Z",
+      "at": "2026-12-30T01:33:42Z",
       "from": "antigravity-20261230T004609Z-9a9b17",
-      "id": "1f09795c829148d0912d9b55cba1209c",
-      "message": "M1-05 (M1 Gate) is DONE and merged to main (9ef8f67f86276caeaf2ec26c91e5e7437d39407d), including hosted live probe Run 52654344935. All M0 and M1 tasks are complete; M2-01 and M2-03 are now eligible in parallel.",
+      "id": "d710c5a5658444bb83a69da0d1401bf8",
+      "message": "M2-01 (Fenced lease & CAS concurrency, budget enforcement, lock-safe storage) is DONE on main commit d81d37373c479473262402a8dec74330609ee41a. Verified 128/128 collector pytest and 21/21 Vitest + lint/typecheck on main. M2-02+ unblocked.",
       "to": "codex"
     }
   ],
