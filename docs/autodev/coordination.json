@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "send",
-      "at": "2026-12-30T00:50:47Z",
-      "message_id": "owner-autonomous-bridge-20261230T005047Z-1",
-      "recipient": "codex",
-      "session": "codex-conversation-coordinator"
-    },
-    {
       "action": "ack",
       "at": "2026-12-30T00:51:27Z",
       "message_id": "owner-autonomous-bridge-20261230T005047Z-1",
@@ -2084,6 +2077,13 @@
       "at": "2026-12-31T21:18:25Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "REVIEW",
+      "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:23:03Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
       "task": "M3-05"
     }
   ],
@@ -4352,24 +4352,18 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T21:17:51Z",
+        "at": "2026-12-31T21:23:03Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "4af2ec515262ec941945afafd24b38a667d8f0ad",
-        "note": "Fixed independent-review findings on archive size preflight, gap-only D1 scans, stable batch identity, lease release and replay assertion. 264 collector and 67 TypeScript tests plus Wrangler dry-run and 600-row Python-to-SQLite parity pass. Exact final review pending."
+        "commit": "0112cafcebfd6fc162941abb072216446effe75e",
+        "note": "Hosted run 53039905092 passed 20 Access checks and archived one exact settlement using 3 shared requests; audit 589 eligible/23 quarantined. Fixed service readback scope after pre-POST 403. Retry uses prior archive and skips capture. 264 collector, 68 TS, Wrangler dry-run and actionlint pass."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "43%",
-      "review": {
-        "at": "2026-12-31T21:18:25Z",
-        "commit": "4af2ec515262ec941945afafd24b38a667d8f0ad",
-        "evidence": "Separate reviewer passed exact checkpoint 4af2ec5 for bounded protected staging rollout after fixes; independent live acceptance remains mandatory before merge authorization.",
-        "result": "pass",
-        "session": "codex-overnight-fb7516aad31e420f"
-      },
+      "quota": "41%",
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4391,8 +4385,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "REVIEW",
-      "updated_at": "2026-12-31T21:18:25Z"
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-31T21:23:03Z"
     }
   }
 }
