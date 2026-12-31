@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "review",
-      "at": "2026-12-30T00:54:03Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M0-01"
-    },
-    {
       "action": "merge-lock",
       "at": "2026-12-30T00:54:06Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2083,6 +2076,13 @@
     {
       "action": "checkpoint",
       "at": "2026-12-31T21:27:10Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:28:00Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
       "task": "M3-05"
@@ -4353,10 +4353,10 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T21:27:10Z",
+        "at": "2026-12-31T21:28:00Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "fde7132ec83639c57198a780ba770dbe934149aa",
-        "note": "Run 53040585209 skipped capture and passed Access 20/20 but service GET returned 403 before ingest. Replaced verifier GETs with existing signed coordination method, requiring Access, HMAC, and replay checks. Local 264 collector, 68 TS, lint, typecheck, build, dry run and workflow lint passed."
+        "commit": "49a10e729f4161f52758e1f0fe7dd9590ffe60de",
+        "note": "Signed coordination verifier with absolute archive-only rollout guard: push preflight requires existing eligible candidate and capture step runs only via explicit collect input. actionlint and diff check passed; preceding code tests 264 collector/68 TS/dry run passed."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
@@ -4387,7 +4387,7 @@
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:27:10Z"
+      "updated_at": "2026-12-31T21:28:00Z"
     }
   }
 }
