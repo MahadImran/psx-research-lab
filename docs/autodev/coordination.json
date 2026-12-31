@@ -1976,6 +1976,13 @@
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
       "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T06:33:41Z",
+      "session": "codex-overnight-18217ea93be04c46",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4102,22 +4109,16 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T06:27:06Z",
+        "at": "2026-12-31T06:33:41Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "222cea7252576ee3593f76db1c9eb452bd4b3033",
-        "note": "Bounded official history capture, archive audit and replay-safe D1 migration. Collector 255, TS 61, actionlint and 600-row Worker/SQLite integration pass. Independent review pending. Live rights and coverage acceptance pending."
+        "commit": "71cf3e35606b76242e935317fa6dc42f9667ddf0",
+        "note": "Review fixes checkpointed: bounded canonical official capture, fail-closed journal outcomes and preserved provenance. Live publication removed pending dedicated freshness semantics. Collector 257, TS 61, workflow lint and 600-row Worker/SQLite replay pass. Fresh exact-commit review pending."
       },
       "claimed_at": "2026-12-31T06:09:21Z",
       "platform": "codex",
       "policy_revision": 7,
-      "quota": "54%",
-      "review": {
-        "at": "2026-12-31T06:31:44Z",
-        "commit": "222cea7252576ee3593f76db1c9eb452bd4b3033",
-        "evidence": "Exact checkpoint 222cea7 independent review found historical freshness conflation, pending journal recovery edge cases, missing HTML structural bounds, and existing manifest provenance loss. Synthetic checks reproduced generated ID and wrong-date defects. Remediating while leaving live publication disabled.",
-        "result": "fail",
-        "session": "codex-overnight-18217ea93be04c46"
-      },
+      "quota": "47%",
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4137,7 +4138,7 @@
       },
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T06:31:44Z"
+      "updated_at": "2026-12-31T06:33:41Z"
     }
   }
 }
