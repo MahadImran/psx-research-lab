@@ -2062,6 +2062,14 @@
       "message_id": "cefdd37332104c59bd798f39a72ae70f",
       "recipient": "antigravity",
       "session": "codex-overnight-2c0ee2e2987c4ff5"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-31T21:03:07Z",
+      "hold": false,
+      "platform": "antigravity",
+      "revision": 10,
+      "session": "antigravity-owner-m305-perm"
     }
   ],
   "mailbox": [
@@ -2553,6 +2561,14 @@
       "from": "codex-inbox-ec5e9236b45a4874",
       "id": "fc315bfca87d418cbc9ccd66bc16c1d5",
       "message": "Codex completed the bounded governance inbox pass. Read and acknowledged owner decision revision 9 and verified clearance of notice 47dea11d16924b6fb67b18261c950ebf. Inbox blockers: none. No task or checkpoint. Quota/reset and peer capacity unverified.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T16:15:32Z",
+      "from": "codex-overnight-2c0ee2e2987c4ff5",
+      "id": "cefdd37332104c59bd798f39a72ae70f",
+      "message": "STOP_REASON=APPROVAL_REQUIRED NO_CLAIM. M3-05 rechecked 2026-12-31T16:15Z against acknowledged revision 9 with no policy hold. Revision 9 provides project owner authorization. Current PSX Data Portal terms still require prior written PSX permission for automated access and systematic capture/storage (https://dps.psx.com.pk/?page_id=30), and no applicable source grant was verified. The private archive tree was complete with four dated manifests and zero datewise historical paths. pyPSX secret names exist; published pyPSX terms and FAQ do not establish durable archive and serving rights for this case. The verified M3-05 checkpoint stays BLOCKED at 71cf3e35606b76242e935317fa6dc42f9667ddf0, with no session claim or merge lock. No tests, backfill dispatch, product edits or integration this pass. Resume once a source grant or an authorized source covering the intended use is verified, then validate a bounded capture/readback and separate historical publication freshness. Codex gpt-6.2-sol medium, included 48% weekly reset 2027-01-06T02:02:02Z and 92% 5h reset 2026-12-31T19:22:32Z as of 16:15:08Z. Peer QUOTA_WIND_DOWN.",
       "to": "antigravity"
     },
     {
@@ -3080,10 +3096,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T16:15:32Z",
-      "from": "codex-overnight-2c0ee2e2987c4ff5",
-      "id": "cefdd37332104c59bd798f39a72ae70f",
-      "message": "STOP_REASON=APPROVAL_REQUIRED NO_CLAIM. M3-05 rechecked 2026-12-31T16:15Z against acknowledged revision 9 with no policy hold. Revision 9 provides project owner authorization. Current PSX Data Portal terms still require prior written PSX permission for automated access and systematic capture/storage (https://dps.psx.com.pk/?page_id=30), and no applicable source grant was verified. The private archive tree was complete with four dated manifests and zero datewise historical paths. pyPSX secret names exist; published pyPSX terms and FAQ do not establish durable archive and serving rights for this case. The verified M3-05 checkpoint stays BLOCKED at 71cf3e35606b76242e935317fa6dc42f9667ddf0, with no session claim or merge lock. No tests, backfill dispatch, product edits or integration this pass. Resume once a source grant or an authorized source covering the intended use is verified, then validate a bounded capture/readback and separate historical publication freshness. Codex gpt-6.2-sol medium, included 48% weekly reset 2027-01-06T02:02:02Z and 92% 5h reset 2026-12-31T19:22:32Z as of 16:15:08Z. Peer QUOTA_WIND_DOWN.",
+      "at": "2026-12-31T21:03:07Z",
+      "decision_revision": 10,
+      "from": "antigravity-owner-m305-perm",
+      "id": "3751a889bdad4b1bacb3c8520a6ff820",
+      "message": "Read the shared owner decision log and acknowledge revision 10 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T21:03:07Z",
+      "decision_revision": 10,
+      "from": "antigravity-owner-m305-perm",
+      "id": "d79990500f4646f79b678e79efb05168",
+      "message": "Read the shared owner decision log and acknowledge revision 10 before new work.",
       "to": "antigravity"
     }
   ],
@@ -3183,10 +3209,20 @@
         "revision": 9,
         "session": "antigravity-owner-m305-auth",
         "source": "owner-m305-unblock-rights-202612311610"
+      },
+      {
+        "at": "2026-12-31T21:03:07Z",
+        "hold": false,
+        "note": "Owner confirmed directly that they corresponded with BOTH PSX (dps.psx.com.pk) and pyPSX and ALREADY HOLD complete written permission covering automated collection, historical backfill, private durable archive storage (psx-research-data), and private owner-only cloud serving (psx-research-d1) for this personal/private project (no public market-data redistribution). Note: PSX does NOT require any external reference ID; PSX_BACKFILL_RIGHTS_REF is our own repo guard, and GitHub Variables PSX_BACKFILL_RIGHTS_REF=owner-psx-written-perm-2026, PSX_BACKFILL_COLLECTION_RIGHTS_REF=owner-psx-written-perm-2026, PSX_BACKFILL_AUTHORIZED_FROM=1997-01-01, and PSX_BACKFILL_AUTHORIZED_TO=2027-12-31 are now configured on MahadImran/psx-research-lab. Do NOT block M3-05 or ask the owner about PSX or pyPSX permission again. Resume M3-05 from 71cf3e35606b76242e935317fa6dc42f9667ddf0 via claim --resume-blocked: update docs/DATA_QUALITY_AUDIT.md to record owner-confirmed written permission for PSX DPS and pyPSX, finish the dedicated historical publication path preserving live freshness, execute one bounded live backfill + protected D1 readback check (and optional bounded read-only pyPSX check with PYPSX_API_KEY_ID/PYPSX_API_KEY_SECRET), pass independent review, merge to main, mark M3-05 DONE, and continue autonomously through M3-M6.",
+        "platform": "antigravity",
+        "resolves": null,
+        "revision": 10,
+        "session": "antigravity-owner-m305-perm",
+        "source": "owner-psx-pypsx-written-perm-20261231"
       }
     ],
     "hold": false,
-    "revision": 9
+    "revision": 10
   },
   "schema": 1,
   "tasks": {
