@@ -305,10 +305,17 @@ class BackfillCaptureCoordinator(PersistentCoordinator):
         self.capture_reservations += 1
 
     def read_history_publication(self, batch_id: str | None) -> dict[str, Any]:
-        body = {"batchId": batch_id} if batch_id is not None else {}
+        body: dict[str, Any] = {"historyPublication": True}
+        if batch_id is not None:
+            body["batchId"] = batch_id
         try:
-            status, result = self._d1_post("/v1/admin/coord/history-publication", body)
+            status, result = self._d1_post("/v1/admin/coord/state", body)
         except RemoteStateError as err:
+            http_status = re.search(r"\(HTTP ([1-5][0-9]{2})\)", str(err))
+            if http_status:
+                raise PublicationError(
+                    f"Signed history verification returned a non-JSON HTTP {http_status[1]} response",
+                ) from None
             raise PublicationError("Signed history verification did not return a D1 response") from err
         if status != 200:
             raise PublicationError(f"Signed history verification returned HTTP {status}")

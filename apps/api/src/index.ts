@@ -1971,13 +1971,18 @@ async function authenticateAdminCoordRequest(
 }
 
 // Signed service readback of operational freshness and, optionally, one accepted history batch.
-app.post('/v1/admin/coord/history-publication', async (c) => {
+app.post('/v1/admin/coord/state', async (c) => {
   const auth = await authenticateAdminCoordRequest(c);
   if (!auth.ok) return auth.response;
   const { db, body } = auth;
-  const { batchId } = body;
+  const { batchId, historyPublication } = body;
+  if (historyPublication === undefined) {
+    const result = await readCoordSnapshot(db);
+    return c.json(result.body, result.status as any);
+  }
   if (
-    Object.keys(body).some((key) => key !== 'timestamp' && key !== 'nonce' && key !== 'batchId') ||
+    historyPublication !== true ||
+    Object.keys(body).some((key) => !['timestamp', 'nonce', 'historyPublication', 'batchId'].includes(key)) ||
     (batchId !== undefined && (typeof batchId !== 'string' || !HISTORY_BATCH_ID.test(batchId)))
   ) {
     return c.json({ error: 'Bad Request', reason: 'Invalid history publication request' }, 400);
@@ -2035,13 +2040,6 @@ app.post('/v1/admin/coord/history-publication', async (c) => {
       manifest: buildManifestResponse(publication),
     },
   });
-});
-
-app.post('/v1/admin/coord/state', async (c) => {
-  const auth = await authenticateAdminCoordRequest(c);
-  if (!auth.ok) return auth.response;
-  const result = await readCoordSnapshot(auth.db);
-  return c.json(result.body, result.status as any);
 });
 
 app.post('/v1/admin/coord/lease/acquire', async (c) => {

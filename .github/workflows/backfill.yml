@@ -141,8 +141,8 @@ jobs:
           replay=()
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             status=$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
-              --header 'Content-Type: application/json' --data '{}' \
-              "$API_BASE_URL/v1/admin/coord/history-publication")
+              --header 'Content-Type: application/json' --data '{"historyPublication":true}' \
+              "$API_BASE_URL/v1/admin/coord/state")
             printf 'Unauthenticated history verifier HTTP status: %s\n' "$status"
             [[ "$status" == 302 || "$status" == 401 || "$status" == 403 ]]
             replay=(--verify-replay)
