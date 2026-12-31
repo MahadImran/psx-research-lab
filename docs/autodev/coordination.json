@@ -1,14 +1,6 @@
 {
   "history": [
     {
-      "action": "recover",
-      "at": "2026-12-30T00:59:36Z",
-      "recovered_from": "codex-20261230T004907Z-cli",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M0-03"
-    },
-    {
       "action": "send",
       "at": "2026-12-30T01:00:34Z",
       "message_id": "ae743de5144f4bcf8efba64d2c917e72",
@@ -2086,6 +2078,13 @@
       "at": "2026-12-31T21:37:21Z",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "session": "codex-overnight-5618d4b662ac488b",
+      "task": "M3-06"
+    },
+    {
+      "action": "extend-scope",
+      "at": "2026-12-31T21:38:30Z",
+      "session": "codex-overnight-5618d4b662ac488b",
+      "status": "IN_PROGRESS",
       "task": "M3-06"
     }
   ],
@@ -4426,6 +4425,9 @@
           "docs/autodev/checkpoints/M3-06.md",
           "docs/autodev/evidence/M3-06.md",
           "services/collector/src/collector/healthchecks.py",
+          "services/collector/src/collector/persistent_budget.py",
+          "services/collector/src/collector/pipeline.py",
+          "services/collector/tests/test_health_heartbeat.py",
           "services/collector/tests/test_healthchecks.py"
         ],
         "resources": [
@@ -4434,9 +4436,10 @@
           "health-monitor"
         ]
       },
+      "scope_rationale": "Connect collector run lifecycle to bounded signed D1 health telemetry without changing collector schedule or ingestion authority.",
       "session": "codex-overnight-5618d4b662ac488b",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:37:21Z"
+      "updated_at": "2026-12-31T21:38:30Z"
     }
   }
 }
