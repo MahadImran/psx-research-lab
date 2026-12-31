@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "claim",
-      "at": "2026-12-30T00:54:44Z",
-      "branch": "autodev/m0-02-antigravity-20261230t004609z-9a9b17",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "task": "M0-02"
-    },
-    {
       "action": "checkpoint",
       "at": "2026-12-30T00:58:33Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2084,6 +2077,13 @@
     {
       "action": "checkpoint",
       "at": "2026-12-31T21:33:21Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "quota",
+      "at": "2026-12-31T21:34:11Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
       "task": "M3-05"
@@ -4364,7 +4364,7 @@
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "37%",
+      "quota": "32%",
       "review": null,
       "scope": {
         "paths": [
@@ -4388,7 +4388,7 @@
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:33:21Z"
+      "updated_at": "2026-12-31T21:34:11Z"
     }
   }
 }
