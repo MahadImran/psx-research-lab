@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "initialize-and-send",
-      "at": "2026-12-30T00:17:14.787Z",
-      "message_id": "init-antigravity-20261229",
-      "recipient": "antigravity",
-      "session": "codex-setup"
-    },
-    {
       "action": "ack",
       "at": "2026-12-30T00:46:10Z",
       "message_id": "init-antigravity-20261229",
@@ -2084,6 +2077,13 @@
       "message_id": "0fad3b3eb6994ec4b2ba8e7cf6630ae4",
       "recipient": "antigravity-owner-m305-perm",
       "session": "codex-inbox-ab3b0fd8ea854ac0"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-31T21:08:12Z",
+      "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4349,7 +4349,6 @@
     },
     "M3-05": {
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
-      "blocker_reason": "APPROVAL_REQUIRED",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
         "at": "2026-12-31T06:33:41Z",
@@ -4357,12 +4356,12 @@
         "commit": "71cf3e35606b76242e935317fa6dc42f9667ddf0",
         "note": "Review fixes checkpointed: bounded canonical official capture, fail-closed journal outcomes and preserved provenance. Live publication removed pending dedicated freshness semantics. Collector 257, TS 61, workflow lint and 600-row Worker/SQLite replay pass. Fresh exact-commit review pending."
       },
-      "claimed_at": "2026-12-31T06:09:21Z",
+      "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
-      "policy_revision": 7,
-      "quota": "42%",
+      "policy_revision": 10,
+      "quota": "47%",
       "review": null,
       "scope": {
         "paths": [
@@ -4381,9 +4380,9 @@
           "psx-live"
         ]
       },
-      "session": null,
-      "status": "BLOCKED",
-      "updated_at": "2026-12-31T06:35:11Z"
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-31T21:08:12Z"
     }
   }
 }
