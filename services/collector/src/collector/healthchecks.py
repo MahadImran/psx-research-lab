@@ -15,9 +15,18 @@ import urllib.request
 
 logger = logging.getLogger(__name__)
 
+_PING_HOST = "hc-ping.com"
+_PING_PATH_RE = re.compile(r"/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)?/?")
+_PING_TIMEOUT_SECONDS = 5
+_MAX_PING_BODY_BYTES = 1024
 _UUID_RE = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class HealthchecksNotifier:
@@ -27,19 +36,22 @@ class HealthchecksNotifier:
 
     @property
     def is_enabled(self) -> bool:
-        return bool(self.ping_url and self.ping_url.startswith("http"))
+        try:
+            parsed = urllib.parse.urlsplit(self.ping_url)
+            return (
+                parsed.scheme == "https"
+                and parsed.netloc == _PING_HOST
+                and _PING_PATH_RE.fullmatch(parsed.path) is not None
+                and not parsed.fragment
+                and "create" not in urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            )
+        except ValueError:
+            return False
 
     def _redacted_url(self) -> str:
         if not self.is_enabled:
             return "[NOT_CONFIGURED]"
-        try:
-            parsed = urllib.parse.urlsplit(self.ping_url)
-            if parsed.scheme and parsed.hostname:
-                port = f":{parsed.port}" if parsed.port else ""
-                return f"{parsed.scheme}://{parsed.hostname}{port}/[REDACTED]"
-        except ValueError:
-            pass
-        return "[REDACTED]"
+        return f"https://{_PING_HOST}/[REDACTED]"
 
     def redact_secret(self, text: str) -> str:
         """Remove secret ping URL, path tokens, query tokens, and UUIDs from text."""
@@ -60,21 +72,32 @@ class HealthchecksNotifier:
                     sanitized = sanitized.replace(parsed.query, "[REDACTED]")
             except ValueError:
                 pass
-        sanitized = _UUID_RE.sub("[REDACTED]", sanitized)
-        return sanitized
+        for key in ("DATA_REPO_TOKEN", "INGEST_HMAC_SECRET", "CLOUDFLARE_CLIENT_SECRET", "CF_ACCESS_CLIENT_SECRET"):
+            if secret := os.environ.get(key):
+                sanitized = sanitized.replace(secret, "[REDACTED]")
+        return _UUID_RE.sub("[REDACTED]", sanitized)
 
     def _ping(self, endpoint: str = "", body: Optional[bytes] = None) -> bool:
         if not self.is_enabled:
             return False
-        target_url = f"{self.ping_url}/{endpoint}".rstrip("/")
+        parsed = urllib.parse.urlsplit(self.ping_url)
+        path = parsed.path.rstrip("/")
+        if endpoint:
+            path = f"{path}/{endpoint}"
+        target_url = parsed._replace(path=path).geturl()
         try:
             req = urllib.request.Request(
                 target_url,
-                data=body,
-                headers={"User-Agent": "PSXResearchLabCollector/1.0"}
+                data=(body or b"")[:_MAX_PING_BODY_BYTES],
+                headers={"User-Agent": "PSXResearchLabCollector/1.0"},
+                method="POST",
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return 200 <= resp.status < 300
+            opener = urllib.request.build_opener(_NoRedirectHandler())
+            with opener.open(req, timeout=_PING_TIMEOUT_SECONDS) as resp:
+                if resp.status == 200 and resp.read(16).strip() == b"OK":
+                    return True
+                logger.warning("Healthchecks did not acknowledge '%s' at %s", endpoint or "root", self._redacted_url())
+                return False
         except urllib.error.HTTPError as e:
             logger.warning(
                 "Healthchecks ping failed (HTTP %d) to endpoint '%s' at %s",
@@ -82,11 +105,9 @@ class HealthchecksNotifier:
             )
             return False
         except Exception as e:
-            # Avoid leaking raw URL or secret UUID in exception string
-            sanitized_err = self.redact_secret(str(e))
             logger.warning(
                 "Healthchecks ping error for endpoint '%s' at %s: %s",
-                endpoint or "root", self._redacted_url(), sanitized_err
+                endpoint or "root", self._redacted_url(), type(e).__name__
             )
             return False
 
@@ -105,7 +126,7 @@ class HealthchecksNotifier:
         return self._ping("fail", body=body)
 
     def ping_skip(self, reason: str) -> bool:
-        # Pings with status message indicating market closed / skip
+        # A skipped run must not reset the last successful completion time.
         sanitized = self.redact_secret(reason)
         body = f"SKIPPED: {sanitized}".encode("utf-8")
-        return self._ping("", body=body)
+        return self._ping("log", body=body)

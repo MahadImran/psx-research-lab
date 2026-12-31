@@ -33,18 +33,19 @@
    ```
 4. Never rotate IP proxies or bypass cooldowns. Wait for the cooldown window to elapse.
 
-## 3. Investigating Stale Data Badge
-If the terminal UI displays `STALE DATA (LAST GOOD: YYYY-MM-DD HH:MM PKT)`:
-1. Check GitHub Actions collector workflow runs:
-   ```bash
-   gh run list --workflow=collector.yml
-   ```
-2. Verify if GitHub Actions scheduled runs were delayed by GitHub runner queues.
-3. Check Healthchecks.io ping status for failure reasons.
-4. If a scheduled run was skipped or failed, trigger a manual dispatch:
-   ```bash
-   gh workflow run collector.yml -f force=true
-   ```
+## 3. Investigating stale data and missed collector runs
+
+1. Compare protected `/v1/health` with the GitHub Actions collector run list and the independent Healthchecks check. `lastAttemptUtc` is the collector's recorded start time. `lastCollectorOutcome` distinguishes a started run, a closed market, cooldown, archive or publication failures, unchanged data, and verified completion. `lastSuccessfulIngestUtc` and `lastPublishUtc` describe the latest accepted live version. The freshness age uses the stored fetch time. The exchange trading date is reported separately. `lastVerifiedSourceCycleUtc` is when D1 received a successful or verified unchanged cycle receipt.
+2. `recentCollectionGapCount` counts recorded live attempts in the past 24 hours that failed, still need publication, or remained unfinished for at least 15 minutes. Market closure and lease conflict are reported separately. When `collectionGapWindowComplete` is false, the receipt limit was reached before the full window could be inspected. A job that never started leaves no D1 receipt, so check the independent monitor for a completely missed run.
+3. A start ping begins Healthchecks' grace timer. Healthy publication and verified unchanged observations can send success. Expected skips use the log signal. Pending publication and failures keep the monitor from falsely reporting successful completion. Dry runs emit neither a heartbeat nor a monitor ping.
+4. For archive or publication failures, inspect the outstanding cycle, recover from the verified private archive, and observe protected readback. Use the calendar, lease, request budget, and cooldown before any manual collection. The watchdog makes no upstream requests and dispatches no jobs.
+
+### Monitoring rollout and acceptance
+
+- Keep the production watchdog Cron Trigger and collector schedule disabled while validating staging and the independent check. Cloudflare Cron Triggers use UTC. `45 * * * *` is the existing candidate for read-only watchdog evaluation after the trigger audit and private staging test. Record execution status and confirm zero PSX calls and zero workflow dispatches. [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+- Match the production Healthchecks schedule to the actual M3-08 collector schedule in `Asia/Karachi`. A candidate 30-minute grace accommodates a five-minute job and queue delays. Verify the calendar and holiday exception procedure before enabling scheduled alerts. A market-closed log does not satisfy a scheduled ping. Keep the check paused or remove the affected expected slots for planned closures, then restore the verified schedule. [Healthchecks schedule and grace](https://healthchecks.io/docs/configuring_checks/)
+- Verify Hobbyist capacity, then use a dedicated test check and authorized test integration. Send one synthetic success and confirm its logged receipt. Omit the next expected success and observe the status transition to down and actual alert delivery. Record sanitized timestamps for successful ping, expected deadline, down transition and confirmed notification. Pause the test check after the drill. Keep URLs, keys and destination identifiers out of logs and evidence. The ping credential submits a signal. Management or dashboard access is needed to verify configuration, history and status changes. [Healthchecks Management API](https://healthchecks.io/docs/api/)
+- In private staging, exercise the signed collector receipt and protected health readback using an isolated test setup. Check publication pending, missed completion, stale publication and successful recovery. Verify anonymous access is denied. Confirm real alert delivery before accepting M3-06.
 
 ## 4. Offline Restore & Replay from Verified Archive (M2-10)
 To reconstruct a fresh isolated local SQLite canonical store (matching `apps/api/src/db/schema.sql`) from a verified local copy of the private market archive **with zero PSX/network/Cloudflare calls**:

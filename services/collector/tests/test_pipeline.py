@@ -1304,12 +1304,14 @@ def test_archive_committed_ingest_pending_uses_configured_budget_limit(tmp_path)
     )
 
     p = CollectorPipeline(adapter=adapter, coordinator=coord, archive_manager=archive, healthchecks=hc, ingest_client=ingest)
-    with patch.object(hc, "ping_success") as m_ok:
+    with patch.object(hc, "ping_success") as m_ok, patch.object(hc, "ping_fail") as m_fail:
         res = p.run(force=True, dry_run=False)
 
     assert res["status"] == "ARCHIVE_COMMITTED_INGEST_PENDING"
     assert res["ingestStatus"] == "NOT_CONFIGURED"
-    summary = m_ok.call_args[0][0]
+    m_ok.assert_not_called()
+    m_fail.assert_called_once()
+    summary = m_fail.call_args[0][0]
     assert "ARCHIVE_COMMITTED_INGEST_PENDING" in summary
     assert "ingest=NOT_CONFIGURED" in summary
     assert "/120" in summary

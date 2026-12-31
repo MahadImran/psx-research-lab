@@ -31,7 +31,7 @@ binding = "KV"
 id = "local-kv-placeholder"
 
 # Cron Triggers (max 5 on Free tier)
-# Cleared pre-deploy per M3-01 / FR-22. Re-enable ["45 * * * *"] only in M3-06
-# after watchdog verification and provider trigger audit.
+# Keep disabled until the read-only watchdog passes private staging verification,
+# the provider trigger audit passes, and independent alert delivery is observed.
 [triggers]
 crons = []
