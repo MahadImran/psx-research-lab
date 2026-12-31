@@ -1962,6 +1962,13 @@
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "session": "codex-overnight-18217ea93be04c46",
       "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T06:27:06Z",
+      "session": "codex-overnight-18217ea93be04c46",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4087,10 +4094,16 @@
     "M3-05": {
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
+      "checkpoint": {
+        "at": "2026-12-31T06:27:06Z",
+        "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
+        "commit": "222cea7252576ee3593f76db1c9eb452bd4b3033",
+        "note": "Bounded official history capture, archive audit and replay-safe D1 migration. Collector 255, TS 61, actionlint and 600-row Worker/SQLite integration pass. Independent review pending. Live rights and coverage acceptance pending."
+      },
       "claimed_at": "2026-12-31T06:09:21Z",
       "platform": "codex",
       "policy_revision": 7,
-      "quota": "59%",
+      "quota": "54%",
       "review": null,
       "scope": {
         "paths": [
@@ -4111,7 +4124,7 @@
       },
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T06:09:21Z"
+      "updated_at": "2026-12-31T06:27:06Z"
     }
   }
 }
