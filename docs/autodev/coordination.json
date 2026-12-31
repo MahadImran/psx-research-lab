@@ -1,12 +1,6 @@
 {
   "history": [
     {
-      "action": "ack",
-      "at": "2026-12-30T00:46:10Z",
-      "message_id": "init-antigravity-20261229",
-      "session": "antigravity-20261230T004609Z-9a9b17"
-    },
-    {
       "action": "claim",
       "at": "2026-12-30T00:46:14Z",
       "branch": "autodev/m0-01-antigravity-20261230t004609z-9a9b17",
@@ -2083,6 +2077,13 @@
       "at": "2026-12-31T21:08:12Z",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "session": "codex-overnight-fb7516aad31e420f",
+      "task": "M3-05"
+    },
+    {
+      "action": "extend-scope",
+      "at": "2026-12-31T21:08:42Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
       "task": "M3-05"
     }
   ],
@@ -4366,7 +4367,9 @@
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
+          "apps/api/src/__tests__/history-publication.test.ts",
           "apps/api/src/db",
+          "apps/api/src/index.ts",
           "docs/DATA_CONTRACT.md",
           "docs/DATA_QUALITY_AUDIT.md",
           "docs/autodev/checkpoints/M3-05.md",
@@ -4380,9 +4383,10 @@
           "psx-live"
         ]
       },
+      "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:08:12Z"
+      "updated_at": "2026-12-31T21:08:42Z"
     }
   }
 }
