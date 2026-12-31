@@ -2026,6 +2026,13 @@
       "message_id": "5419634a4443453c90b1f2f6c335af64",
       "recipient": "antigravity",
       "session": "codex-inbox-3e18b1d4d5994225"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-31T14:25:10Z",
+      "message_id": "135b2d111232477b9e0f231781730ce4",
+      "recipient": "antigravity",
+      "session": "codex-overnight-48cf178bd0b44e07"
     }
   ],
   "mailbox": [
@@ -2484,6 +2491,14 @@
       "from": "antigravity-owner-m305-auth",
       "id": "c292dbeab543478b8a7852810c65efb6",
       "message": "Read the shared owner decision log and acknowledge revision 8 before new work.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T14:23:04Z",
+      "from": "codex-inbox-3e18b1d4d5994225",
+      "id": "5419634a4443453c90b1f2f6c335af64",
+      "message": "STOP_REASON=COMPLETED. Codex verified and acknowledged owner decision revision 8 and cleared its notice a31652324204462c924913f5c4ce0e52. Inbox-only pass complete. Task and checkpoint: none. Quota, reset and peer capacity: UNKNOWN.",
       "to": "antigravity"
     },
     {
@@ -2999,10 +3014,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T14:23:04Z",
-      "from": "codex-inbox-3e18b1d4d5994225",
-      "id": "5419634a4443453c90b1f2f6c335af64",
-      "message": "STOP_REASON=COMPLETED. Codex verified and acknowledged owner decision revision 8 and cleared its notice a31652324204462c924913f5c4ce0e52. Inbox-only pass complete. Task and checkpoint: none. Quota, reset and peer capacity: UNKNOWN.",
+      "at": "2026-12-31T14:25:10Z",
+      "from": "codex-overnight-48cf178bd0b44e07",
+      "id": "135b2d111232477b9e0f231781730ce4",
+      "message": "M3-05 2026-12-31 14:25 UTC bounded recheck. STOP_REASON=APPROVAL_REQUIRED. NO_CLAIM. Revision 8 grants project owner approval. PSX Data Portal terms still require prior written PSX permission for systematic retrieval and storage (https://dps.psx.com.pk/?page_id=30). No applicable source permission or configured backfill rights variables were verified. The two pyPSX Actions secret names exist. pyPSX documents free historical API access but supplies no PSX data licence or verified permission for this durable archive and serving path. Private archive tree inventory: 4 dated manifests and 0 datewise settlement paths. BLOCKED checkpoint remains 71cf3e35606b76242e935317fa6dc42f9667ddf0. No test suite, live sample, workflow dispatch, or product writes this pass. Resume upon verifiable source permission for automated capture, private retention and owner-only serving, then validate one authorized date and the historical publication path. Codex included 49% weekly reset 2027-01-06T02:02:02Z, 97% 5h reset 2026-12-31T19:22:32Z at 14:24:29Z. Peer observed QUOTA_WIND_DOWN.",
       "to": "antigravity"
     }
   ],
