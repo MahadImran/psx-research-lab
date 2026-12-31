@@ -126,30 +126,22 @@ def protected_read(client: IngestClient, path: str) -> dict[str, Any]:
         or not client.client_secret
     ):
         raise PublicationError("Protected history readback needs an HTTPS staging origin and Access credentials")
+    operation = "Protected history status" if path == "/v1/admin/ingest/history" else "Protected batch readback"
     return request_json(f"{client.api_url}{path}", {
         "CF-Access-Client-Id": client.client_id,
         "CF-Access-Client-Secret": client.client_secret,
-    }, "Protected history readback")
+    }, operation)
 
 
 def live_freshness(client: IngestClient) -> dict[str, Any]:
-    paths = {
-        "/v1/data/status": ("activeDataVersion", "publishVersion", "lastIngestUtc"),
-        "/v1/health": ("activeDataVersion", "lastSuccessfulIngestUtc"),
-        "/v1/data/manifest": ("ingestionId", "publishVersion", "payloadSha256"),
-    }
-    observed: dict[str, Any] = {}
-    for path, keys in paths.items():
-        result = protected_read(client, path)
-        if any(result.get(key) is None for key in keys):
-            raise PublicationError("Existing live publication could not be verified")
-        if path == "/v1/data/status" and (
-            result.get("historyPublicationVersion") != 1 or result.get("authorityMode") != "D1_ACTIVE"
-        ):
-            raise PublicationError("Staging has not enabled freshness-isolated historical publication")
-        observed[path] = tuple(result[key] for key in keys)
-    return observed
-
+    result = protected_read(client, "/v1/admin/ingest/history")
+    if result.get("historyPublicationVersion") != 1 or result.get("authorityMode") != "D1_ACTIVE":
+        raise PublicationError("Staging has not enabled freshness-isolated historical publication")
+    live = result.get("live")
+    required = ("activeDataVersion", "ingestionId", "lastIngestUtc", "publishVersion", "payloadSha256")
+    if not isinstance(live, dict) or any(live.get(key) is None for key in required):
+        raise PublicationError("Existing live publication could not be verified")
+    return {key: live[key] for key in required}
 
 def publish_one(client: IngestClient, payload: dict[str, Any]) -> dict[str, Any]:
     manifest = payload["manifest"]
@@ -188,9 +180,10 @@ def publish_one(client: IngestClient, payload: dict[str, Any]) -> dict[str, Any]
     ):
         raise PublicationError("Protected D1 historical row count or digest did not match the archive candidate")
 
-    versioned = protected_read(client, f"/v1/data/manifest?version={version}")
+    versioned = readback.get("manifest")
     if (
-        versioned.get("ingestionId") != batch_id
+        not isinstance(versioned, dict)
+        or versioned.get("ingestionId") != batch_id
         or versioned.get("publishVersion") != version
         or versioned.get("latestTradingDate") != manifest["tradingDate"]
         or versioned.get("recordsCount") != expected_rows

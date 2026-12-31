@@ -11,7 +11,8 @@ const accessHeaders = {
 };
 const ingestPath = '/v1/admin/ingest';
 const historyId = `history-v1-${'a'.repeat(64)}`;
-const historyReadbackPath = `${ingestPath}/history/${historyId}`;
+const historyStatusPath = `${ingestPath}/history`;
+const historyReadbackPath = `${historyStatusPath}/${historyId}`;
 const liveId = 'live-publication-test';
 const historicalDay = '2024-08-07';
 const rawHash = 'b'.repeat(64);
@@ -96,6 +97,21 @@ describe('M3-05 historical settlement publication', () => {
     const liveCapture = new Date(Date.now() - 60_000).toISOString();
     const live = ingestCandidate(liveId, liveCapture.slice(0, 10), liveCapture);
     expect((await publish(env, live, 'live-publication-nonce')).status).toBe(200);
+    const serviceRequest = { headers: accessHeaders };
+    const before = await app.request(historyStatusPath, serviceRequest, env);
+    expect(before.status).toBe(200);
+    const liveStatus = await before.json();
+    expect(liveStatus).toEqual({
+      historyPublicationVersion: 1,
+      authorityMode: 'LEGACY_GITHUB',
+      live: {
+        activeDataVersion: `${live.manifest.tradingDate}-v1`,
+        ingestionId: liveId,
+        lastIngestUtc: liveCapture,
+        publishVersion: 1,
+        payloadSha256: payloadHash,
+      },
+    });
     const latestCache = await env.KV.get('latest_manifest');
     const latestIngestCache = await env.KV.get('last_ingest_utc');
     expect(latestCache).toBeTruthy();
@@ -111,25 +127,33 @@ describe('M3-05 historical settlement publication', () => {
     expect(await retry.json()).toMatchObject({ status: 'ACCEPTED', idempotent: true, publishVersion: 2 });
 
     const status = await app.request('/v1/data/status', {}, env);
-    expect(await status.json()).toMatchObject({
-      historyPublicationVersion: 1, publishVersion: 1, lastIngestUtc: liveCapture,
-    });
+    expect(await status.json()).toMatchObject({ publishVersion: 1, lastIngestUtc: liveCapture });
+    const after = await app.request(historyStatusPath, serviceRequest, env);
+    expect(after.status).toBe(200);
+    expect(await after.json()).toEqual(liveStatus);
     const health = await app.request('/v1/health', {}, env);
     expect(await health.json()).toMatchObject({ lastSuccessfulIngestUtc: liveCapture, staleBadge: false });
     const latest = await app.request('/v1/data/manifest', {}, env);
     expect(await latest.json()).toMatchObject({ ingestionId: liveId, publishVersion: 1 });
     const version = await app.request('/v1/data/manifest?version=2', {}, env);
-    expect(await version.json()).toMatchObject({ ingestionId: historyId, payloadSha256: payloadHash });
+    const manifest = await version.json();
+    expect(manifest).toMatchObject({
+      ingestionId: historyId,
+      payloadSha256: payloadHash,
+      archivePath,
+      fileHashes: { [archivePath]: compressedHash },
+      fileMetadata: { [archivePath]: { raw_sha256: rawHash, compressed_sha256: compressedHash } },
+    });
     expect(await env.KV.get('latest_manifest')).toBe(latestCache);
     expect(await env.KV.get('last_ingest_utc')).toBe(latestIngestCache);
     expect(JSON.parse((await env.KV.get('manifest:v2')) ?? '{}')).toMatchObject({ ingestionId: historyId });
 
     expect((await app.request(historyReadbackPath, {}, env)).status).toBe(403);
-    const readback = await app.request(historyReadbackPath, { headers: accessHeaders }, env);
+    const readback = await app.request(historyReadbackPath, serviceRequest, env);
     expect(readback.status).toBe(200);
     expect(await readback.json()).toMatchObject({
       batchId: historyId, publishVersion: 2, tradingDate: historicalDay,
-      recordsCount: 1, activeRows: 1, payloadSha256: payloadHash,
+      recordsCount: 1, activeRows: 1, payloadSha256: payloadHash, manifest,
     });
     const rows = await app.request(`/v1/stocks/OGDC/history?from=${historicalDay}&to=${historicalDay}`, {}, env);
     expect(await rows.json()).toMatchObject({
@@ -143,8 +167,21 @@ describe('M3-05 historical settlement publication', () => {
     expect((await publish(env, historical, 'history-only-nonce')).status).toBe(200);
     const status = await app.request('/v1/data/status', {}, env);
     expect(await status.json()).toMatchObject({ publishVersion: null, lastIngestUtc: null, activeDataVersion: 'NONE' });
+    const serviceStatus = await app.request(historyStatusPath, { headers: accessHeaders }, env);
+    expect(await serviceStatus.json()).toEqual({
+      historyPublicationVersion: 1, authorityMode: 'LEGACY_GITHUB', live: null,
+    });
     expect((await app.request('/v1/data/manifest', {}, env)).status).toBe(404);
     expect(await env.KV.get('latest_manifest')).toBeNull();
+  });
+
+  it('requires valid service credentials and rejects queries on the service status route', async () => {
+    const env = makeEnv();
+    expect((await app.request(historyStatusPath, {}, env)).status).toBe(403);
+    expect((await app.request(historyStatusPath, {
+      headers: { ...accessHeaders, 'CF-Access-Client-Secret': 'wrong-secret' },
+    }, env)).status).toBe(403);
+    expect((await app.request(`${historyStatusPath}?unexpected=true`, { headers: accessHeaders }, env)).status).toBe(400);
   });
 
   it('fails readback when active rows do not match the accepted batch date', async () => {
