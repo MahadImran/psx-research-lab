@@ -1,12 +1,6 @@
 {
   "history": [
     {
-      "action": "ack",
-      "at": "2026-12-30T00:51:27Z",
-      "message_id": "owner-autonomous-bridge-20261230T005047Z-1",
-      "session": "codex-20261230T004907Z-cli"
-    },
-    {
       "action": "checkpoint",
       "at": "2026-12-30T00:53:59Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2084,6 +2078,13 @@
       "at": "2026-12-31T21:23:03Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T21:23:36Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "REVIEW",
       "task": "M3-05"
     }
   ],
@@ -4363,7 +4364,13 @@
       "platform": "codex",
       "policy_revision": 10,
       "quota": "41%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T21:23:36Z",
+        "commit": "0112cafcebfd6fc162941abb072216446effe75e",
+        "evidence": "Independent review passed exact 0112caf for protected rerollout from the verified prior archive. Exact existing service Access scope, readback/unchanged live fingerprint, capture skip and same-version replay independently inspected. Live evidence pending.",
+        "result": "pass",
+        "session": "codex-overnight-fb7516aad31e420f"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4385,8 +4392,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:23:03Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-31T21:23:36Z"
     }
   }
 }
