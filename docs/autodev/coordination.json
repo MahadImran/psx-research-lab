@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "merge-lock",
-      "at": "2026-12-30T00:54:06Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M0-01"
-    },
-    {
       "action": "done",
       "at": "2026-12-30T00:54:28Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2085,6 +2078,13 @@
       "at": "2026-12-31T21:28:00Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T21:28:25Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "REVIEW",
       "task": "M3-05"
     }
   ],
@@ -4364,7 +4364,13 @@
       "platform": "codex",
       "policy_revision": 10,
       "quota": "40%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T21:28:25Z",
+        "commit": "49a10e729f4161f52758e1f0fe7dd9590ffe60de",
+        "evidence": "Independent reviewer accepted exact 49a10e7 for protected archive-only rollout: signed same coordination transport and unconditional no capture on push. Verified prior archived settlement required; live acceptance pending.",
+        "result": "pass",
+        "session": "codex-overnight-fb7516aad31e420f"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4386,8 +4392,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:28:00Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-31T21:28:25Z"
     }
   }
 }
