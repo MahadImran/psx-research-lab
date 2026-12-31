@@ -102,6 +102,24 @@ describe('collector health receipts and watchdog', () => {
     expect(raw.prepare('SELECT COUNT(*) AS count FROM health_logs').get()).toEqual({ count: 2 });
   });
 
+  it('keeps a publication gap visible until a retry succeeds', async () => {
+    const { db } = fixture = createSqliteD1();
+    const now = Date.now();
+    const retry = 'run-123456789abc';
+    const startedAtUtc = new Date(now - 1000).toISOString();
+    await recordCollectorReceipt(db, {
+      runId, startedAtUtc: new Date(now - 10_000).toISOString(), outcome: 'INGEST_FAILED',
+    }, now - 5000);
+    await recordCollectorReceipt(db, { runId: retry, startedAtUtc, outcome: 'STARTED' }, now - 1000);
+    expect(await readCollectorActivity(db, now)).toMatchObject({
+      lastCollectorOutcome: 'STARTED', watchdogStatus: 'COLLECTION_GAP',
+    });
+    await recordCollectorReceipt(db, { runId: retry, startedAtUtc, outcome: 'FULLY_SUCCESSFUL_CYCLE' }, now);
+    expect(await readCollectorActivity(db, now)).toMatchObject({
+      lastCollectorOutcome: 'FULLY_SUCCESSFUL_CYCLE', watchdogStatus: 'NO_ACTIVE_GAP',
+    });
+  });
+
   it('keeps a newer attempt ahead of an older completion', async () => {
     const { db } = fixture = createSqliteD1();
     const now = Date.now();

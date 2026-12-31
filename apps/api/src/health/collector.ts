@@ -115,13 +115,15 @@ export async function readCollectorActivity(db: D1Database, nowMs: number) {
   }
   const runs = [...byRun.values()].sort((a, b) => b.startedAtUtc.localeCompare(a.startedAtUtc));
   const last = runs[0];
-  const lastActionable = runs.find((run) => !EXPECTED_OUTCOMES.has(run.outcome));
   const lastSuccessful = runs.find((run) => SUCCESS_OUTCOMES.has(run.outcome));
   const missed = (run: (typeof runs)[number]) =>
     run.outcome === 'STARTED' && nowMs - Date.parse(run.startedAtUtc) >= START_GRACE_MS;
   const isGap = (run: (typeof runs)[number]) =>
     missed(run) || (run.outcome !== 'STARTED' && !SUCCESS_OUTCOMES.has(run.outcome) &&
       !EXPECTED_OUTCOMES.has(run.outcome));
+  const lastOutcome = runs.find((run) => run.outcome !== 'STARTED' && !EXPECTED_OUTCOMES.has(run.outcome));
+  const overdue = runs.some((run) => missed(run) &&
+    (!lastOutcome || run.startedAtUtc >= lastOutcome.startedAtUtc));
 
   return {
     lastAttemptUtc: last.startedAtUtc,
@@ -131,8 +133,8 @@ export async function readCollectorActivity(db: D1Database, nowMs: number) {
       nowMs - Date.parse(run.startedAtUtc) <= LOOKBACK_MS && isGap(run)).length,
     collectionGapWindowComplete:
       results.length < MAX_RECENT_EVENTS || Date.parse(results.at(-1)!.recorded_at_utc) <= nowMs - LOOKBACK_MS,
-    watchdogStatus: !lastActionable ? 'NO_ACTIVE_GAP' :
-      missed(lastActionable) ? 'OVERDUE' : isGap(lastActionable) ? 'COLLECTION_GAP' : 'NO_ACTIVE_GAP',
+    watchdogStatus: overdue ? 'OVERDUE' :
+      lastOutcome && isGap(lastOutcome) ? 'COLLECTION_GAP' : 'NO_ACTIVE_GAP',
   };
 }
 

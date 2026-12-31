@@ -71,7 +71,7 @@ def test_closed_and_dry_runs_keep_independent_heartbeat_truthful():
     assert start.args[1].endswith("Z")
     assert start.args[2] == "STARTED"
     assert finish.args[2] == "MARKET_CLOSED"
-    healthchecks.ping_skip.assert_called_once_with("weekend")
+    healthchecks.ping_skip.assert_called_once_with("MARKET_CLOSED")
     healthchecks.ping_start.assert_not_called()
     healthchecks.ping_success.assert_not_called()
 
