@@ -1955,6 +1955,13 @@
       "session": "antigravity-overnight-ded055ffc88f4250",
       "status": "DONE",
       "task": "M3-04"
+    },
+    {
+      "action": "claim",
+      "at": "2026-12-31T06:09:21Z",
+      "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
+      "session": "codex-overnight-18217ea93be04c46",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4076,6 +4083,35 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2026-12-31T06:08:18Z"
+    },
+    "M3-05": {
+      "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
+      "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
+      "claimed_at": "2026-12-31T06:09:21Z",
+      "platform": "codex",
+      "policy_revision": 7,
+      "quota": "59%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows/backfill.yml",
+          "apps/api/src/db",
+          "docs/DATA_CONTRACT.md",
+          "docs/DATA_QUALITY_AUDIT.md",
+          "docs/autodev/checkpoints/M3-05.md",
+          "docs/autodev/evidence/M3-05.md",
+          "services/collector"
+        ],
+        "resources": [
+          "archive-contract",
+          "cloud-provision",
+          "db-schema",
+          "psx-live"
+        ]
+      },
+      "session": "codex-overnight-18217ea93be04c46",
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-31T06:09:21Z"
     }
   }
 }
