@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "merge-lock",
-      "at": "2026-12-30T00:58:40Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M0-02"
-    },
-    {
       "action": "done",
       "at": "2026-12-30T00:58:53Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2087,6 +2080,13 @@
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "REVIEW",
       "task": "M3-05"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-31T21:35:33Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "DONE",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -3141,14 +3141,7 @@
       "to": "antigravity-owner-m305-perm"
     }
   ],
-  "merge": {
-    "at": "2026-12-31T21:34:18Z",
-    "main_base": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
-    "note": "Verified and independently accepted M3-05 exact checkpoint and unchanged origin/main; integrate by fast-forward.",
-    "reviewed_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
-    "session": "codex-overnight-fb7516aad31e420f",
-    "task": "M3-05"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 7,
@@ -4367,7 +4360,11 @@
         "note": "Hosted acceptance PASS 53041602448: 20/20 Access, capture skipped, 589 active rows, version 2, archive digest match, same-version idempotent replay and unchanged live freshness. Temporary date variable removed. Docs-only follow-up before exact integration review."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
+      "completed_at": "2026-12-31T21:35:33Z",
+      "completed_by": "codex-overnight-fb7516aad31e420f",
+      "integration_evidence": "M3-05 independently accepted. Hosted capture 53039905092 archived one December 28 exact settlement with 3 shared reservations; 589 eligible and 23 quarantined. Staging 53041602448 PASS: Access 20/20, 589 D1 active rows at version 2, manifest/archive digest match, same-version idempotent replay, unchanged live freshness, zero recapture. Main CI 53041936489 PASS on exact integration head. Local 264 Python/68 TS and lint/typecheck/build, Wrangler dry-run and actionlint passed. Evidence docs/autodev/evidence/M3-05.md.",
       "last_owner": "codex-overnight-18217ea93be04c46",
+      "merged_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
@@ -4399,9 +4396,9 @@
         ]
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
-      "session": "codex-overnight-fb7516aad31e420f",
-      "status": "REVIEW",
-      "updated_at": "2026-12-31T21:34:18Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-31T21:35:33Z"
     }
   }
 }
