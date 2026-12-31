@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { createMiddleware } from 'hono/factory';
 import {
   MAX_UPSTREAM_REQUESTS_PER_24H,
   MAX_INGEST_BODY_BYTES,
@@ -49,8 +48,6 @@ const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
 const KARACHI_OFFSET_MS = 5 * 60 * 60 * 1000;
 const HISTORY_BATCH_PREFIX = 'history-v1-';
 const HISTORY_BATCH_ID = /^history-v1-[0-9a-f]{64}$/;
-const HISTORY_STATUS_PATH = '/v1/admin/ingest/history';
-const HISTORY_READBACK_PATH = /^\/v1\/admin\/ingest\/history\/[^/]+$/;
 const MAX_HISTORY_PUBLICATION_BARS = 1000; // The collector accepts at most 1000 rows per settlement.
 
 function validHistoryPublication({ collectorRunId, manifest, bars, snapshot, indices }: IngestPayload): boolean {
@@ -461,12 +458,7 @@ type Variables = {
 };
 
 function allowedRolesForPath(pathname: string): readonly CallerRole[] {
-  if (
-    pathname === '/v1/admin/ingest' ||
-    pathname === HISTORY_STATUS_PATH ||
-    HISTORY_READBACK_PATH.test(pathname) ||
-    pathname.startsWith('/v1/admin/coord/')
-  ) {
+  if (pathname === '/v1/admin/ingest' || pathname.startsWith('/v1/admin/coord/')) {
     return ['service'];
   }
   if (pathname.startsWith('/v1/admin/')) {
@@ -946,86 +938,6 @@ app.get('/v1/indices/:code', async (c) => {
   }
 
   return c.json(idx);
-});
-
-// Cloudflare Access service identity is required even when global enforcement is disabled locally.
-const requireHistoryReadbackIdentity = createMiddleware<{ Bindings: Bindings; Variables: Variables }>(async (c, next) => {
-  const existingIdentity = c.get('identity');
-  const accessCheck =
-    existingIdentity?.valid && existingIdentity.role === 'service'
-      ? existingIdentity
-      : await resolveCallerIdentity(c.req.raw, c.env ?? {}, ['service']);
-  if (!accessCheck.valid || accessCheck.role !== 'service') {
-    return c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403);
-  }
-  if (new URL(c.req.url).search !== '') {
-    return c.json({ error: 'Bad Request', reason: 'Query parameters are not permitted on history readback' }, 400);
-  }
-  await next();
-});
-
-app.get(HISTORY_STATUS_PATH, requireHistoryReadbackIdentity, async (c) => {
-  if (!c.env?.DB) {
-    return c.json({ error: 'Service Unavailable', reason: 'D1 binding required' }, 503);
-  }
-  const [coord, latest] = await Promise.all([
-    readHealthCoordMetrics(c.env.DB),
-    getLatestLivePublication(c.env.DB),
-  ]);
-  return c.json({
-    historyPublicationVersion: 1,
-    authorityMode: coord.authorityMode,
-    live: latest ? {
-      activeDataVersion: formatActiveDataVersion(latest),
-      ingestionId: latest.ingestion_id,
-      lastIngestUtc: latest.fetched_at_utc,
-      publishVersion: latest.publish_version,
-      payloadSha256: latest.payload_sha256,
-    } : null,
-  });
-});
-
-// Bounded readback of one accepted history batch and its stored manifest.
-app.get('/v1/admin/ingest/history/:batchId', requireHistoryReadbackIdentity, async (c) => {
-  const batchId = c.req.param('batchId');
-  if (!HISTORY_BATCH_ID.test(batchId)) {
-    return c.json({ error: 'Bad Request', reason: 'Invalid history publication request' }, 400);
-  }
-  if (!c.env?.DB) {
-    return c.json({ error: 'Service Unavailable', reason: 'D1 binding required' }, 503);
-  }
-  const publication = await c.env.DB.prepare(
-    `SELECT p.publish_version, p.ingestion_id, p.manifest_json, p.payload_sha256, p.content_sha256,
-            p.trading_date, p.source, p.records_count, p.fetched_at_utc, p.published_at_utc,
-            COUNT(b.ingestion_id) AS activeRows,
-            COUNT(DISTINCT CASE WHEN b.source = p.source AND b.trading_date = p.trading_date
-              AND b.is_quarantined = 0 THEN b.symbol END) AS verifiedRows
-     FROM data_publications p
-     JOIN raw_ingestions r ON r.ingestion_id = p.ingestion_id
-     LEFT JOIN daily_bars b ON b.ingestion_id = p.ingestion_id AND b.is_active = 1
-     WHERE p.ingestion_id = ? AND p.source = 'psx-dps'
-       AND r.status = 'ACCEPTED' AND r.publish_version = p.publish_version
-     GROUP BY p.publish_version`
-  ).bind(batchId).first<AcceptedPublicationRow & {
-    activeRows: number;
-    verifiedRows: number;
-  }>();
-  if (!publication) {
-    return c.json({ error: 'Not Found', reason: 'No accepted history publication for this batch' }, 404);
-  }
-  if (publication.verifiedRows !== publication.activeRows) {
-    return c.json({ error: 'Conflict', reason: 'Active history rows do not match publication scope' }, 409);
-  }
-  return c.json({
-    batchId,
-    publishVersion: publication.publish_version,
-    tradingDate: publication.trading_date,
-    payloadSha256: publication.payload_sha256,
-    contentSha256: publication.content_sha256,
-    recordsCount: publication.records_count,
-    activeRows: publication.activeRows,
-    manifest: buildManifestResponse(publication),
-  });
 });
 
 // Protected Ingestion Endpoint (Requires Cloudflare Access service identity + HMAC v2 + Durable Replay Nonce + D1 Persistence)
@@ -2057,6 +1969,73 @@ async function authenticateAdminCoordRequest(
 
   return { ok: true, db: c.env.DB, body: bodyObj };
 }
+
+// Signed service readback of operational freshness and, optionally, one accepted history batch.
+app.post('/v1/admin/coord/history-publication', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const { db, body } = auth;
+  const { batchId } = body;
+  if (
+    Object.keys(body).some((key) => key !== 'timestamp' && key !== 'nonce' && key !== 'batchId') ||
+    (batchId !== undefined && (typeof batchId !== 'string' || !HISTORY_BATCH_ID.test(batchId)))
+  ) {
+    return c.json({ error: 'Bad Request', reason: 'Invalid history publication request' }, 400);
+  }
+  const [coord, latest] = await Promise.all([
+    readHealthCoordMetrics(db),
+    getLatestLivePublication(db),
+  ]);
+  const status = {
+    historyPublicationVersion: 1,
+    authorityMode: coord.authorityMode,
+    live: latest ? {
+      activeDataVersion: formatActiveDataVersion(latest),
+      ingestionId: latest.ingestion_id,
+      lastIngestUtc: latest.fetched_at_utc,
+      publishVersion: latest.publish_version,
+      payloadSha256: latest.payload_sha256,
+    } : null,
+  };
+  if (batchId === undefined) {
+    return c.json(status);
+  }
+  const publication = await db.prepare(
+    `SELECT p.publish_version, p.ingestion_id, p.manifest_json, p.payload_sha256, p.content_sha256,
+            p.trading_date, p.source, p.records_count, p.fetched_at_utc, p.published_at_utc,
+            COUNT(b.ingestion_id) AS activeRows,
+            COUNT(DISTINCT CASE WHEN b.source = p.source AND b.trading_date = p.trading_date
+              AND b.is_quarantined = 0 THEN b.symbol END) AS verifiedRows
+     FROM data_publications p
+     JOIN raw_ingestions r ON r.ingestion_id = p.ingestion_id
+     LEFT JOIN daily_bars b ON b.ingestion_id = p.ingestion_id AND b.is_active = 1
+     WHERE p.ingestion_id = ? AND p.source = 'psx-dps'
+       AND r.status = 'ACCEPTED' AND r.publish_version = p.publish_version
+     GROUP BY p.publish_version`
+  ).bind(batchId).first<AcceptedPublicationRow & {
+    activeRows: number;
+    verifiedRows: number;
+  }>();
+  if (!publication) {
+    return c.json({ error: 'Not Found', reason: 'No accepted history publication for this batch' }, 404);
+  }
+  if (publication.verifiedRows !== publication.activeRows) {
+    return c.json({ error: 'Conflict', reason: 'Active history rows do not match publication scope' }, 409);
+  }
+  return c.json({
+    ...status,
+    readback: {
+      batchId,
+      publishVersion: publication.publish_version,
+      tradingDate: publication.trading_date,
+      payloadSha256: publication.payload_sha256,
+      contentSha256: publication.content_sha256,
+      recordsCount: publication.records_count,
+      activeRows: publication.activeRows,
+      manifest: buildManifestResponse(publication),
+    },
+  });
+});
 
 app.post('/v1/admin/coord/state', async (c) => {
   const auth = await authenticateAdminCoordRequest(c);

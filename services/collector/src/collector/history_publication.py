@@ -1,12 +1,12 @@
 """Verify capacity and publish one archive-backed historical settlement."""
 
+from collections.abc import Callable
 from datetime import datetime, timezone
 import json
 import logging
 import os
 import re
 import urllib.error
-import urllib.parse
 import urllib.request
 from typing import Any
 
@@ -118,23 +118,7 @@ def check_d1_capacity() -> dict[str, int]:
             "d1RowsReadUtcToday": reads, "d1RowsWrittenUtcToday": writes}
 
 
-def protected_read(client: IngestClient, path: str) -> dict[str, Any]:
-    origin = urllib.parse.urlsplit(client.api_url)
-    if (
-        origin.scheme != "https" or not origin.hostname or origin.username is not None
-        or origin.path or origin.query or origin.fragment or not client.client_id
-        or not client.client_secret
-    ):
-        raise PublicationError("Protected history readback needs an HTTPS staging origin and Access credentials")
-    operation = "Protected history status" if path == "/v1/admin/ingest/history" else "Protected batch readback"
-    return request_json(f"{client.api_url}{path}", {
-        "CF-Access-Client-Id": client.client_id,
-        "CF-Access-Client-Secret": client.client_secret,
-    }, operation)
-
-
-def live_freshness(client: IngestClient) -> dict[str, Any]:
-    result = protected_read(client, "/v1/admin/ingest/history")
+def live_freshness(result: dict[str, Any]) -> dict[str, Any]:
     if result.get("historyPublicationVersion") != 1 or result.get("authorityMode") != "D1_ACTIVE":
         raise PublicationError("Staging has not enabled freshness-isolated historical publication")
     live = result.get("live")
@@ -143,11 +127,16 @@ def live_freshness(client: IngestClient) -> dict[str, Any]:
         raise PublicationError("Existing live publication could not be verified")
     return {key: live[key] for key in required}
 
-def publish_one(client: IngestClient, payload: dict[str, Any]) -> dict[str, Any]:
+
+def publish_one(
+    client: IngestClient,
+    payload: dict[str, Any],
+    read_history: Callable[[str | None], dict[str, Any]],
+) -> dict[str, Any]:
     manifest = payload["manifest"]
     batch_id = payload["collectorRunId"]
     expected_rows = len(payload["bars"])
-    before = live_freshness(client)
+    before = live_freshness(read_history(None))
 
     # The server may include validation details in an error body. Keep those out of public CI.
     log = logging.getLogger("collector.ingest_client")
@@ -163,7 +152,10 @@ def publish_one(client: IngestClient, payload: dict[str, Any]) -> dict[str, Any]
     if receipt.get("batchId") != batch_id or not nonnegative_integer(version) or version == 0:
         raise PublicationError("Historical ingestion receipt did not identify the submitted batch")
 
-    readback = protected_read(client, f"/v1/admin/ingest/history/{batch_id}")
+    result = read_history(batch_id)
+    readback = result.get("readback")
+    if not isinstance(readback, dict):
+        raise PublicationError("Protected D1 response lacked the historical batch readback")
     expected = {
         "batchId": batch_id,
         "tradingDate": manifest["tradingDate"],
@@ -193,8 +185,13 @@ def publish_one(client: IngestClient, payload: dict[str, Any]) -> dict[str, Any]
         or versioned.get("fileMetadata") != manifest["fileMetadata"]
     ):
         raise PublicationError("Versioned D1 manifest did not match the archived settlement")
-    if live_freshness(client) != before:
+    if live_freshness(result) != before:
         raise PublicationError("Live freshness changed during historical publication")
-    return {"status": receipt["status"], "publishVersion": version, "activeRows": expected_rows,
-            "idempotent": receipt.get("idempotent") is True,
-            "archiveDigestMatch": True, "liveFreshnessUnchanged": True}
+    return {
+        "status": receipt["status"],
+        "publishVersion": version,
+        "activeRows": expected_rows,
+        "idempotent": receipt.get("idempotent") is True,
+        "archiveDigestMatch": True,
+        "liveFreshnessUnchanged": True,
+    }

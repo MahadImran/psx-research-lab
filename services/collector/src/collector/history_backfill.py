@@ -18,7 +18,9 @@ from .calendar import MarketCalendar, PKT_ZONE
 from .cooldown import CooldownManager
 from .history_publication import PublicationError, check_d1_capacity, publish_one
 from .ingest_client import IngestClient
-from .persistent_budget import BACKFILL_CAPTURE_PENDING, BudgetExceededError, PersistentCoordinator
+from .persistent_budget import (
+    BACKFILL_CAPTURE_PENDING, BudgetExceededError, PersistentCoordinator, RemoteStateError,
+)
 from .pipeline import CollectorPipeline, _compute_eod_semantic_sha256, _normalize_replayed_eod_row
 from .reconciliation import EODReconciler
 from .storage import StorageManager
@@ -302,6 +304,16 @@ class BackfillCaptureCoordinator(PersistentCoordinator):
         super().reserve_request(endpoint)
         self.capture_reservations += 1
 
+    def read_history_publication(self, batch_id: str | None) -> dict[str, Any]:
+        body = {"batchId": batch_id} if batch_id is not None else {}
+        try:
+            status, result = self._d1_post("/v1/admin/coord/history-publication", body)
+        except RemoteStateError as err:
+            raise PublicationError("Signed history verification did not return a D1 response") from err
+        if status != 200:
+            raise PublicationError(f"Signed history verification returned HTTP {status}")
+        return result
+
 
 def verify_capture_budget(day: date, now: datetime) -> None:
     if os.environ.get("PSX_BACKFILL_APPROVED_CAPTURE_DATE") != day.isoformat():
@@ -472,10 +484,10 @@ def main() -> int:
                     if coordinator.get_pending_cycles():
                         raise BackfillError("Other publication work is pending in the collector")
                     client = IngestClient()
-                    outcome = publish_one(client, payload)
+                    outcome = publish_one(client, payload, coordinator.read_history_publication)
                     print(json.dumps(outcome), flush=True)
                     if args.verify_replay:
-                        replay = publish_one(client, payload)
+                        replay = publish_one(client, payload, coordinator.read_history_publication)
                         if not replay["idempotent"] or replay["publishVersion"] != outcome["publishVersion"]:
                             raise BackfillError("Historical replay did not return the same accepted version")
                         print(json.dumps(replay), flush=True)

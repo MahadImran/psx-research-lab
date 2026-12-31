@@ -21,7 +21,7 @@ PAYLOAD = {
 
 
 @pytest.fixture
-def protected_api(monkeypatch):
+def protected_api():
     client = Mock()
     client.send_ingestion.return_value = True, 200, {
         "status": "ACCEPTED", "batchId": BATCH_ID, "publishVersion": 2,
@@ -46,19 +46,13 @@ def protected_api(monkeypatch):
             "fileMetadata": PAYLOAD["manifest"]["fileMetadata"],
         },
     }
-    replies = {
-        "/v1/admin/ingest/history": status,
-        f"/v1/admin/ingest/history/{BATCH_ID}": readback,
-    }
-    monkeypatch.setattr(
-        "collector.history_publication.protected_read", lambda _, path: replies[path],
-    )
+    replies = {None: status, BATCH_ID: {**status, "readback": readback}}
     return client, replies
 
 
 def test_publishes_only_after_protected_capability_and_confirms_readback(protected_api):
-    client, _ = protected_api
-    report = publish_one(client, PAYLOAD)
+    client, replies = protected_api
+    report = publish_one(client, PAYLOAD, replies.__getitem__)
     client.send_ingestion.assert_called_once_with(PAYLOAD)
     assert report == {
         "status": "ACCEPTED", "publishVersion": 2, "activeRows": 1,
@@ -68,29 +62,29 @@ def test_publishes_only_after_protected_capability_and_confirms_readback(protect
 
 def test_old_deployment_is_refused_before_sending_history(protected_api):
     client, replies = protected_api
-    del replies["/v1/admin/ingest/history"]["historyPublicationVersion"]
+    del replies[None]["historyPublicationVersion"]
     with pytest.raises(PublicationError, match="freshness-isolated"):
-        publish_one(client, PAYLOAD)
+        publish_one(client, PAYLOAD, replies.__getitem__)
     client.send_ingestion.assert_not_called()
 
 
 def test_refuses_partial_d1_activation(protected_api):
     client, replies = protected_api
-    replies[f"/v1/admin/ingest/history/{BATCH_ID}"]["activeRows"] = 0
+    replies[BATCH_ID]["readback"]["activeRows"] = 0
     with pytest.raises(PublicationError, match="row count or digest"):
-        publish_one(client, PAYLOAD)
+        publish_one(client, PAYLOAD, replies.__getitem__)
 
 
 def test_fails_when_publishing_changes_live_freshness(protected_api):
     client, replies = protected_api
 
     def ingest(_payload):
-        replies["/v1/admin/ingest/history"]["live"]["publishVersion"] = 2
+        replies[BATCH_ID]["live"]["publishVersion"] = 2
         return True, 200, {"status": "ACCEPTED", "batchId": BATCH_ID, "publishVersion": 2}
 
     client.send_ingestion.side_effect = ingest
     with pytest.raises(PublicationError, match="freshness changed"):
-        publish_one(client, PAYLOAD)
+        publish_one(client, PAYLOAD, replies.__getitem__)
 
 
 @pytest.mark.parametrize("writes,expected", [(1000, True), (41000, False)])
