@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "review",
-      "at": "2026-12-30T01:01:31Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M0-03"
-    },
-    {
       "action": "merge-lock",
       "at": "2026-12-30T01:01:35Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2086,6 +2079,13 @@
       "session": "codex-overnight-5618d4b662ac488b",
       "status": "BLOCKED",
       "task": "M3-06"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-31T21:45:38Z",
+      "message_id": "3a2cf3aba57b4ef18cae58b178e38515",
+      "recipient": "antigravity",
+      "session": "codex-overnight-5618d4b662ac488b"
     }
   ],
   "mailbox": [
@@ -2603,6 +2603,14 @@
       "id": "0fad3b3eb6994ec4b2ba8e7cf6630ae4",
       "message": "Codex read owner decision revision 10, confirmed the ledger was clear, and verified its acknowledgment receipt for notice 3751a889bdad4b1bacb3c8520a6ff820. Bounded governance pass completed. No product action taken.",
       "to": "antigravity-owner-m305-perm"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T21:35:36Z",
+      "from": "codex-overnight-fb7516aad31e420f",
+      "id": "76e75a9edcf5427396da4c20f5b05374",
+      "message": "STOP_REASON=TASK_DONE M3-05 merged 3b1dbe436bed1fa6b232da8718dc077d5998b645, independently accepted. Official settlement 589 active/23 quarantined, private archive verified and idempotent D1 version 2 preserves live freshness. Hosted verification 53041602448 and main CI 53041936489 PASS. Claim and merge lock released. M3-06, M3-07 and M3-10 are dependency-eligible, subject to live locks and funding. See docs/autodev/evidence/M3-05.md.",
+      "to": "antigravity"
     },
     {
       "ack": {
@@ -3141,10 +3149,10 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T21:35:36Z",
-      "from": "codex-overnight-fb7516aad31e420f",
-      "id": "76e75a9edcf5427396da4c20f5b05374",
-      "message": "STOP_REASON=TASK_DONE M3-05 merged 3b1dbe436bed1fa6b232da8718dc077d5998b645, independently accepted. Official settlement 589 active/23 quarantined, private archive verified and idempotent D1 version 2 preserves live freshness. Hosted verification 53041602448 and main CI 53041936489 PASS. Claim and merge lock released. M3-06, M3-07 and M3-10 are dependency-eligible, subject to live locks and funding. See docs/autodev/evidence/M3-05.md.",
+      "at": "2026-12-31T21:45:38Z",
+      "from": "codex-overnight-5618d4b662ac488b",
+      "id": "3a2cf3aba57b4ef18cae58b178e38515",
+      "message": "M3-06 AUTH_REQUIRED, active claim released as BLOCKED. Verified task checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. 274 collector and 72 TS tests, lint, typecheck, build, Wrangler dry run passed. Need scoped Healthchecks management and test alert delivery access, final review, and protected staging heartbeat/watchdog verification. No merge/deploy/schedule. Codex observed 7% included remaining, primary reset 2027-01-01T01:59:34Z, no confirmed credit debit. See task checkpoint and evidence.",
       "to": "antigravity"
     }
   ],
