@@ -13,6 +13,36 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../s
 from collector.archive import DurableArchiveManager, ArchiveCommitError, ArchiveCredentialsError
 
 
+@pytest.mark.parametrize("contents_status", [200, 403, 404])
+def test_private_archive_preflight_requires_contents_access(contents_status):
+    manager = DurableArchiveManager(token="fake-token", repo_name="test/repo", require_remote=True)
+    archive_url = "https://api.github.com/repos/test/repo"
+    contents_url = f"{archive_url}/contents/manifests"
+    metadata = MagicMock()
+    metadata.__enter__.return_value = metadata
+    metadata.read.return_value = b'{"private": true, "full_name": "Test/Repo"}'
+    contents = MagicMock(status=200)
+    contents.__enter__.return_value = contents
+    contents.geturl.return_value = contents_url
+    outcome = (
+        contents if contents_status == 200 else
+        urllib.error.HTTPError(contents_url, contents_status, "Forbidden", {}, None)
+    )
+
+    with patch("urllib.request.urlopen", side_effect=[metadata, outcome]) as urlopen:
+        if contents_status == 200:
+            manager.verify_private_repo_access()
+        else:
+            with pytest.raises(ArchiveCredentialsError, match="manifests directory is not readable"):
+                manager.verify_private_repo_access()
+
+    requests = [call.args[0] for call in urlopen.call_args_list]
+    assert [request.full_url for request in requests] == [archive_url, contents_url]
+    assert [request.get_method() for request in requests] == ["GET", "GET"]
+    assert all(request.unredirected_hdrs["Authorization"] == "Bearer fake-token" for request in requests)
+    contents.read.assert_not_called()
+
+
 def test_archive_manager_stages_sharded_gzip(tmp_path):
     archive_dir = str(tmp_path / "archive")
     mgr = DurableArchiveManager(token=None, local_archive_dir=archive_dir)

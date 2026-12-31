@@ -21,6 +21,11 @@ _TOKEN_SCRIPT_RE = re.compile(r"window\.__ps\s*=\s*(\{.*?\})\s*(?:;|</script>)",
 _TOKEN_VALID_RE = re.compile(r"^[A-Za-z0-9_-]{16,}$")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class PSXTokenProvider:
     def __init__(
         self,
@@ -28,11 +33,13 @@ class PSXTokenProvider:
         timeout_seconds: float = 10.0,
         budget_recorder: Optional[Any] = None,
         cooldown_manager: Optional[Any] = None,
+        single_response_limit: Optional[int] = None,
     ):
         self.ttl_seconds = ttl_seconds
         self.timeout_seconds = timeout_seconds
         self.budget_recorder = budget_recorder
         self.cooldown_manager = cooldown_manager
+        self.single_response_limit = single_response_limit
         self._cached_token: Optional[str] = None
         self._cached_at: Optional[datetime] = None
 
@@ -66,12 +73,22 @@ class PSXTokenProvider:
                 "https://dps.psx.com.pk/",
                 headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"}
             )
-            with urllib.request.urlopen(req, context=ctx, timeout=self.timeout_seconds) as res:
-                html = res.read().decode("utf-8", errors="ignore")
+            if self.single_response_limit is None:
+                with urllib.request.urlopen(req, context=ctx, timeout=self.timeout_seconds) as res:
+                    raw = res.read()
+            else:
+                opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=ctx))
+                with opener.open(req, timeout=self.timeout_seconds) as res:
+                    raw = res.read(self.single_response_limit + 1)
+                if len(raw) > self.single_response_limit:
+                    raise CircuitBreakerTrippedError("Bounded session response exceeds the byte limit")
+            html = raw.decode("utf-8", errors="ignore")
 
             match = _TOKEN_SCRIPT_RE.search(html)
             if not match:
                 logger.warning("Could not find window.__ps payload in PSX homepage HTML")
+                if self.single_response_limit is not None:
+                    raise CircuitBreakerTrippedError("Bounded session token missing")
                 return None
 
             payload = json.loads(match.group(1))
@@ -81,7 +98,9 @@ class PSXTokenProvider:
                 self._cached_at = datetime.now(timezone.utc)
                 return token
             else:
-                logger.warning("Extracted token failed validation: %s", token)
+                logger.warning("Extracted token failed validation")
+                if self.single_response_limit is not None:
+                    raise CircuitBreakerTrippedError("Bounded session token invalid")
                 return None
         except urllib.error.HTTPError as e:
             retry_after = self._extract_retry_after(getattr(e, "headers", None))
@@ -100,13 +119,19 @@ class PSXTokenProvider:
                 raise CircuitBreakerTrippedError(
                     f"Session token fetch failed with HTTP {e.code}; failing closed."
                 ) from e
-            logger.warning("Failed to refresh PSX session token (HTTP %s): %s", e.code, e)
+            logger.warning("Failed to refresh PSX session token (HTTP %s)", e.code)
+            if self.single_response_limit is not None:
+                raise CircuitBreakerTrippedError("Bounded session token retrieval failed") from e
             return self._cached_token
+        except CircuitBreakerTrippedError:
+            raise
         except Exception as e:
             if self.cooldown_manager is not None:
                 self.cooldown_manager.record_error(500, reason=str(e))
                 self.cooldown_manager.check_preflight()
-            logger.warning("Failed to refresh PSX session token: %s", e)
+            logger.warning("Failed to refresh PSX session token (%s)", type(e).__name__)
+            if self.single_response_limit is not None:
+                raise CircuitBreakerTrippedError("Bounded session token retrieval failed") from e
             return self._cached_token  # Return last known token if available
 
     def get_authenticated_headers(self, referer_path: str = "/") -> Dict[str, str]:

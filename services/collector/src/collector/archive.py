@@ -12,6 +12,7 @@ import base64
 import fcntl
 import gzip
 import hashlib
+from io import BytesIO
 import json
 import logging
 import os
@@ -72,6 +73,37 @@ class DurableArchiveManager:
             "User-Agent": "PSXResearchLabCollector/1.0",
         }
 
+    def verify_private_repo_access(self) -> None:
+        """Verify private archive identity and Contents access before migration."""
+        url = f"https://api.github.com/repos/{self.repo_name}"
+        headers = self._get_headers()
+        authorization = headers.pop("Authorization")
+        req = urllib.request.Request(url, headers=headers)
+        req.add_unredirected_header("Authorization", authorization)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read(64 * 1024))
+        except (OSError, ValueError) as err:
+            raise ArchiveCredentialsError("Could not verify private archive repository") from err
+        if (
+            not isinstance(data, dict)
+            or data.get("private") is not True
+            or str(data.get("full_name", "")).casefold() != self.repo_name.casefold()
+        ):
+            raise ArchiveCredentialsError("Private archive repository identity was not verified")
+
+        # Repository metadata can be readable even when the token lacks Contents access.
+        # Inspect the directory response status without reading or logging the listing.
+        req = urllib.request.Request(f"{url}/contents/manifests", headers=headers)
+        req.add_unredirected_header("Authorization", authorization)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                if resp.status == 200 and resp.geturl() == req.full_url:
+                    return
+        except OSError as err:
+            raise ArchiveCredentialsError("Private archive manifests directory is not readable") from err
+        raise ArchiveCredentialsError("Private archive manifests directory is not readable")
+
     def stage_locally(
         self,
         source: str,
@@ -130,14 +162,22 @@ class DurableArchiveManager:
 
         return rel_path, compressed, sha256_hash, len(payload)
 
-    def _verify_exact_raw(self, rel_path: str, compressed: bytes) -> None:
+    def _verify_exact_raw(
+        self, rel_path: str, compressed: bytes, max_raw_bytes: Optional[int] = None,
+    ) -> None:
         if not rel_path.startswith("raw/") or not rel_path.endswith(".raw.gz"):
             return
         expected_sha256 = rel_path.removesuffix(".raw.gz").rsplit("_", 1)[-1]
         try:
             if not compressed:
                 raise EOFError("missing gzip member")
-            raw_bytes = gzip.decompress(compressed)
+            if max_raw_bytes is None:
+                raw_bytes = gzip.decompress(compressed)
+            else:
+                with gzip.GzipFile(fileobj=BytesIO(compressed)) as raw:
+                    raw_bytes = raw.read(max_raw_bytes + 1)
+                if len(raw_bytes) > max_raw_bytes:
+                    raise ArchiveCommitError("Archive object exceeds the uncompressed size cap")
         except (OSError, EOFError, zlib.error) as e:
             raise ArchiveCommitError(f"Invalid gzip for exact raw archive object {rel_path}") from e
         if self.compute_sha256(raw_bytes) != expected_sha256:
@@ -457,6 +497,9 @@ class DurableArchiveManager:
         rel_path: str,
         retries: int = 0,
         retry_delay: float = 0.5,
+        *,
+        max_bytes: Optional[int] = None,
+        max_raw_bytes: Optional[int] = None,
     ) -> Tuple[Optional[bytes], Optional[str]]:
         """
         Reads a file back from the archive repository.
@@ -469,8 +512,10 @@ class DurableArchiveManager:
             full_local = os.path.join(self.local_archive_dir, rel_path)
             if os.path.exists(full_local):
                 with open(full_local, "rb") as f:
-                    content_bytes = f.read()
-                self._verify_exact_raw(rel_path, content_bytes)
+                    content_bytes = f.read() if max_bytes is None else f.read(max_bytes + 1)
+                if max_bytes is not None and len(content_bytes) > max_bytes:
+                    raise ArchiveCommitError("Archive object exceeds the stored size cap")
+                self._verify_exact_raw(rel_path, content_bytes, max_raw_bytes)
                 return content_bytes, "local-sha"
             return None, None
 
@@ -483,7 +528,12 @@ class DurableArchiveManager:
             try:
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, timeout=15) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
+                    # Contents API JSON includes base64, line breaks and blob metadata.
+                    envelope_limit = None if max_bytes is None else 2 * max_bytes + 8192
+                    body = resp.read() if envelope_limit is None else resp.read(envelope_limit + 1)
+                    if envelope_limit is not None and len(body) > envelope_limit:
+                        raise ArchiveCommitError("Archive response exceeds the size cap")
+                    data = json.loads(body.decode("utf-8"))
                     if not isinstance(data, dict):
                         raise ArchiveCommitError(f"Unexpected non-object response reading {rel_path}")
                     file_sha = data.get("sha")
@@ -500,6 +550,8 @@ class DurableArchiveManager:
                             f"Remote Contents API omitted content for {rel_path} (size={reported_size})"
                         )
                     content_bytes = base64.b64decode(encoded_content)
+                    if max_bytes is not None and len(content_bytes) > max_bytes:
+                        raise ArchiveCommitError("Archive object exceeds the stored size cap")
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     if attempt < retries:
@@ -515,7 +567,7 @@ class DurableArchiveManager:
                     continue
                 raise ArchiveCommitError(f"Network error reading back {rel_path}: {e}")
             else:
-                self._verify_exact_raw(rel_path, content_bytes)
+                self._verify_exact_raw(rel_path, content_bytes, max_raw_bytes)
                 return content_bytes, file_sha
         return None, None
 

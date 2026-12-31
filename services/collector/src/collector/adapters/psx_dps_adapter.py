@@ -10,8 +10,10 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 from .base import PSXSourceAdapter, UpstreamResponse
+from ..budget import BudgetExceededError as LocalBudgetExceededError
 from ..budget import RequestBudgetManager
 from ..cooldown import CooldownManager, CircuitBreakerTrippedError
+from ..persistent_budget import BudgetExceededError, LeaseConflictError, RemoteStateError
 from ..session_token import PSXTokenProvider
 from ..vendor.psx_dps.client import Client as DPSClient
 from ..vendor.psx_dps.errors import NoData, UnknownSymbol, UpstreamError, RateLimited
@@ -110,11 +112,14 @@ class PSXDPSAdapter(PSXSourceAdapter):
         token_provider: Optional[PSXTokenProvider] = None,
         min_interval_seconds: float = 1.0,
         timeout_seconds: float = 15.0,
+        single_response_limit: Optional[int] = None,
     ):
         super().__init__(source_name="psx-dps")
         self.budget_manager = budget_manager or RequestBudgetManager()
         self.cooldown_manager = cooldown_manager or CooldownManager(coordinator=self.budget_manager)
-        self.token_provider = token_provider or PSXTokenProvider(budget_recorder=self.budget_manager)
+        self.token_provider = token_provider or PSXTokenProvider(
+            budget_recorder=self.budget_manager, single_response_limit=single_response_limit,
+        )
         self.min_interval_seconds = min_interval_seconds
         self.timeout_seconds = timeout_seconds
 
@@ -129,6 +134,10 @@ class PSXDPSAdapter(PSXSourceAdapter):
         )
         self.client.transport.token_provider = self.token_provider
         self.client.transport.budget_recorder = self.budget_manager
+        if single_response_limit is not None:
+            self.client.transport.single_response_limit = single_response_limit
+            self.client.transport.cooldown_manager = self.cooldown_manager
+            self.token_provider.cooldown_manager = self.cooldown_manager
         self.token_provider.budget_recorder = self.budget_manager
 
     def describe_capabilities(self) -> Dict[str, Any]:
@@ -225,6 +234,11 @@ class PSXDPSAdapter(PSXSourceAdapter):
                 raw_bytes=raw_bytes,
                 semantic_sha256=self.compute_sha256(semantic_data),
             )
+
+        except (BudgetExceededError, LocalBudgetExceededError, LeaseConflictError, RemoteStateError,
+                CircuitBreakerTrippedError):
+            # A denied reservation is not an upstream outage.
+            raise
 
         except (NoData, UnknownSymbol):
             # Semantic empty/unknown responses (pending settlement, holidays, unknown ticker)

@@ -21,6 +21,7 @@ from .calendar import MarketCalendar
 from .healthchecks import HealthchecksNotifier
 from .ingest_client import IngestClient
 from .persistent_budget import (
+    BACKFILL_CAPTURE_PENDING,
     PersistentCoordinator,
     BudgetExceededError,
     LeaseConflictError,
@@ -612,6 +613,7 @@ class CollectorPipeline:
         pending_map = self.coordinator.get_pending_cycles()
         recovered_manifests: List[str] = []
         recovered_ingests: List[str] = []
+        deferred_backfills: List[str] = []
         failed_cycles: Dict[str, str] = {}
         ingest_configured = self._ingest_is_configured()
 
@@ -621,6 +623,9 @@ class CollectorPipeline:
                 failed_cycles[cycle_id] = "Malformed pending cycle entry"
                 continue
             stage = entry.get("stage")
+            if stage == BACKFILL_CAPTURE_PENDING:
+                deferred_backfills.append(cycle_id)
+                continue
             if dry_run:
                 continue
 
@@ -702,6 +707,7 @@ class CollectorPipeline:
             "recoveredManifests": recovered_manifests,
             "recoveredIngests": recovered_ingests,
             "failedCycles": failed_cycles,
+            "deferredBackfillCaptures": deferred_backfills,
         }
 
     def recover_pending_cycles(self, *, dry_run: bool = False) -> Dict[str, Any]:
@@ -729,6 +735,8 @@ class CollectorPipeline:
             elif dry_run and self.coordinator.get_pending_cycles():
                 summary["status"] = "DRY_RUN_PENDING"
                 summary["pendingCycleIds"] = sorted(self.coordinator.get_pending_cycles().keys())
+            elif summary["deferredBackfillCaptures"]:
+                summary["status"] = BACKFILL_CAPTURE_PENDING
             else:
                 summary["status"] = "NO_PENDING_CYCLES"
             return summary

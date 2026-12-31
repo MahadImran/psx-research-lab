@@ -36,6 +36,7 @@ from .lease import (
 logger = logging.getLogger(__name__)
 
 VALID_COORDINATION_BACKENDS = ("github", "d1")
+BACKFILL_CAPTURE_PENDING = "BACKFILL_CAPTURE_PENDING"
 COORD_HMAC_MIN_SECRET_LENGTH = 32
 MAX_COORD_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
 

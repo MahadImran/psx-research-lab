@@ -394,6 +394,66 @@ def test_transport_429_poisons_shared_cooldown_and_blocks_successor_runner(tmp_p
     assert len(coord2.history) == 1
 
 
+@pytest.mark.parametrize("allow_reconnect", [True, False])
+def test_transport_reserves_and_spaces_reconnect_before_opening_socket(tmp_path, allow_reconnect):
+    cache_dir = str(tmp_path / "cache")
+    coord = PersistentCoordinator(
+        local_state_file=str(tmp_path / "shared.json"),
+        daily_limit=2 if allow_reconnect else 1,
+        require_remote=False,
+    )
+    coord.acquire_lease_and_sync()
+
+    events = []
+    throttle = MagicMock()
+    throttle.acquire.side_effect = lambda: events.append("pace")
+    transport = Transport(cache=Cache(cache_dir), throttle=throttle, retries=1)
+    transport.budget_recorder = coord
+    transport._node = "192.0.2.1"
+    stale_connection = MagicMock()
+    fresh_connection = MagicMock()
+    response = fresh_connection.getresponse.return_value
+    response.status = 200
+    response.read.return_value = b"synthetic"
+    response.getheader.return_value = None
+
+    def stale_request(*args, **kwargs):
+        events.append("stale request")
+        raise OSError("stale socket")
+
+    def open_fresh(*args, **kwargs):
+        events.append("open")
+        return fresh_connection
+
+    record_request = coord.record_request
+
+    def reserve(endpoint):
+        events.append("reserve")
+        record_request(endpoint)
+
+    stale_connection.request.side_effect = stale_request
+    fresh_connection.request.side_effect = lambda *args, **kwargs: events.append("fresh request")
+    transport._conn = stale_connection
+
+    with (
+        patch.object(coord, "record_request", side_effect=reserve),
+        patch.object(transport, "_open", side_effect=open_fresh),
+    ):
+        if allow_reconnect:
+            assert transport.request("/historical", body={"date": "2026-12-28"}) == "synthetic"
+        else:
+            with pytest.raises(BudgetExceededError):
+                transport.request("/historical", body={"date": "2026-12-28"})
+
+    expected = ["pace", "reserve", "stale request", "pace", "reserve"]
+    if allow_reconnect:
+        expected.extend(["open", "fresh request"])
+    assert events == expected
+    assert len(coord.history) == (2 if allow_reconnect else 1)
+    stale_connection.close.assert_called_once()
+    coord.release_lease()
+
+
 def test_transport_retry_exhaustion_and_atomic_node_state_crash_safety(tmp_path):
     """
     Chaos Test 10:

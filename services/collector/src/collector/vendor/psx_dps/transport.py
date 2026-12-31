@@ -81,6 +81,7 @@ class Transport:
         self.token_provider = None
         self.budget_recorder = None
         self.cooldown_manager = cooldown_manager
+        self.single_response_limit: Optional[int] = None
         self.state_dir = os.path.expanduser(state_dir or self.cache.dir)
         self.node_path = os.path.join(self.state_dir, "node.json")
         self._node = None
@@ -369,6 +370,19 @@ class Transport:
             pass  # not actually compressed; fall through to the raw bytes
         return raw
 
+    def _read_body(self, resp):
+        if self.single_response_limit is None:
+            return self._decode_content(resp, resp.read())
+        if resp.status != 200:
+            return b""
+        encoding = (resp.getheader("Content-Encoding") or "identity").lower().strip()
+        if encoding != "identity":
+            raise UpstreamError("Bounded official request received unexpected HTTP encoding")
+        body = resp.read(self.single_response_limit + 1)
+        if len(body) > self.single_response_limit:
+            raise UpstreamError("Bounded official response exceeds the byte limit")
+        return body
+
     def _raw(self, ip, method, path, body, timeout=None, reuse=True):
         """One HTTP round trip. Returns (status, response_body, retry_after)."""
         self._check_cooldown_preflight()
@@ -380,7 +394,7 @@ class Transport:
             # PSX gzips on request and the win is large -- the market watch
             # drops from ~476 KB to ~60 KB. At polling cadences that is the
             # difference between tens of megabytes a day and a few.
-            "Accept-Encoding": "gzip, deflate",
+            "Accept-Encoding": "gzip, deflate" if self.single_response_limit is None else "identity",
             "Referer": f"https://{HOST}/",
             "X-Requested-With": "XMLHttpRequest",
         }
@@ -395,15 +409,16 @@ class Transport:
             payload = urlencode(body).encode()
             headers["Content-Type"] = "application/x-www-form-urlencoded"
 
-        if getattr(self, "budget_recorder", None) is not None:
-            self.budget_recorder.record_request(f"{method} {path}")
+        budget_recorder = getattr(self, "budget_recorder", None)
+        if budget_recorder is not None:
+            budget_recorder.record_request(f"{method} {path}")
 
         if not reuse:
             conn = self._open(ip, timeout)
             try:
                 conn.request(method, path, body=payload, headers=headers)
                 resp = conn.getresponse()
-                raw_bytes = self._decode_content(resp, resp.read())
+                raw_bytes = self._read_body(resp)
                 response_body = ResponseBody(raw_bytes, resp.getheader("Content-Type"))
                 return resp.status, response_body, self._retry_after(resp)
             finally:
@@ -415,15 +430,19 @@ class Transport:
             try:
                 self._conn.request(method, path, body=payload, headers=headers)
                 resp = self._conn.getresponse()
-                raw_bytes = self._decode_content(resp, resp.read())
+                raw_bytes = self._read_body(resp)
             except (http.client.HTTPException, OSError):
                 # A kept-alive socket the server has since dropped: one clean
                 # retry on a fresh connection before treating it as an error.
                 self._close()
+                self._check_cooldown_preflight()
+                self.throttle.acquire()
+                if budget_recorder is not None:
+                    budget_recorder.record_request(f"{method} {path}")
                 self._conn = self._open(ip, timeout)
                 self._conn.request(method, path, body=payload, headers=headers)
                 resp = self._conn.getresponse()
-                raw_bytes = self._decode_content(resp, resp.read())
+                raw_bytes = self._read_body(resp)
             if resp.will_close:
                 self._close()
             response_body = ResponseBody(raw_bytes, resp.getheader("Content-Type"))
@@ -443,17 +462,22 @@ class Transport:
         # Stand down before spending a request if PSX pushed back recently.
         self._check_cooldown_preflight()
 
-        node = self._node or self.select_node()
+        single_response = self.single_response_limit is not None
+        node = HOST if single_response else self._node or self.select_node()
         last_error = None
         last_status = None
         reprobed = False
 
-        for delay in backoff_delays(self.retries):
+        attempts = 1 if single_response else self.retries
+        for delay in backoff_delays(attempts):
             if delay:
                 time.sleep(delay)
             self.throttle.acquire()
             try:
-                status, response_body, retry_after = self._raw(node, method, path, body)
+                if single_response:
+                    status, response_body, retry_after = self._raw(node, method, path, body, reuse=False)
+                else:
+                    status, response_body, retry_after = self._raw(node, method, path, body)
                 text = response_body.raw_bytes.decode("utf-8", "replace")
                 self.requests_made += 1
                 self.bytes_downloaded += len(text)
@@ -461,7 +485,7 @@ class Transport:
                 last_error = exc
                 last_status = None
                 self._close()
-                if not reprobed:
+                if not single_response and not reprobed:
                     reprobed = True
                     try:
                         node = self.select_node(force=True)
@@ -478,7 +502,7 @@ class Transport:
                 self._response_state.body = response_body
                 return text
 
-            if status == 404 and not reprobed:
+            if status == 404 and not single_response and not reprobed:
                 # Overwhelmingly this is the wrong-node failure, not a real
                 # 404 -- re-probe the pool once before believing it.
                 node, reprobed = self.select_node(force=True), True
@@ -503,7 +527,7 @@ class Transport:
                     f"{int(waited)}s across all psx-dps processes here."
                 )
 
-            if status in (502, 504) and not reprobed:
+            if status in (502, 504) and not single_response and not reprobed:
                 # One node's gateway down is not the portal down. On 2026-10-23
                 # 52.128.23.16 answered the main site's maintenance 502 while
                 # 52.128.23.6 served data: ask the other address once. If no
@@ -525,7 +549,7 @@ class Transport:
         # Repeated failure is itself a signal; cool down rather than let the
         # next scheduled run walk straight back into it.
         reason = (
-            f"{self.retries} failed attempts on {path}"
+            f"{attempts} failed attempts on {path}"
             + (f" (last: HTTP {last_status})" if last_status else "")
         )
         self.breaker.record_failure(
@@ -534,7 +558,7 @@ class Transport:
         if self.cooldown_manager is not None:
             self.cooldown_manager.record_error(last_status or 503, reason=reason)
         raise TransportError(
-            f"{path} failed after {self.retries} attempts: {last_error}"
+            f"{path} failed after {attempts} attempts: {last_error}"
         )
 
     def close(self):
