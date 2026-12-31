@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "pause",
-      "at": "2026-12-30T01:01:20Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "PARTIAL",
-      "task": "M0-03"
-    },
-    {
       "action": "claim",
       "at": "2026-12-30T01:01:23Z",
       "branch": "autodev/m0-03-antigravity-20261230t004609z-v2",
@@ -2083,6 +2076,13 @@
     {
       "action": "extend-scope",
       "at": "2026-12-31T21:38:41Z",
+      "session": "codex-overnight-5618d4b662ac488b",
+      "status": "IN_PROGRESS",
+      "task": "M3-06"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:43:16Z",
       "session": "codex-overnight-5618d4b662ac488b",
       "status": "IN_PROGRESS",
       "task": "M3-06"
@@ -4410,10 +4410,16 @@
     "M3-06": {
       "base_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
+      "checkpoint": {
+        "at": "2026-12-31T21:43:16Z",
+        "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
+        "commit": "317cd19a7aa1afa7432ffddbc821a2b63ceb03f4",
+        "note": "Local collector 274 and TS 71 tests passed, lint, typecheck and build passed. Signed D1 heartbeat and read-only watchdog tested with fixtures. Live private staging and actual Healthchecks missed-run alert acceptance remain pending."
+      },
       "claimed_at": "2026-12-31T21:37:21Z",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "29%",
+      "quota": "15%",
       "review": null,
       "scope": {
         "paths": [
@@ -4440,7 +4446,7 @@
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
       "session": "codex-overnight-5618d4b662ac488b",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:38:41Z"
+      "updated_at": "2026-12-31T21:43:16Z"
     }
   }
 }
