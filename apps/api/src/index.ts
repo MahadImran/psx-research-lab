@@ -1735,24 +1735,32 @@ app.post('/v1/admin/ingest', async (c) => {
              AND symbol IN (SELECT DISTINCT symbol FROM daily_bars WHERE ingestion_id = ? AND is_active = 0)`
         )
         .bind(collectorRunId),
-      // Supersede lower active daily_bars revisions ONLY when this ingestion publishes a strictly higher revision
-      db
-        .prepare(
-          `UPDATE daily_bars
-           SET is_active = 0
-           WHERE is_active = 1
-             AND daily_bars.ingestion_id IS NOT ?
-             AND EXISTS (
-               SELECT 1 FROM daily_bars staged
-               WHERE staged.ingestion_id = ?
-                 AND staged.is_active = 0
-                 AND staged.source = daily_bars.source
-                 AND staged.symbol = daily_bars.symbol
-                 AND staged.trading_date = daily_bars.trading_date
-                 AND staged.revision > daily_bars.revision
-             )`
-        )
-        .bind(collectorRunId, collectorRunId),
+    ];
+
+    // Gap-only history has no existing revisions or index rows to supersede.
+    if (!isHistoryPublication) {
+      publishStatements.push(
+        // Supersede lower active daily_bars revisions ONLY when this ingestion publishes a strictly higher revision
+        db
+          .prepare(
+            `UPDATE daily_bars
+             SET is_active = 0
+             WHERE is_active = 1
+               AND daily_bars.ingestion_id IS NOT ?
+               AND EXISTS (
+                 SELECT 1 FROM daily_bars staged
+                 WHERE staged.ingestion_id = ?
+                   AND staged.is_active = 0
+                   AND staged.source = daily_bars.source
+                   AND staged.symbol = daily_bars.symbol
+                   AND staged.trading_date = daily_bars.trading_date
+                   AND staged.revision > daily_bars.revision
+               )`
+          )
+          .bind(collectorRunId, collectorRunId)
+      );
+    }
+    publishStatements.push(
       // Activate ONLY this ingestion's staged daily_bars where no higher active/staged revision supersedes them
       db
         .prepare(
@@ -1769,41 +1777,45 @@ app.post('/v1/admin/ingest', async (c) => {
                  AND newer.revision > daily_bars.revision
              )`
         )
-        .bind(collectorRunId),
-      // Supersede lower active index_history revisions ONLY when this ingestion publishes a strictly higher revision
-      db
-        .prepare(
-          `UPDATE index_history
-           SET is_active = 0
-           WHERE is_active = 1
-             AND index_history.ingestion_id IS NOT ?
-             AND EXISTS (
-               SELECT 1 FROM index_history staged
-               WHERE staged.ingestion_id = ?
-                 AND staged.is_active = 0
-                 AND staged.code = index_history.code
-                 AND staged.trading_date = index_history.trading_date
-                 AND staged.revision > index_history.revision
-             )`
-        )
-        .bind(collectorRunId, collectorRunId),
-      // Activate ONLY this ingestion's staged index_history where no higher active/staged revision supersedes them
-      db
-        .prepare(
-          `UPDATE index_history
-           SET is_active = 1
-           WHERE ingestion_id = ?
-             AND is_active = 0
-             AND NOT EXISTS (
-               SELECT 1 FROM index_history newer
-               WHERE newer.code = index_history.code
-                 AND newer.trading_date = index_history.trading_date
-                 AND (newer.is_active = 1 OR newer.ingestion_id = index_history.ingestion_id)
-                 AND newer.revision > index_history.revision
-             )`
-        )
-        .bind(collectorRunId),
-    ];
+        .bind(collectorRunId)
+    );
+    if (!isHistoryPublication) {
+      publishStatements.push(
+        // Supersede lower active index_history revisions ONLY when this ingestion publishes a strictly higher revision
+        db
+          .prepare(
+            `UPDATE index_history
+             SET is_active = 0
+             WHERE is_active = 1
+               AND index_history.ingestion_id IS NOT ?
+               AND EXISTS (
+                 SELECT 1 FROM index_history staged
+                 WHERE staged.ingestion_id = ?
+                   AND staged.is_active = 0
+                   AND staged.code = index_history.code
+                   AND staged.trading_date = index_history.trading_date
+                   AND staged.revision > index_history.revision
+               )`
+          )
+          .bind(collectorRunId, collectorRunId),
+        // Activate ONLY this ingestion's staged index_history where no higher active/staged revision supersedes them
+        db
+          .prepare(
+            `UPDATE index_history
+             SET is_active = 1
+             WHERE ingestion_id = ?
+               AND is_active = 0
+               AND NOT EXISTS (
+                 SELECT 1 FROM index_history newer
+                 WHERE newer.code = index_history.code
+                   AND newer.trading_date = index_history.trading_date
+                   AND (newer.is_active = 1 OR newer.ingestion_id = index_history.ingestion_id)
+                   AND newer.revision > index_history.revision
+               )`
+          )
+          .bind(collectorRunId)
+      );
+    }
 
     if (snapshot && insertSnapshot) {
       publishStatements.push(

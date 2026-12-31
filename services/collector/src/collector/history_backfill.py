@@ -178,7 +178,7 @@ def audit_day(
     for cycle in manifest.get("cycles", []):
         if cycle.get("source") != SOURCE:
             continue
-        for path in paths.intersection(cycle.get("files", [])):
+        for path in sorted(paths.intersection(cycle.get("files", []))):
             if path in versions:
                 continue
             match = exact.fullmatch(path)
@@ -430,7 +430,7 @@ def capture_one(
                 "compressedBytes": len(compressed)}
     finally:
         if not coordinator.release_lease():
-            print("D1 lease release was not verified", file=sys.stderr)
+            raise BackfillError("D1 capture lease release was not verified")
 
 
 def main() -> int:
@@ -440,7 +440,10 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--collect", action="store_true", help="Capture or resume one authorized archive gap")
     mode.add_argument("--publish", action="store_true", help="Publish and verify one audited historical settlement")
+    parser.add_argument("--verify-replay", action="store_true", help="Verify a fresh-envelope retry of publication")
     args = parser.parse_args()
+    if args.verify_replay and not args.publish:
+        parser.error("--verify-replay requires --publish")
     now = datetime.now(timezone.utc)
     try:
         days = date_window(args.start, args.end, now)
@@ -468,8 +471,14 @@ def main() -> int:
                 try:
                     if coordinator.get_pending_cycles():
                         raise BackfillError("Other publication work is pending in the collector")
-                    outcome = publish_one(IngestClient(), payload)
+                    client = IngestClient()
+                    outcome = publish_one(client, payload)
                     print(json.dumps(outcome), flush=True)
+                    if args.verify_replay:
+                        replay = publish_one(client, payload)
+                        if not replay["idempotent"] or replay["publishVersion"] != outcome["publishVersion"]:
+                            raise BackfillError("Historical replay did not return the same accepted version")
+                        print(json.dumps(replay), flush=True)
                 finally:
                     if not coordinator.release_lease():
                         raise BackfillError("D1 publication lease release was not verified")

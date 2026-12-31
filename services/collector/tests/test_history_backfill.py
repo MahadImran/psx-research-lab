@@ -29,7 +29,8 @@ def archive(tmp_path, monkeypatch):
 
 
 def write_archive(
-    archive, rows, cycle_id="run-first", *, endpoint="historical_date", exact=True, date_header="DATE",
+    archive, rows, cycle_id="run-first", *, endpoint="historical_date", exact=True,
+    date_header="DATE", include_cycle=True,
 ):
     headers = ("SYMBOL", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", date_header)
     head = "".join(f"<th>{header}</th>" for header in headers)
@@ -41,6 +42,8 @@ def write_archive(
         raw_bytes=raw if exact else None, metadata=metadata,
     )
     archive.commit_file_to_archive(path, compressed, "test synthetic settlement")
+    if not include_cycle:
+        return path
     archive.commit_daily_manifest(DAY.isoformat(), {
         **({"cycleId": cycle_id} if cycle_id else {}),
         "source": "psx-dps",
@@ -107,6 +110,35 @@ def test_equivalent_archives_preserve_original_import_identity(archive):
     coverage, again = audit_day(archive, DAY, NOW)
     assert coverage.exact_versions == 2
     assert original == again
+
+
+def test_equivalent_objects_in_same_cycle_select_stable_path(archive):
+    paths = [
+        write_archive(archive, [FULL_ROW, PARTIAL_ROW], include_cycle=False),
+        write_archive(archive, [PARTIAL_ROW, FULL_ROW], include_cycle=False),
+    ]
+    hashes = {path: archive.compute_sha256(archive.read_remote_file(path)[0]) for path in paths}
+    metadata = {
+        path: {
+            "raw_sha256": path.rsplit("_", 1)[1].removesuffix(".raw.gz"),
+            "compressed_sha256": hashes[path],
+        }
+        for path in paths
+    }
+    archive.commit_daily_manifest(DAY.isoformat(), {
+        "cycleId": "two-equivalent-objects",
+        "source": "psx-dps",
+        "tradingDate": DAY.isoformat(),
+        "generatedAtUtc": CAPTURED,
+        "verifiedArchiveFiles": sorted(paths, reverse=True),
+        "fileHashes": hashes,
+        "fileMetadata": metadata,
+    })
+
+    coverage, payload = audit_day(archive, DAY, NOW)
+
+    assert coverage.exact_versions == 2
+    assert payload["manifest"]["archivePath"] == min(paths)
 
 
 def test_conflicts_within_archive_block_publication(archive):

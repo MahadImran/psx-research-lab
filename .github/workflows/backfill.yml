@@ -106,12 +106,14 @@ jobs:
           API_BASE_URL: https://${{ vars.STAGING_HOSTNAME }}
           PSX_BACKFILL_COLLECTION_RIGHTS_REF: ${{ vars.PSX_BACKFILL_COLLECTION_RIGHTS_REF }}
         run: |
+          set -euo pipefail
           test "$START_DATE" = "$END_DATE"
           archive_repo=MahadImran/psx-research-data
           estimated_kib=$(gh api "repos/$archive_repo" --jq '
             select(.private == true and .full_name == "MahadImran/psx-research-data") | .size
           ')
-          [[ "$estimated_kib" =~ ^[0-9]+$ ]] && (( estimated_kib < 610000 ))
+          [[ "$estimated_kib" =~ ^[0-9]+$ ]]
+          (( estimated_kib < 610000 ))
           pack_dir=$(mktemp -d)
           trap 'rm -rf -- "$pack_dir"' EXIT
           timeout 45s git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
@@ -134,7 +136,6 @@ jobs:
           INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
           API_BASE_URL: https://${{ vars.STAGING_HOSTNAME }}
         run: |
-          python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE" --publish
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE" --publish
-          fi
+          replay=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then replay=(--verify-replay); fi
+          python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE" --publish "${replay[@]}"
