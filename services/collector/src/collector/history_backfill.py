@@ -16,6 +16,8 @@ from .adapters.psx_dps_adapter import PSXDPSAdapter
 from .archive import ArchiveCommitError, ArchiveCredentialsError, DurableArchiveManager
 from .calendar import MarketCalendar, PKT_ZONE
 from .cooldown import CooldownManager
+from .history_publication import PublicationError, check_d1_capacity, publish_one
+from .ingest_client import IngestClient
 from .persistent_budget import BACKFILL_CAPTURE_PENDING, BudgetExceededError, PersistentCoordinator
 from .pipeline import CollectorPipeline, _compute_eod_semantic_sha256, _normalize_replayed_eod_row
 from .reconciliation import EODReconciler
@@ -31,6 +33,7 @@ MAX_VERSIONS_PER_DATE = 3
 MAX_ARCHIVE_BYTES = 1024 * 1024
 MAX_RAW_BYTES = 4 * MAX_ARCHIVE_BYTES
 SHA256 = re.compile(r"[0-9a-f]{64}")
+PUBLICATION_SYMBOL = re.compile(r"[A-Z0-9._-]{1,20}")
 MAX_CAPTURE_RESERVATIONS = 12
 LIVE_REQUEST_RESERVE = 50
 ARCHIVE_PAUSE_AT_BYTES = 600 * 1024 * 1024
@@ -116,7 +119,10 @@ def report_rows(raw: bytes, coverage: Coverage, captured: str) -> list[dict[str,
     coverage.quarantined += len(rows) - len(audited)
     for bar in audited:
         symbol = bar["symbol"]
-        if bar["isQuarantined"] or bar["volume"] > 2**53 - 1:
+        if (
+            bar["isQuarantined"] or bar["volume"] > 2**53 - 1
+            or not PUBLICATION_SYMBOL.fullmatch(symbol)
+        ):
             coverage.quarantined += 1
             invalid_symbols.add(symbol)
             continue
@@ -209,7 +215,10 @@ def audit_day(
             raise BackfillError("Settlement archive missing or compressed digest mismatch")
         coverage.compressed_bytes += len(compressed)
         sample = Coverage(day, "VERIFIED")
-        bars = report_rows(StorageManager.decompress_bytes(compressed), sample, captured)
+        raw = StorageManager.decompress_bytes(compressed)
+        if archive.compute_sha256(raw) != metadata["raw_sha256"]:
+            raise BackfillError("Settlement archive raw digest mismatch")
+        bars = report_rows(raw, sample, captured)
         totals = (
             totals[0] + sample.quarantined, totals[1] + sample.duplicate_rows,
             totals[2] + sample.conflicting_symbols,
@@ -428,22 +437,42 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", type=parse_date, required=True)
     parser.add_argument("--end", type=parse_date, required=True)
-    parser.add_argument("--collect", action="store_true", help="Capture or resume one authorized archive gap")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--collect", action="store_true", help="Capture or resume one authorized archive gap")
+    mode.add_argument("--publish", action="store_true", help="Publish and verify one audited historical settlement")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     try:
         days = date_window(args.start, args.end, now)
         verify_rights(args.start, args.end)
+        if (args.collect or args.publish) and len(days) != 1:
+            raise BackfillError("Capture and publication accept one trading date per dispatch")
         if args.collect:
-            if len(days) != 1:
-                raise BackfillError("Capture accepts one trading date per dispatch")
             verify_capture_budget(days[0], now)
+            print(json.dumps(check_d1_capacity()), flush=True)
         with TemporaryDirectory(prefix="psx-history-archive-") as directory:
             archive = DurableArchiveManager(require_remote=True, local_archive_dir=directory)
             archive.verify_private_repo_access()
             if args.collect:
                 result = capture_one(archive, BackfillCaptureCoordinator(), days[0])
                 print(json.dumps(result), flush=True)
+                return 0
+            if args.publish:
+                coverage, payload = audit_day(archive, days[0], now)
+                print(json.dumps({"coverage": coverage.summary(), "projection": projection([coverage])}), flush=True)
+                if payload is None:
+                    raise BackfillError("No independently auditable settlement was eligible for publication")
+                print(json.dumps(check_d1_capacity()), flush=True)
+                coordinator = BackfillCaptureCoordinator()
+                coordinator.acquire_lease_and_sync()
+                try:
+                    if coordinator.get_pending_cycles():
+                        raise BackfillError("Other publication work is pending in the collector")
+                    outcome = publish_one(IngestClient(), payload)
+                    print(json.dumps(outcome), flush=True)
+                finally:
+                    if not coordinator.release_lease():
+                        raise BackfillError("D1 publication lease release was not verified")
                 return 0
             audited = [audit_day(archive, day, now) for day in days]
         coverage = [item for item, _ in audited]
@@ -458,7 +487,7 @@ def main() -> int:
             "indexHistory": "UNVERIFIED", "pointInTimeMembership": "UNAVAILABLE",
             "corporateActions": "UNAVAILABLE",
         }), flush=True)
-    except BackfillError as err:
+    except (BackfillError, PublicationError) as err:
         print(str(err), file=sys.stderr)
         return 1
     except (ArchiveCommitError, ArchiveCredentialsError, ValueError) as err:

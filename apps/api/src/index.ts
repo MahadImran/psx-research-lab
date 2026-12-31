@@ -7,6 +7,7 @@ import {
   AI_QUOTA,
   HealthStatusSchema,
   IngestPayloadSchema,
+  type IngestPayload,
   isValidCalendarDate,
 } from '@psx/shared';
 import {
@@ -44,6 +45,49 @@ const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 const LOOKUP_CHUNK_SIZE = 80;
 const STAGING_CHUNK_SIZE = 90;
 const ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const KARACHI_OFFSET_MS = 5 * 60 * 60 * 1000;
+const HISTORY_BATCH_PREFIX = 'history-v1-';
+const HISTORY_BATCH_ID = /^history-v1-[0-9a-f]{64}$/;
+const HISTORY_READBACK_PATH = /^\/v1\/admin\/ingest\/history\/[^/]+$/;
+const MAX_HISTORY_PUBLICATION_BARS = 1000; // The collector accepts at most 1000 rows per settlement.
+
+function validHistoryPublication({ collectorRunId, manifest, bars, snapshot, indices }: IngestPayload): boolean {
+  const nowMs = Date.now();
+  const todayKarachi = new Date(nowMs + KARACHI_OFFSET_MS).toISOString().slice(0, 10);
+  const capturedMs = Date.parse(manifest.generatedAtUtc);
+  if (
+    !HISTORY_BATCH_ID.test(collectorRunId) || manifest.cycleId !== collectorRunId ||
+    manifest.source !== 'psx-dps' || manifest.tradingDate >= todayKarachi ||
+    !Number.isFinite(capturedMs) || capturedMs > nowMs ||
+    new Date(capturedMs + KARACHI_OFFSET_MS).toISOString().slice(0, 10) < manifest.tradingDate ||
+    snapshot || indices.length !== 0 || bars.length === 0 || bars.length > MAX_HISTORY_PUBLICATION_BARS
+  ) {
+    return false;
+  }
+
+  const archivePath = manifest.archivePath;
+  if (!archivePath || manifest.verifiedArchiveFiles?.length !== 1 || manifest.verifiedArchiveFiles[0] !== archivePath) {
+    return false;
+  }
+  const archiveRoot = `raw/${manifest.tradingDate.replaceAll('-', '/')}/psx-dps_`;
+  const metadata = manifest.fileMetadata?.[archivePath];
+  const legacyPath = `${archiveRoot}history_date_${manifest.tradingDate}_${metadata?.raw_sha256}.raw.gz`;
+  const currentPath = `${archiveRoot}historical_date_${metadata?.raw_sha256}.raw.gz`;
+  if (
+    !metadata?.raw_sha256 || !metadata.compressed_sha256 ||
+    manifest.fileHashes?.[archivePath] !== metadata.compressed_sha256 ||
+    (archivePath !== currentPath && archivePath !== legacyPath)
+  ) {
+    return false;
+  }
+
+  return new Set(bars.map((bar) => bar.symbol)).size === bars.length && bars.every((bar) =>
+    bar.source === manifest.source && bar.tradingDate === manifest.tradingDate &&
+    bar.fetchedAtUtc === manifest.generatedAtUtc && TICKER_REGEX.test(bar.symbol) &&
+    Number.isSafeInteger(bar.volume) && /^[0-9a-f]{64}$/.test(bar.hash) &&
+    !bar.isQuarantined && (bar.dataGrade === 'GRADE_A' || bar.dataGrade === 'GRADE_B')
+  );
+}
 
 function parseBoundedLimit(raw: string | undefined, fallback: number, max: number): number | null {
   if (raw === undefined || raw === '') return fallback;
@@ -56,7 +100,7 @@ function parseBoundedLimit(raw: string | undefined, fallback: number, max: numbe
 
 function computeKarachiMarketStatus(nowMs: number = Date.now()): 'OPEN' | 'CLOSED' | 'PRE_OPEN' | 'BREAK' {
   // Asia/Karachi is UTC+5 year-round (no DST)
-  const pkt = new Date(nowMs + 5 * 60 * 60 * 1000);
+  const pkt = new Date(nowMs + KARACHI_OFFSET_MS);
   const day = pkt.getUTCDay(); // 0=Sun, 5=Fri, 6=Sat
   if (day === 0 || day === 6) return 'CLOSED';
   const minutes = pkt.getUTCHours() * 60 + pkt.getUTCMinutes();
@@ -289,15 +333,17 @@ interface ExistingAcceptedIngestionRow {
   publish_version: number | null;
 }
 
-async function getLatestAcceptedPublication(db: D1Database): Promise<AcceptedPublicationRow | null> {
+async function getLatestLivePublication(db: D1Database): Promise<AcceptedPublicationRow | null> {
   const pub = await db
     .prepare(
       `SELECT publish_version, ingestion_id, manifest_json, payload_sha256, content_sha256,
               trading_date, source, records_count, fetched_at_utc, published_at_utc
        FROM data_publications
+       WHERE ingestion_id NOT GLOB ?
        ORDER BY publish_version DESC
        LIMIT 1`
     )
+    .bind(`${HISTORY_BATCH_PREFIX}*`)
     .first<AcceptedPublicationRow>();
 
   if (pub) return pub;
@@ -308,10 +354,11 @@ async function getLatestAcceptedPublication(db: D1Database): Promise<AcceptedPub
       `SELECT ingestion_id, source, trading_date, sha256, content_sha256, records_count,
               fetched_at_utc, accepted_at_utc, publish_version
        FROM raw_ingestions
-       WHERE status = 'ACCEPTED'
+       WHERE status = 'ACCEPTED' AND ingestion_id NOT GLOB ?
        ORDER BY COALESCE(publish_version, 0) DESC, COALESCE(accepted_at_utc, created_at_utc) DESC, rowid DESC
        LIMIT 1`
     )
+    .bind(`${HISTORY_BATCH_PREFIX}*`)
     .first<ExistingAcceptedIngestionRow>();
 
   if (!legacy) return null;
@@ -412,7 +459,7 @@ type Variables = {
 };
 
 function allowedRolesForPath(pathname: string): readonly CallerRole[] {
-  if (pathname === '/v1/admin/ingest' || pathname.startsWith('/v1/admin/coord/')) {
+  if (pathname === '/v1/admin/ingest' || HISTORY_READBACK_PATH.test(pathname) || pathname.startsWith('/v1/admin/coord/')) {
     return ['service'];
   }
   if (pathname.startsWith('/v1/admin/')) {
@@ -540,7 +587,7 @@ app.get('/v1/health', async (c) => {
   try {
     const nowMs = Date.now();
     const [latestAccepted, coord] = await Promise.all([
-      getLatestAcceptedPublication(c.env.DB),
+      getLatestLivePublication(c.env.DB),
       readHealthCoordMetrics(c.env.DB, nowMs),
     ]);
 
@@ -617,7 +664,7 @@ app.get('/v1/data/status', async (c) => {
   const nowMs = Date.now();
   const [coord, latest] = await Promise.all([
     readHealthCoordMetrics(c.env.DB, nowMs),
-    getLatestAcceptedPublication(c.env.DB),
+    getLatestLivePublication(c.env.DB),
   ]);
   const circuitBreaker = coord.isCircuitBreakerTripped
     ? 'TRIPPED'
@@ -626,6 +673,7 @@ app.get('/v1/data/status', async (c) => {
       : 'ARMED';
   return c.json({
     authorityMode: coord.authorityMode,
+    historyPublicationVersion: 1,
     fuseLimit24h: coord.dailyLimit,
     upstreamRequests24h: coord.requestsUsed24h,
     remainingUpstreamRequests24h: coord.remainingRequests24h,
@@ -665,7 +713,7 @@ app.get('/v1/data/manifest', async (c) => {
             )
             .bind(requestedVersion)
             .first<AcceptedPublicationRow>()
-        : await getLatestAcceptedPublication(c.env.DB);
+        : await getLatestLivePublication(c.env.DB);
     if (publication) {
       return c.json(buildManifestResponse(publication));
     }
@@ -894,6 +942,54 @@ app.get('/v1/indices/:code', async (c) => {
   return c.json(idx);
 });
 
+// Bounded readback of one accepted history batch. Requires the ingestion service identity.
+app.get('/v1/admin/ingest/history/:batchId', async (c) => {
+  const existingIdentity = c.get('identity');
+  const accessCheck =
+    existingIdentity?.valid && existingIdentity.role === 'service'
+      ? existingIdentity
+      : await resolveCallerIdentity(c.req.raw, c.env ?? {}, ['service']);
+  if (!accessCheck.valid || accessCheck.role !== 'service') {
+    return c.json({ error: 'Forbidden', reason: accessCheck.reason }, 403);
+  }
+  const batchId = c.req.param('batchId');
+  if (!HISTORY_BATCH_ID.test(batchId) || new URL(c.req.url).search !== '') {
+    return c.json({ error: 'Bad Request', reason: 'Invalid history publication request' }, 400);
+  }
+  if (!c.env?.DB) {
+    return c.json({ error: 'Service Unavailable', reason: 'D1 binding required' }, 503);
+  }
+  const publication = await c.env.DB.prepare(
+    `SELECT p.publish_version AS publishVersion, p.trading_date AS tradingDate,
+            p.payload_sha256 AS payloadSha256, p.content_sha256 AS contentSha256,
+            p.records_count AS recordsCount, COUNT(b.ingestion_id) AS activeRows,
+            COUNT(DISTINCT CASE WHEN b.source = p.source AND b.trading_date = p.trading_date
+              AND b.is_quarantined = 0 THEN b.symbol END) AS verifiedRows
+     FROM data_publications p
+     JOIN raw_ingestions r ON r.ingestion_id = p.ingestion_id
+     LEFT JOIN daily_bars b ON b.ingestion_id = p.ingestion_id AND b.is_active = 1
+     WHERE p.ingestion_id = ? AND p.source = 'psx-dps'
+       AND r.status = 'ACCEPTED' AND r.publish_version = p.publish_version
+     GROUP BY p.publish_version`
+  ).bind(batchId).first<{
+    publishVersion: number;
+    tradingDate: string;
+    payloadSha256: string;
+    contentSha256: string;
+    recordsCount: number;
+    activeRows: number;
+    verifiedRows: number;
+  }>();
+  if (!publication) {
+    return c.json({ error: 'Not Found', reason: 'No accepted history publication for this batch' }, 404);
+  }
+  const { verifiedRows, ...readback } = publication;
+  if (verifiedRows !== readback.activeRows) {
+    return c.json({ error: 'Conflict', reason: 'Active history rows do not match publication scope' }, 409);
+  }
+  return c.json({ batchId, ...readback });
+});
+
 // Protected Ingestion Endpoint (Requires Cloudflare Access service identity + HMAC v2 + Durable Replay Nonce + D1 Persistence)
 app.post('/v1/admin/ingest', async (c) => {
   // 1. Verify Cloudflare Access service identity (reuse middleware result; fail closed if absent/invalid)
@@ -1019,6 +1115,11 @@ app.post('/v1/admin/ingest', async (c) => {
       },
       401
     );
+  }
+
+  const isHistoryPublication = collectorRunId.startsWith(HISTORY_BATCH_PREFIX);
+  if (isHistoryPublication && !validHistoryPublication(parsed.data)) {
+    return c.json({ error: 'Invalid Payload', reason: 'Expected a bounded official settlement for one completed date' }, 400);
   }
 
   const db = c.env.DB;
@@ -1239,6 +1340,10 @@ app.post('/v1/admin/ingest', async (c) => {
             .bind(group.source, group.tradingDate, ...symChunk)
             .all<ExistingBarRow>();
           for (const row of res.results || []) {
+            if (isHistoryPublication && row.is_active === 1) {
+              await markIngestionFailed(db, collectorRunId);
+              return c.json({ error: 'Conflict', reason: 'History publication overlaps accepted daily bars' }, 409);
+            }
             existingBarMap.set(`${row.source}\0${row.symbol}\0${row.trading_date}\0${row.revision}`, row);
           }
         }
@@ -1590,6 +1695,13 @@ app.post('/v1/admin/ingest', async (c) => {
                 AND lower(r.sha256) = ?
                 AND lower(COALESCE(r.content_sha256, '')) = ?
                 AND (SELECT COUNT(*) FROM daily_bars b WHERE b.ingestion_id = r.ingestion_id AND b.is_active = 0) = ?
+                AND (? = 0 OR NOT EXISTS (
+                  SELECT 1 FROM daily_bars staged
+                  JOIN daily_bars active
+                    ON active.source = staged.source AND active.symbol = staged.symbol
+                    AND active.trading_date = staged.trading_date AND active.is_active = 1
+                  WHERE staged.ingestion_id = r.ingestion_id AND staged.is_active = 0
+                ))
                 AND (SELECT COUNT(*) FROM snapshots s WHERE s.ingestion_id = r.ingestion_id AND s.is_active = 0) = ?
                 AND (SELECT COUNT(*) FROM snapshot_observations o INNER JOIN snapshots s ON s.batch_id = o.batch_id WHERE s.ingestion_id = r.ingestion_id AND s.is_active = 0) = ?
                 AND (SELECT COUNT(*) FROM index_history i WHERE i.ingestion_id = r.ingestion_id AND i.is_active = 0) = ?),
@@ -1601,6 +1713,7 @@ app.post('/v1/admin/ingest', async (c) => {
           manifest.payloadSha256,
           contentSha256,
           expectedNewBars,
+          isHistoryPublication ? 1 : 0,
           expectedNewSnapshots,
           expectedNewSnapshotObs,
           expectedNewIndices,
@@ -1741,11 +1854,15 @@ app.post('/v1/admin/ingest', async (c) => {
           contentSha256,
           publishedAtUtc,
         });
-        await c.env.KV.put('latest_manifest', cachedPayload);
+        if (!isHistoryPublication) {
+          await c.env.KV.put('latest_manifest', cachedPayload);
+        }
         if (publishVersion !== null) {
           await c.env.KV.put(`manifest:v${publishVersion}`, cachedPayload);
         }
-        await c.env.KV.put('last_ingest_utc', publishedAtUtc);
+        if (!isHistoryPublication) {
+          await c.env.KV.put('last_ingest_utc', publishedAtUtc);
+        }
       } catch {
         // Non-fatal: D1 is the authoritative source of truth
       }

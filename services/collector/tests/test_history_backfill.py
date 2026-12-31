@@ -121,10 +121,11 @@ def test_conflicts_within_archive_block_publication(archive):
 def test_corrupt_or_wrong_date_rows_are_quarantined(archive):
     bad_date = (*FULL_ROW[:-1], "27-12-2026")
     giant_volume = ("BAD", *FULL_ROW[1:5], str(2**53), FULL_ROW[-1])
-    write_archive(archive, [bad_date, giant_volume, PARTIAL_ROW])
+    unaddressable = ("TEST/1", *FULL_ROW[1:])
+    write_archive(archive, [bad_date, giant_volume, unaddressable, PARTIAL_ROW])
     coverage, payload = audit_day(archive, DAY, NOW)
     assert coverage.status == "VERIFIED_PARTIAL"
-    assert coverage.quarantined == 2
+    assert coverage.quarantined == 3
     assert len(payload["bars"]) == 1
 
 
