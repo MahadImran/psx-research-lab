@@ -1948,6 +1948,13 @@
       "message_id": "d63ffa64ff654c139d9facc1638f8f0d",
       "recipient": "codex",
       "session": "antigravity-overnight-ded055ffc88f4250"
+    },
+    {
+      "action": "done",
+      "at": "2026-12-31T06:08:18Z",
+      "session": "antigravity-overnight-ded055ffc88f4250",
+      "status": "DONE",
+      "task": "M3-04"
     }
   ],
   "mailbox": [
@@ -2891,14 +2898,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2026-12-30T23:06:54Z",
-    "main_base": "10ef124e5fa9f95e9e9fcbb16737063233c5a49f",
-    "note": "Integrating independently reviewed M3-04 commit 1a5d2c2 (staging deploy 52858711089 + verify 52858808625 20/20 PASS) to run bounded workflow_dispatch end-to-end collector proof",
-    "reviewed_commit": "1a5d2c23d5e085a183adcebd30634ec34d7f8472",
-    "session": "antigravity-overnight-ded055ffc88f4250",
-    "task": "M3-04"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 7,
@@ -4040,6 +4040,10 @@
         "note": "D1-backed health/status, versioned manifest, bounded reader APIs, d1 collector workflow; 61/61 TS tests pass; independent review in progress"
       },
       "claimed_at": "2026-12-30T23:02:31Z",
+      "completed_at": "2026-12-31T06:08:18Z",
+      "completed_by": "antigravity-overnight-ded055ffc88f4250",
+      "integration_evidence": "Reconciled M3-04 evidence commit ef137d3 on main (1a5d2c2 reviewed PASS; live staging deploy 52858711089, 20/20 Access 52858808625, live D1 collector 52858976241, main CI 52859180352 PASS).",
+      "merged_commit": "ef137d3d6054708b725c0a2a9c6811d2b0c46eb5",
       "platform": "antigravity",
       "policy_revision": 7,
       "quota": "29%",
@@ -4069,9 +4073,9 @@
           "psx-live"
         ]
       },
-      "session": "antigravity-overnight-ded055ffc88f4250",
-      "status": "REVIEW",
-      "updated_at": "2026-12-30T23:06:54Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2026-12-31T06:08:18Z"
     }
   }
 }
