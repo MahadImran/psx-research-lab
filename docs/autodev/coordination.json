@@ -1983,6 +1983,13 @@
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
       "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T06:35:08Z",
+      "session": "codex-overnight-18217ea93be04c46",
+      "status": "REVIEW",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4118,7 +4125,13 @@
       "platform": "codex",
       "policy_revision": 7,
       "quota": "47%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T06:35:08Z",
+        "commit": "71cf3e35606b76242e935317fa6dc42f9667ddf0",
+        "evidence": "Independent isolated review PASS for keeping exact 71cf3e3 checkpoint. Independently reproduced 257 collector passes and clean scope diff. Local synthetic Worker migration replay passed. Full task integration acceptance remains blocked; live publication is absent and source rights and live capture evidence are pending.",
+        "result": "pass",
+        "session": "codex-overnight-18217ea93be04c46"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4137,8 +4150,8 @@
         ]
       },
       "session": "codex-overnight-18217ea93be04c46",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T06:33:41Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-31T06:35:08Z"
     }
   }
 }
