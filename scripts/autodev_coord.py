@@ -178,6 +178,16 @@ def path_prefix(path: str) -> tuple[str, ...]:
     return p.parts
 
 
+def path_within_scope(path: str, paths: list[str]) -> bool:
+    p = path_prefix(path)
+    return any(p[:len(path_prefix(prefix))] == path_prefix(prefix) for prefix in paths)
+
+
+def task_evidence_paths(task_id: str, paths: list[str]) -> set[str]:
+    candidates = (f"docs/autodev/evidence/{task_id}.md", f"docs/autodev/checkpoints/{task_id}.md")
+    return {path for path in candidates if path_within_scope(path, paths)}
+
+
 def overlap(a: str, b: str) -> bool:
     aa, bb = path_prefix(a), path_prefix(b)
     return aa[:len(bb)] == bb or bb[:len(aa)] == aa
@@ -408,11 +418,7 @@ class Git:
         protected = sorted(path for path in changed if any(overlap(path, control) for control in PROTECTED_PATHS))
         if protected:
             raise CoordError("Task branch modifies protected governance controls: " + ", ".join(protected))
-        outside = [
-            path for path in changed if not any(
-                path_prefix(path)[:len(path_prefix(prefix))] == path_prefix(prefix) for prefix in paths
-            )
-        ]
+        outside = [path for path in changed if not path_within_scope(path, paths)]
         if outside:
             raise CoordError("Checkpoint changes files outside claimed path scope: " + ", ".join(sorted(outside)))
         return changed
@@ -424,13 +430,25 @@ class Git:
             raise CoordError("Ambiguous integration tree entry.")
         return matches[0] if matches else None  # mode, type and object SHA; None means deleted/absent.
 
-    def verify_integration(self, task_base: str, reviewed: str, main_base: str, merged: str, paths: list[str]) -> None:
+    def verify_integration(
+        self,
+        task_base: str,
+        reviewed: str,
+        main_base: str,
+        merged: str,
+        paths: list[str],
+        allowed_evidence_paths: set[str] | None = None,
+    ) -> None:
+        evidence = allowed_evidence_paths or set()
         accepted_paths = self.check_scope(task_base, reviewed, paths)
         integration_paths = self.check_scope(main_base, merged, paths)
-        extra = sorted(integration_paths - accepted_paths)
+        extra = sorted(integration_paths - accepted_paths - evidence)
         if extra:
             raise CoordError("Integration includes unreviewed changed paths: " + ", ".join(extra))
-        mismatch = sorted(path for path in accepted_paths if self.tree_entry(reviewed, path) != self.tree_entry(merged, path))
+        mismatch = sorted(
+            path for path in accepted_paths
+            if path not in evidence and self.tree_entry(reviewed, path) != self.tree_entry(merged, path)
+        )
         if mismatch:
             raise CoordError("Integration tree differs from reviewed checkpoint: " + ", ".join(mismatch))
 
@@ -796,8 +814,15 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
             raise CoordError("Merge lock/review doesn't match checkpoint.")
         if merged != main:
             raise CoordError("Remote main moved past integration commit; reconcile and verify the actual current tip.")
-        git.verify_integration(row["base_commit"], cp["commit"], lock["main_base"], merged,
-                               task_scope(state, registry, tid)["paths"])
+        scope_paths = task_scope(state, registry, tid)["paths"]
+        git.verify_integration(
+            row["base_commit"],
+            cp["commit"],
+            lock["main_base"],
+            merged,
+            scope_paths,
+            allowed_evidence_paths=task_evidence_paths(tid, scope_paths),
+        )
         row.update(status="DONE", merged_commit=merged, integration_evidence=note(args.note),
                    completed_at=utc(), completed_by=args.session, session=None)
         state["merge"] = None

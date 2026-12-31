@@ -714,5 +714,70 @@ class SupervisorTests(unittest.TestCase):
         finally:
             a.close()
 
+    def test_reconcile_exited_worker_closes_already_merged_review_lock(self):
+        calls = []
+        def coord_runner(args, repo):
+            calls.append(args)
+            self.state["tasks"]["M0-01"].update(status="DONE", session=None)
+            self.state["merge"] = None
+            return "{}"
+        s = o.Supervisor(
+            self.home, self.home, 8, 60, 45, 1,
+            {p: p for p in o.PROVIDERS}, providers=("antigravity",),
+            probe=lambda p, exe, **kw: self.quotas[p],
+            view=lambda _: copy.deepcopy(self.state),
+            launcher=lambda repo, home, p, exe, st, t, qv, dl: self._make_worker(home, p, t),
+            process_check=lambda _: [], stop_check=lambda *_: False,
+            preflight_wait=0, coord_runner=coord_runner,
+            clock=lambda: self.now, sleep=lambda _: None,
+        )
+        s.iteration()
+        w = self.launched[0]
+        self.state["tasks"][w.task].update(
+            status="REVIEW",
+            session=w.session,
+            checkpoint={"branch": "autodev/b", "commit": "a" * 40},
+            review={"result": "pass", "commit": "a" * 40},
+        )
+        self.state["merge"] = {"task": w.task, "session": w.session, "reviewed_commit": "a" * 40}
+        w.process.code = 0
+        self.state["eligible"] = []
+        self.assertTrue(s.iteration())
+        self.assertTrue(calls and "done" in calls[0])
+        self.assertEqual(s.report["providers"]["antigravity"]["reason"], "NO_ELIGIBLE_WORK")
+        self.assertIsNone(s.stop_reason)
+
+    def test_recover_exited_worker_auto_pauses_abandoned_claim(self):
+        calls = []
+        def coord_runner(args, repo):
+            calls.append(args)
+            self.state["tasks"]["M0-01"].update(status="PARTIAL", session=None, last_owner=self.launched[0].session)
+            return "{}"
+        s = o.Supervisor(
+            self.home, self.home, 8, 60, 45, 1,
+            {p: p for p in o.PROVIDERS}, providers=("codex",),
+            probe=lambda p, exe, **kw: self.quotas[p],
+            view=lambda _: copy.deepcopy(self.state),
+            launcher=lambda repo, home, p, exe, st, t, qv, dl: self._make_worker(home, p, t),
+            process_check=lambda _: [], stop_check=lambda *_: False,
+            preflight_wait=0, recover_exited=True, coord_runner=coord_runner,
+            clock=lambda: self.now, sleep=lambda _: None,
+        )
+        s.iteration()
+        w = self.launched[0]
+        self.state["tasks"][w.task].update(status="IN_PROGRESS", session=w.session)
+        w.process.code = 1
+        self.assertTrue(s.iteration())
+        self.assertTrue(calls and "pause" in calls[0] and "--no-changes" in calls[0])
+        self.assertEqual(len(self.launched), 2)
+        self.assertNotIn("codex", s.halted)
+
+    def _make_worker(self, home, provider, task):
+        root = home / f"{provider}-{len(self.launched)}"
+        root.mkdir(mode=0o700)
+        w = o.Worker(provider, f"{provider}-session-{len(self.launched)}", task, root, Process(), self.now)
+        self.launched.append(w)
+        return w
+
 
 if __name__ == "__main__": unittest.main()

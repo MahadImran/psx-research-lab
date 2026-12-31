@@ -398,6 +398,36 @@ class CoordinationIntegration(unittest.TestCase):
         cli(self.b, "done", "--task", "M0-01", "--session", "b-lead", "--commit", actual, "--note", "Replacement lead ran integration tests on actual main.")
         self.assertIsNone(cli(self.b, "status")["merge"])
 
+    def test_done_accepts_post_review_task_evidence_doc_only(self):
+        # Register M0-01 with its task evidence doc in scope, matching production registry entries.
+        reg = json.loads((self.a / REGISTRY_PATH).read_text(encoding="utf-8"))
+        reg["tasks"]["M0-01"]["paths"] = ["tools/build", "docs/autodev/evidence/M0-01.md"]
+        reg["tasks"]["M0-02"]["paths"] = ["tools", "docs/autodev/evidence/M0-02.md"]
+        (self.a / REGISTRY_PATH).write_text(json.dumps(reg), encoding="utf-8")
+        git(self.a, "add", REGISTRY_PATH)
+        git(self.a, "commit", "-m", "add evidence paths to scope")
+        git(self.a, "push", "origin", "main")
+        git(self.b, "pull", "--ff-only", "origin", "main")
+
+        a = self.claim(self.a, "M0-01", "a-lead")
+        self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Reviewed code.")
+        cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Ready.")
+
+        git(self.a, "checkout", "main")
+        git(self.a, "merge", "--no-ff", a["branch"], "-m", "merge reviewed code")
+        ev = self.a / "docs/autodev/evidence/M0-01.md"
+        ev.parent.mkdir(parents=True, exist_ok=True)
+        ev.write_text("# M0-01 live proof\n", encoding="utf-8")
+        git(self.a, "add", "docs/autodev/evidence/M0-01.md")
+        git(self.a, "commit", "-m", "docs(m0-01): record post-merge proof")
+        final_main = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", "main")
+
+        res = cli(self.a, "done", "--task", "M0-01", "--session", "a-lead", "--commit", final_main, "--note", "Verified.")
+        self.assertEqual(res["status"], "DONE")
+        self.assertIsNone(res["merge"])
+
 
 if __name__ == "__main__":
     unittest.main()

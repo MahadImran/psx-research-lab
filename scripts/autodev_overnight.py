@@ -503,7 +503,7 @@ Project verification commands are listed below. Apply the instructions and task-
 Session ID: {session}. Candidate task: {task}. Supervisor-observed claim flags: --quota {quota} --policy-revision {policy_revision}. CREDITS means an existing Codex balance can support work if included quota runs out. Report an actual debit only from independent provider evidence. Recheck supervisor status at {pause_file.parents[2] / 'status.json'} before claim and each bounded phase. {funding_policy} Never purchase credits or resets, enable reload, upgrade subscriptions, or use separately billed APIs.
 {session_check}Use the standalone checkout at {task_dir / "checkout"} for coordination writes and task work. Its Git object store is inside the scoped workspace.
 {blocker_check}Check the shared decision log and inbox before claiming and at checkpoints. Claim only this task with the exact session, provider and revision. If the revision changed, a conflict is pending, or the claim fails, stop new work and checkpoint any work already started. Use the checkpoint branch in the scoped checkout. Handle simple work directly. For complex work, use a fresh scoped CLI or agent context for implementation and independent review. Parallelize disjoint work when the benefit justifies it, and reuse deterministic tests and scripts. Apply regression, evidence and integration gates to every task. Never merge unreviewed work. Do not alter supervisor state, peer work or billing, use GUI or remote desktop, or bypass permissions.
-Before claim, delegation, long test, review, commit, merge, and after every bounded chunk, inspect pause-request marker {pause_file} and check wall time. If the marker exists, the supervisor reports unusable or unknown allowance, billing is blocked, {limit_text}or the per-worker time limit is reached (check the supervisor marker), stop starting work, finish only safe checkpoint/handoff using existing coordinator, push and verify WIP when permitted, record exact stop reason and release active claim safely (do not auto-steal or force-push), and exit. If a checkpoint fails, explicitly record it; never falsely mark DONE. For a genuine approval/auth/permission blocker, publish safe handoff and stop. Record a precise blocker --reason when supported. On completion integrate only independently accepted work via existing merge lock, mark DONE, notify peer through GitHub, write sanitized evidence and exit. Do not loop into another task: external supervisor dispatches next eligible work. A task remains reserved if safe handoff cannot be verified. Always end with an explicit line STOP_REASON=TASK_DONE, QUOTA_PAUSE, QUOTA_EXHAUSTED, QUOTA_UNKNOWN, BILLING_BLOCKED, TASK_BLOCKED, APPROVAL_REQUIRED, AUTH_REQUIRED, PERMISSION_DENIED, USER_STOP, WINDOW_ENDED, TASK_TIME_LIMIT, NO_ELIGIBLE_WORK, CHECKPOINT_PENDING, or FAILED, plus actual observed quota/reset, claim status, tests, and handoff reference. If never claimed, state NO_CLAIM explicitly.
+Before claim, delegation, long test, review, commit, merge, and after every bounded chunk, inspect pause-request marker {pause_file} and check wall time. If the marker exists, the supervisor reports unusable or unknown allowance, billing is blocked, {limit_text}or the per-worker time limit is reached (check the supervisor marker), stop starting work, finish only safe checkpoint/handoff using existing coordinator, push and verify WIP when permitted, record exact stop reason and release active claim safely (do not auto-steal or force-push), and exit. If a checkpoint fails, explicitly record it; never falsely mark DONE. For a genuine approval/auth/permission blocker, publish safe handoff and stop. Record a precise blocker --reason when supported. On completion integrate only independently accepted work via existing merge lock, mark DONE, notify peer through GitHub, write sanitized evidence and exit. Commit docs/autodev/evidence/<TASK>.md and docs/autodev/checkpoints/<TASK>.md BEFORE review and merge-lock whenever possible; never push unreviewed code or workflow changes to main after acquiring merge-lock, and record any post-merge main verification run IDs in autodev_coord.py done --note (or strictly inside that task's own evidence doc). Before exiting for ANY reason (completion, pause, error, timeout, or retry limit), always finish with done, pause, or blocked so no claim or merge lock is left abandoned. Do not loop into another task: external supervisor dispatches next eligible work. A task remains reserved if safe handoff cannot be verified. Always end with an explicit line STOP_REASON=TASK_DONE, QUOTA_PAUSE, QUOTA_EXHAUSTED, QUOTA_UNKNOWN, BILLING_BLOCKED, TASK_BLOCKED, APPROVAL_REQUIRED, AUTH_REQUIRED, PERMISSION_DENIED, USER_STOP, WINDOW_ENDED, TASK_TIME_LIMIT, NO_ELIGIBLE_WORK, CHECKPOINT_PENDING, or FAILED, plus actual observed quota/reset, claim status, tests, and handoff reference. If never claimed, state NO_CLAIM explicitly.
 """
 
 
@@ -725,10 +725,12 @@ class Supervisor:
                  grace_minutes: float, executables: dict[str, str | None], *, providers=PROVIDERS,
                  probe=autodev_quota.probe, view=coordinator_view, launcher=launch_worker,
                  process_check=worker_processes, stop_check=remote_stop, preflight_wait: float = 120,
+                 recover_exited: bool = False, coord_runner=run_command,
                  clock=time.monotonic, sleep=time.sleep):
         self.repo, self.home = repo, home
         self.probe, self.view, self.launcher = probe, view, launcher
         self.process_check, self.stop_check, self.clock, self.sleep = process_check, stop_check, clock, sleep
+        self.recover_exited, self.coord_runner = recover_exited, coord_runner
         self.preflight_until = self.clock() + preflight_wait
         self.poll, self.worker_limit, self.grace = poll, worker_minutes * 60, grace_minutes * 60
         self.enabled = tuple(providers)
@@ -838,10 +840,54 @@ class Supervisor:
         except (OSError, ValueError, AttributeError):
             return self.exit_requested
 
+    def reconcile_exited_worker(self, worker: Worker, state: dict) -> dict:
+        script = str(Path(__file__).resolve().with_name("autodev_coord.py"))
+        row = state["tasks"].get(worker.task, {})
+        cp = row.get("checkpoint")
+        review = row.get("review") or {}
+        merge_retained = (state.get("merge") or {}).get("session") == worker.session
+        active = any(t.get("session") == worker.session and t.get("status") in ACTIVE
+                     for t in state["tasks"].values())
+
+        # Case 1: Reviewed commit already reached main under our merge lock, worker just exited before `done`.
+        if merge_retained and cp and row.get("status") == "REVIEW" and review.get("result") == "pass" and state.get("main_commit"):
+            try:
+                self.coord_runner(
+                    [sys.executable, script, "done", "--session", worker.session, "--task", str(worker.task),
+                     "--commit", state["main_commit"],
+                     "--note", "Supervisor auto-reconciled already-integrated reviewed work on main."],
+                    self.repo,
+                )
+                return self.view(self.repo)
+            except SupervisorError:
+                pass
+
+        # Case 2: Controlled recovery of THIS supervisor's own terminated child claim (process already exited).
+        if self.recover_exited and (active or merge_retained):
+            target_task = worker.task
+            if not active:
+                target_task = next(
+                    (tid for tid, t in state["tasks"].items()
+                     if t.get("session") == worker.session and t.get("status") in ACTIVE),
+                    worker.task,
+                )
+            target_row = state["tasks"].get(target_task, {})
+            args = [sys.executable, script, "pause", "--session", worker.session, "--task", str(target_task),
+                    "--note", "Supervisor auto-paused claim after child worker exit to preserve checkpoint."]
+            if not target_row.get("checkpoint"):
+                args.append("--no-changes")
+            try:
+                self.coord_runner(args, self.repo)
+                return self.view(self.repo)
+            except SupervisorError:
+                pass
+        return state
+
     def finish_worker(self, provider: str, worker: Worker, code: int, state: dict) -> None:
         if worker.task is None:
             self.finish_inbox(provider, worker, code, state)
             return
+        state = self.reconcile_exited_worker(worker, state)
         row = state["tasks"].get(worker.task, {})
         active = any(t.get("session") == worker.session and t.get("status") in ACTIVE
                      for t in state["tasks"].values())
@@ -861,6 +907,8 @@ class Supervisor:
             reason = row.get("blocker_reason") or "TASK_BLOCKED"
             self.blocked_checks[worker.task] = self.blocker_evidence(state, worker.task)
         elif row.get("status") == "PARTIAL" and row.get("checkpoint") and row.get("last_owner") == worker.session:
+            reason = worker.pause_reason or "HANDOFF_SAVED"
+        elif row.get("status") == "PARTIAL" and row.get("last_owner") == worker.session:
             reason = worker.pause_reason or "HANDOFF_SAVED"
         else:
             reason = classify_exit(worker, code)
@@ -1242,6 +1290,8 @@ def parser() -> argparse.ArgumentParser:
     start.add_argument("--antigravity-effort", choices=REASONING_EFFORTS,
                        help="Override the registered Antigravity task effort for this run")
     start.add_argument("--antigravity")
+    start.add_argument("--no-recover-exited", action="store_true",
+                       help="Disable automatic pause/reconciliation of terminated supervised child claims")
     start.add_argument("--manual-sessions-stopped", action="store_true",
                        help="Attest no unsupervised project agent is running in either desktop app or CLI")
     start.add_argument("--billing-safeguards-confirmed", action="store_true",
@@ -1306,7 +1356,8 @@ def main(argv: list[str] | None = None) -> int:
                                profile=profile)
             s = Supervisor(repo, home, None if args.until_stopped else args.hours, args.poll_seconds, args.worker_minutes,
                            args.grace_minutes, exe, providers=enabled, launcher=launcher,
-                           preflight_wait=args.preflight_wait_seconds)
+                           preflight_wait=args.preflight_wait_seconds,
+                           recover_exited=not args.no_recover_exited)
             try:
                 validate_repo(repo, profile)
             except SupervisorError as exc:
