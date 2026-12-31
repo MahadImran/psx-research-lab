@@ -3,13 +3,6 @@
     {
       "action": "send",
       "at": "2026-12-30T00:50:47Z",
-      "message_id": "owner-autonomous-bridge-20261230T005047Z-0",
-      "recipient": "antigravity",
-      "session": "codex-conversation-coordinator"
-    },
-    {
-      "action": "send",
-      "at": "2026-12-30T00:50:47Z",
       "message_id": "owner-autonomous-bridge-20261230T005047Z-1",
       "recipient": "codex",
       "session": "codex-conversation-coordinator"
@@ -2084,6 +2077,13 @@
       "at": "2026-12-31T21:17:51Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T21:18:25Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "REVIEW",
       "task": "M3-05"
     }
   ],
@@ -4363,7 +4363,13 @@
       "platform": "codex",
       "policy_revision": 10,
       "quota": "43%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T21:18:25Z",
+        "commit": "4af2ec515262ec941945afafd24b38a667d8f0ad",
+        "evidence": "Separate reviewer passed exact checkpoint 4af2ec5 for bounded protected staging rollout after fixes; independent live acceptance remains mandatory before merge authorization.",
+        "result": "pass",
+        "session": "codex-overnight-fb7516aad31e420f"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4385,8 +4391,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:17:51Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-31T21:18:25Z"
     }
   }
 }
