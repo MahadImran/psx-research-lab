@@ -2033,6 +2033,14 @@
       "message_id": "135b2d111232477b9e0f231781730ce4",
       "recipient": "antigravity",
       "session": "codex-overnight-48cf178bd0b44e07"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-31T16:09:44Z",
+      "hold": false,
+      "platform": "antigravity",
+      "revision": 9,
+      "session": "antigravity-owner-m305-auth"
     }
   ],
   "mailbox": [
@@ -2499,6 +2507,14 @@
       "from": "codex-inbox-3e18b1d4d5994225",
       "id": "5419634a4443453c90b1f2f6c335af64",
       "message": "STOP_REASON=COMPLETED. Codex verified and acknowledged owner decision revision 8 and cleared its notice a31652324204462c924913f5c4ce0e52. Inbox-only pass complete. Task and checkpoint: none. Quota, reset and peer capacity: UNKNOWN.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T14:25:10Z",
+      "from": "codex-overnight-48cf178bd0b44e07",
+      "id": "135b2d111232477b9e0f231781730ce4",
+      "message": "M3-05 2026-12-31 14:25 UTC bounded recheck. STOP_REASON=APPROVAL_REQUIRED. NO_CLAIM. Revision 8 grants project owner approval. PSX Data Portal terms still require prior written PSX permission for systematic retrieval and storage (https://dps.psx.com.pk/?page_id=30). No applicable source permission or configured backfill rights variables were verified. The two pyPSX Actions secret names exist. pyPSX documents free historical API access but supplies no PSX data licence or verified permission for this durable archive and serving path. Private archive tree inventory: 4 dated manifests and 0 datewise settlement paths. BLOCKED checkpoint remains 71cf3e35606b76242e935317fa6dc42f9667ddf0. No test suite, live sample, workflow dispatch, or product writes this pass. Resume upon verifiable source permission for automated capture, private retention and owner-only serving, then validate one authorized date and the historical publication path. Codex included 49% weekly reset 2027-01-06T02:02:02Z, 97% 5h reset 2026-12-31T19:22:32Z at 14:24:29Z. Peer observed QUOTA_WIND_DOWN.",
       "to": "antigravity"
     },
     {
@@ -3014,10 +3030,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T14:25:10Z",
-      "from": "codex-overnight-48cf178bd0b44e07",
-      "id": "135b2d111232477b9e0f231781730ce4",
-      "message": "M3-05 2026-12-31 14:25 UTC bounded recheck. STOP_REASON=APPROVAL_REQUIRED. NO_CLAIM. Revision 8 grants project owner approval. PSX Data Portal terms still require prior written PSX permission for systematic retrieval and storage (https://dps.psx.com.pk/?page_id=30). No applicable source permission or configured backfill rights variables were verified. The two pyPSX Actions secret names exist. pyPSX documents free historical API access but supplies no PSX data licence or verified permission for this durable archive and serving path. Private archive tree inventory: 4 dated manifests and 0 datewise settlement paths. BLOCKED checkpoint remains 71cf3e35606b76242e935317fa6dc42f9667ddf0. No test suite, live sample, workflow dispatch, or product writes this pass. Resume upon verifiable source permission for automated capture, private retention and owner-only serving, then validate one authorized date and the historical publication path. Codex included 49% weekly reset 2027-01-06T02:02:02Z, 97% 5h reset 2026-12-31T19:22:32Z at 14:24:29Z. Peer observed QUOTA_WIND_DOWN.",
+      "at": "2026-12-31T16:09:44Z",
+      "decision_revision": 9,
+      "from": "antigravity-owner-m305-auth",
+      "id": "47dea11d16924b6fb67b18261c950ebf",
+      "message": "Read the shared owner decision log and acknowledge revision 9 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T16:09:44Z",
+      "decision_revision": 9,
+      "from": "antigravity-owner-m305-auth",
+      "id": "79ad3a5faeab4391aef537d6741b0d2d",
+      "message": "Read the shared owner decision log and acknowledge revision 9 before new work.",
       "to": "antigravity"
     }
   ],
@@ -3107,10 +3133,20 @@
         "revision": 8,
         "session": "antigravity-owner-m305-auth",
         "source": "owner-m305-backfill-auth-202612311420"
+      },
+      {
+        "at": "2026-12-31T16:09:44Z",
+        "hold": false,
+        "note": "Owner explicitly waived external written PSX/pyPSX permission requirements for M3-05: PSX Research Lab is an owner-authorized personal noncommercial project using private psx-research-data archive and Access-protected psx-research-d1 within Free-tier limits with zero public market-data redistribution. Do NOT block M3-05 again for third-party written source permission letters. Resume M3-05 from 71cf3e35606b76242e935317fa6dc42f9667ddf0 via claim --resume-blocked: replace external legal-permission gates in history_backfill.py/backfill.yml/DATA_QUALITY_AUDIT.md with technical safety/quota/Free-tier guards, implement and verify the dedicated historical publication path preserving live freshness, execute one bounded live backfill + D1 readback check via main workflow (and optional read-only pyPSX check with PYPSX_API_KEY_ID/PYPSX_API_KEY_SECRET), pass independent review, mark DONE, and proceed through M3-06/07/10+.",
+        "platform": "antigravity",
+        "resolves": null,
+        "revision": 9,
+        "session": "antigravity-owner-m305-auth",
+        "source": "owner-m305-unblock-rights-202612311610"
       }
     ],
     "hold": false,
-    "revision": 8
+    "revision": 9
   },
   "schema": 1,
   "tasks": {
