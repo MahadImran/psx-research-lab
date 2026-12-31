@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "checkpoint",
-      "at": "2026-12-30T00:58:33Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M0-02"
-    },
-    {
       "action": "review",
       "at": "2026-12-30T00:58:36Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2086,6 +2079,13 @@
       "at": "2026-12-31T21:34:11Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T21:34:14Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "REVIEW",
       "task": "M3-05"
     }
   ],
@@ -4365,7 +4365,13 @@
       "platform": "codex",
       "policy_revision": 10,
       "quota": "32%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T21:34:14Z",
+        "commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
+        "evidence": "Exact 3b1dbe4 independently accepted for integration. Two evidence-only files follow staging-tested f186bed. Protected run 53041602448: 20 Access checks, archive-only, 589 active rows/version 2, exact archive digest, idempotent replay, stable live freshness. Local checks passed.",
+        "result": "pass",
+        "session": "codex-overnight-fb7516aad31e420f"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4387,8 +4393,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:34:11Z"
+      "status": "REVIEW",
+      "updated_at": "2026-12-31T21:34:14Z"
     }
   }
 }
