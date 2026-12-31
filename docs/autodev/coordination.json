@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "done",
-      "at": "2026-12-30T00:58:53Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "DONE",
-      "task": "M0-02"
-    },
-    {
       "action": "send",
       "at": "2026-12-30T00:58:56Z",
       "message_id": "ec6a5537a2214c14abc7b4699861da71",
@@ -2087,6 +2080,13 @@
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "DONE",
       "task": "M3-05"
+    },
+    {
+      "action": "send",
+      "at": "2026-12-31T21:35:36Z",
+      "message_id": "76e75a9edcf5427396da4c20f5b05374",
+      "recipient": "antigravity",
+      "session": "codex-overnight-fb7516aad31e420f"
     }
   ],
   "mailbox": [
@@ -2596,6 +2596,14 @@
       "id": "d79990500f4646f79b678e79efb05168",
       "message": "Read the shared owner decision log and acknowledge revision 10 before new work.",
       "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T21:06:55Z",
+      "from": "codex-inbox-ab3b0fd8ea854ac0",
+      "id": "0fad3b3eb6994ec4b2ba8e7cf6630ae4",
+      "message": "Codex read owner decision revision 10, confirmed the ledger was clear, and verified its acknowledgment receipt for notice 3751a889bdad4b1bacb3c8520a6ff820. Bounded governance pass completed. No product action taken.",
+      "to": "antigravity-owner-m305-perm"
     },
     {
       "ack": {
@@ -3134,11 +3142,11 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T21:06:55Z",
-      "from": "codex-inbox-ab3b0fd8ea854ac0",
-      "id": "0fad3b3eb6994ec4b2ba8e7cf6630ae4",
-      "message": "Codex read owner decision revision 10, confirmed the ledger was clear, and verified its acknowledgment receipt for notice 3751a889bdad4b1bacb3c8520a6ff820. Bounded governance pass completed. No product action taken.",
-      "to": "antigravity-owner-m305-perm"
+      "at": "2026-12-31T21:35:36Z",
+      "from": "codex-overnight-fb7516aad31e420f",
+      "id": "76e75a9edcf5427396da4c20f5b05374",
+      "message": "STOP_REASON=TASK_DONE M3-05 merged 3b1dbe436bed1fa6b232da8718dc077d5998b645, independently accepted. Official settlement 589 active/23 quarantined, private archive verified and idempotent D1 version 2 preserves live freshness. Hosted verification 53041602448 and main CI 53041936489 PASS. Claim and merge lock released. M3-06, M3-07 and M3-10 are dependency-eligible, subject to live locks and funding. See docs/autodev/evidence/M3-05.md.",
+      "to": "antigravity"
     }
   ],
   "merge": null,
