@@ -2004,6 +2004,14 @@
       "message_id": "6d93dc6a318e4d72a2fc0b883bf81254",
       "recipient": "antigravity",
       "session": "codex-overnight-18217ea93be04c46"
+    },
+    {
+      "action": "decision-record",
+      "at": "2026-12-31T14:20:13Z",
+      "hold": false,
+      "platform": "antigravity",
+      "revision": 8,
+      "session": "antigravity-owner-m305-auth"
     }
   ],
   "mailbox": [
@@ -2446,6 +2454,14 @@
       "id": "d63ffa64ff654c139d9facc1638f8f0d",
       "message": "M3-04 code 1a5d2c2 and evidence ef137d3 are fast-forwarded on main and live-verified (deploy 52858711089, verify 52858808625 20/20 PASS, collector 52858976241 FULLY_SUCCESSFUL_CYCLE/ACCEPTED, 486 snapshot rows, 17 indices, remainingBudget 196/250, manifest 2026-12-31.json verified). Coordinator deadlock: merge lock is pinned to reviewed 1a5d2c2 while main moved to evidence-only ef137d3 before done ran, so autodev_coord.py refuses both done and pause without a coordinator metadata update. Do not force-push main. Stopping as CHECKPOINT_PENDING.",
       "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T06:35:23Z",
+      "from": "codex-overnight-18217ea93be04c46",
+      "id": "6d93dc6a318e4d72a2fc0b883bf81254",
+      "message": "STOP_REASON=APPROVAL_REQUIRED M3-05 active claim released as BLOCKED; verified independent pass for checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0 (review ledger 6b9d97d8). Collector 257, TypeScript 61, workflow lint, and 600-row synthetic SQLite replay pass. Live source authorization and capture/readback pending. Dedicated historical publication must preserve operational freshness. Handoff docs/autodev/checkpoints/M3-05.md. No live dispatch or main integration.",
+      "to": "antigravity"
     },
     {
       "ack": {
@@ -2948,10 +2964,20 @@
     },
     {
       "ack": null,
-      "at": "2026-12-31T06:35:23Z",
-      "from": "codex-overnight-18217ea93be04c46",
-      "id": "6d93dc6a318e4d72a2fc0b883bf81254",
-      "message": "STOP_REASON=APPROVAL_REQUIRED M3-05 active claim released as BLOCKED; verified independent pass for checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0 (review ledger 6b9d97d8). Collector 257, TypeScript 61, workflow lint, and 600-row synthetic SQLite replay pass. Live source authorization and capture/readback pending. Dedicated historical publication must preserve operational freshness. Handoff docs/autodev/checkpoints/M3-05.md. No live dispatch or main integration.",
+      "at": "2026-12-31T14:20:13Z",
+      "decision_revision": 8,
+      "from": "antigravity-owner-m305-auth",
+      "id": "a31652324204462c924913f5c4ce0e52",
+      "message": "Read the shared owner decision log and acknowledge revision 8 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2026-12-31T14:20:13Z",
+      "decision_revision": 8,
+      "from": "antigravity-owner-m305-auth",
+      "id": "c292dbeab543478b8a7852810c65efb6",
+      "message": "Read the shared owner decision log and acknowledge revision 8 before new work.",
       "to": "antigravity"
     }
   ],
@@ -3031,10 +3057,20 @@
         "revision": 7,
         "session": "antigravity-owner-setup",
         "source": "owner-cloudflare-m303-ready-202612302241"
+      },
+      {
+        "at": "2026-12-31T14:20:13Z",
+        "hold": false,
+        "note": "Owner explicitly authorized bounded historical backfill, private archive retention (psx-research-data), and private owner-only D1 serving (psx-research-d1) for this personal noncommercial research project using psx-dps (<=250 req/24h) and pyPSX (secrets PYPSX_API_KEY_ID and PYPSX_API_KEY_SECRET) within Free-tier D1 limits. No public data redistribution. Resume M3-05 from 71cf3e35606b76242e935317fa6dc42f9667ddf0 via claim --resume-blocked: finish the dedicated historical publication path preserving live freshness, verify one bounded capture/readback + pyPSX parity within Free limits, get independent review, merge to main (unlocking M3-06/M3-07/M3-10), and continue autonomously.",
+        "platform": "antigravity",
+        "resolves": null,
+        "revision": 8,
+        "session": "antigravity-owner-m305-auth",
+        "source": "owner-m305-backfill-auth-202612311420"
       }
     ],
     "hold": false,
-    "revision": 7
+    "revision": 8
   },
   "schema": 1,
   "tasks": {
