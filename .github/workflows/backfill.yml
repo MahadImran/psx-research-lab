@@ -51,7 +51,6 @@ jobs:
           python -m pip install --no-deps -r services/collector/requirements.txt
           python -m pip install --no-deps -e services/collector
       - name: Preflight archive coverage and D1 capacity before controlled rollout
-        id: preflight
         if: github.event_name == 'push'
         env:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
@@ -60,8 +59,7 @@ jobs:
         run: |
           audit=$(python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE")
           printf '%s\n' "$audit"
-          verified=$(jq -r '.projection.candidateRows > 0' <<< "$audit")
-          printf 'archive_verified=%s\n' "$verified" >> "$GITHUB_OUTPUT"
+          jq -e '.projection.candidateRows > 0' <<< "$audit" >/dev/null
           python -c 'import json; from collector.history_publication import check_d1_capacity; print(json.dumps(check_d1_capacity()))'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: github.event_name == 'push'
@@ -98,7 +96,7 @@ jobs:
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
         run: python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE"
       - name: Measure archive headroom and capture or resume one approved settlement
-        if: (github.event_name == 'push' && steps.preflight.outputs.archive_verified == 'false') || inputs.mode == 'collect'
+        if: inputs.mode == 'collect'
         env:
           GH_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
