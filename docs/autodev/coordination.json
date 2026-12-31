@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "checkpoint",
-      "at": "2026-12-30T01:01:28Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M0-03"
-    },
-    {
       "action": "review",
       "at": "2026-12-30T01:01:31Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2085,6 +2078,13 @@
       "at": "2026-12-31T21:45:16Z",
       "session": "codex-overnight-5618d4b662ac488b",
       "status": "IN_PROGRESS",
+      "task": "M3-06"
+    },
+    {
+      "action": "blocked",
+      "at": "2026-12-31T21:45:28Z",
+      "session": "codex-overnight-5618d4b662ac488b",
+      "status": "BLOCKED",
       "task": "M3-06"
     }
   ],
@@ -4409,6 +4409,7 @@
     },
     "M3-06": {
       "base_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
+      "blocker_reason": "AUTH_REQUIRED",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "checkpoint": {
         "at": "2026-12-31T21:45:16Z",
@@ -4417,6 +4418,8 @@
         "note": "Verified task tip. Fixed independent review findings on retry masking and raw monitor errors. Collector 274 and TS 72 tests, lint/typecheck/build and Wrangler dry run passed. Exact-head integration acceptance, optional endpoint status, private staging and actual alert delivery remain open."
       },
       "claimed_at": "2026-12-31T21:37:21Z",
+      "last_owner": "codex-overnight-5618d4b662ac488b",
+      "pause_note": "Verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. AUTH_REQUIRED: an existing ping URL is available only to hosted jobs; no Healthchecks project-management credential or authorized test integration delivery readback is available. Obtain scoped access to verify Hobbyist capacity, PKT schedule/grace, and a delivered isolated missed-run alert. Protected staging heartbeat/watchdog readback, endpoint coverage semantics, and final exact-head review are pending. No deploy, schedule, or merge. Full local checks and handoff recorded in task evidence.",
       "platform": "codex",
       "policy_revision": 10,
       "quota": "8%",
@@ -4444,9 +4447,9 @@
         ]
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
-      "session": "codex-overnight-5618d4b662ac488b",
-      "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:45:16Z"
+      "session": null,
+      "status": "BLOCKED",
+      "updated_at": "2026-12-31T21:45:28Z"
     }
   }
 }
