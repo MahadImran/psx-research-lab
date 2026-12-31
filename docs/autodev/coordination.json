@@ -1969,6 +1969,13 @@
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
       "task": "M3-05"
+    },
+    {
+      "action": "review",
+      "at": "2026-12-31T06:31:44Z",
+      "session": "codex-overnight-18217ea93be04c46",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
     }
   ],
   "mailbox": [
@@ -4104,7 +4111,13 @@
       "platform": "codex",
       "policy_revision": 7,
       "quota": "54%",
-      "review": null,
+      "review": {
+        "at": "2026-12-31T06:31:44Z",
+        "commit": "222cea7252576ee3593f76db1c9eb452bd4b3033",
+        "evidence": "Exact checkpoint 222cea7 independent review found historical freshness conflation, pending journal recovery edge cases, missing HTML structural bounds, and existing manifest provenance loss. Synthetic checks reproduced generated ID and wrong-date defects. Remediating while leaving live publication disabled.",
+        "result": "fail",
+        "session": "codex-overnight-18217ea93be04c46"
+      },
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4124,7 +4137,7 @@
       },
       "session": "codex-overnight-18217ea93be04c46",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T06:27:06Z"
+      "updated_at": "2026-12-31T06:31:44Z"
     }
   }
 }
