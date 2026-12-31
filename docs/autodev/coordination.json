@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "checkpoint",
-      "at": "2026-12-30T00:53:59Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M0-01"
-    },
-    {
       "action": "review",
       "at": "2026-12-30T00:54:03Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2085,6 +2078,13 @@
       "at": "2026-12-31T21:23:36Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "REVIEW",
+      "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:27:10Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
       "task": "M3-05"
     }
   ],
@@ -4353,24 +4353,18 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T21:23:03Z",
+        "at": "2026-12-31T21:27:10Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "0112cafcebfd6fc162941abb072216446effe75e",
-        "note": "Hosted run 53039905092 passed 20 Access checks and archived one exact settlement using 3 shared requests; audit 589 eligible/23 quarantined. Fixed service readback scope after pre-POST 403. Retry uses prior archive and skips capture. 264 collector, 68 TS, Wrangler dry-run and actionlint pass."
+        "commit": "fde7132ec83639c57198a780ba770dbe934149aa",
+        "note": "Run 53040585209 skipped capture and passed Access 20/20 but service GET returned 403 before ingest. Replaced verifier GETs with existing signed coordination method, requiring Access, HMAC, and replay checks. Local 264 collector, 68 TS, lint, typecheck, build, dry run and workflow lint passed."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "41%",
-      "review": {
-        "at": "2026-12-31T21:23:36Z",
-        "commit": "0112cafcebfd6fc162941abb072216446effe75e",
-        "evidence": "Independent review passed exact 0112caf for protected rerollout from the verified prior archive. Exact existing service Access scope, readback/unchanged live fingerprint, capture skip and same-version replay independently inspected. Live evidence pending.",
-        "result": "pass",
-        "session": "codex-overnight-fb7516aad31e420f"
-      },
+      "quota": "40%",
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4392,8 +4386,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "REVIEW",
-      "updated_at": "2026-12-31T21:23:36Z"
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-31T21:27:10Z"
     }
   }
 }
