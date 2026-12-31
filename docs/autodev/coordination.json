@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "done",
-      "at": "2026-12-30T00:54:28Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "DONE",
-      "task": "M0-01"
-    },
-    {
       "action": "ack",
       "at": "2026-12-30T00:54:38Z",
       "message_id": "owner-autonomous-bridge-20261230T005047Z-0",
@@ -2085,6 +2078,13 @@
       "at": "2026-12-31T21:28:25Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "REVIEW",
+      "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:31:09Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
       "task": "M3-05"
     }
   ],
@@ -4353,24 +4353,18 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T21:28:00Z",
+        "at": "2026-12-31T21:31:09Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "49a10e729f4161f52758e1f0fe7dd9590ffe60de",
-        "note": "Signed coordination verifier with absolute archive-only rollout guard: push preflight requires existing eligible candidate and capture step runs only via explicit collect input. actionlint and diff check passed; preceding code tests 264 collector/68 TS/dry run passed."
+        "commit": "f186bedf2cb9e0a130c325296c592754abe5a813",
+        "note": "Run 53041188078 archive-only and private access verified, but separate signed verifier returned no D1 response before ingest. Reused exact hosted-verified signed state path with explicit historyPublication mode; previous state response tests retained. 264 collector and 68 TS plus lint/typecheck/build, dry-run and actionlint pass."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "40%",
-      "review": {
-        "at": "2026-12-31T21:28:25Z",
-        "commit": "49a10e729f4161f52758e1f0fe7dd9590ffe60de",
-        "evidence": "Independent reviewer accepted exact 49a10e7 for protected archive-only rollout: signed same coordination transport and unconditional no capture on push. Verified prior archived settlement required; live acceptance pending.",
-        "result": "pass",
-        "session": "codex-overnight-fb7516aad31e420f"
-      },
+      "quota": "38%",
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/backfill.yml",
@@ -4392,8 +4386,8 @@
       },
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
-      "status": "REVIEW",
-      "updated_at": "2026-12-31T21:28:25Z"
+      "status": "IN_PROGRESS",
+      "updated_at": "2026-12-31T21:31:09Z"
     }
   }
 }
