@@ -251,14 +251,15 @@ class Client:
 
     # -- historical --------------------------------------------------------
 
-    def history_by_date(self, date, force_refresh=False):
+    def history_by_date(self, date, force_refresh=False, *, max_data_rows=None, max_columns=None):
         """Every symbol on one trading day. Past days are immutable -> 24h TTL."""
         date = str(date)
         today = market.now_pkt().date().isoformat()
         ttl = self._live_ttl(300) if date >= today else 24 * 3600
         rows = table_records(
             self._get("/historical", ttl, body={"date": date},
-                      force_refresh=force_refresh)
+                      force_refresh=force_refresh),
+            max_data_rows=max_data_rows, max_columns=max_columns,
         )
         if not rows:
             raise NoData(f"{date}: no rows (weekend, public holiday, or too old)")

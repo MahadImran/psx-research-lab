@@ -320,9 +320,20 @@ class PSXDPSAdapter(PSXSourceAdapter):
         target_symbol = TICKER_ALIASES.get(symbol.upper(), symbol.upper())
         return self._execute_bounded_call(f"intraday/{target_symbol}", lambda: self.client.intraday(target_symbol))
 
-    def get_historical_date(self, trading_date: str) -> UpstreamResponse:
+    def get_historical_date(
+        self,
+        trading_date: str,
+        *,
+        max_data_rows: Optional[int] = None,
+        max_columns: Optional[int] = None,
+    ) -> UpstreamResponse:
         """Fetch market-wide historical daily bars for a specific date (POST /historical)."""
-        return self._execute_bounded_call(f"history_date/{trading_date}", lambda: self.client.history_by_date(trading_date))
+        return self._execute_bounded_call(
+            f"history_date/{trading_date}",
+            lambda: self.client.history_by_date(
+                trading_date, max_data_rows=max_data_rows, max_columns=max_columns,
+            ),
+        )
 
     def get_index_constituents(self, code: str) -> UpstreamResponse:
         """Fetch current index constituent table snapshot (no point-in-time historical membership)."""

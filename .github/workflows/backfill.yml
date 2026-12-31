@@ -12,21 +12,21 @@ on:
         type: string
         required: true
       mode:
-        description: 'Audit archive, capture one authorized gap, or publish one authorized date'
+        description: 'Audit archive or capture one authorized gap'
         type: choice
-        options: [audit, collect, publish]
+        options: [audit, collect]
         default: audit
 
 permissions:
   contents: read
 
 concurrency:
-  group: psx-scheduled-collector
+  group: psx-history-backfill
   cancel-in-progress: false
 
 jobs:
   backfill:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'MahadImran/psx-research-lab' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -63,16 +63,3 @@ jobs:
           PSX_BACKFILL_ARCHIVE_OBSERVED_AT: ${{ vars.PSX_BACKFILL_ARCHIVE_OBSERVED_AT }}
           PSX_BACKFILL_ARCHIVE_PACK_BYTES: ${{ vars.PSX_BACKFILL_ARCHIVE_PACK_BYTES }}
         run: python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE" --collect
-      - name: Migrate one verified settlement date
-        if: inputs.mode == 'publish'
-        env:
-          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
-          CLOUDFLARE_CLIENT_ID: ${{ secrets.CLOUDFLARE_CLIENT_ID }}
-          CLOUDFLARE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_CLIENT_SECRET }}
-          INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
-          API_BASE_URL: https://${{ vars.STAGING_HOSTNAME }}
-          PSX_BACKFILL_CAPACITY_OBSERVED_AT: ${{ vars.PSX_BACKFILL_CAPACITY_OBSERVED_AT }}
-          PSX_BACKFILL_D1_WRITE_HEADROOM: ${{ vars.PSX_BACKFILL_D1_WRITE_HEADROOM }}
-          PSX_BACKFILL_D1_BYTE_HEADROOM: ${{ vars.PSX_BACKFILL_D1_BYTE_HEADROOM }}
-          PSX_BACKFILL_APPROVED_BATCH_ID: ${{ vars.PSX_BACKFILL_APPROVED_BATCH_ID }}
-        run: python -m collector.history_backfill --start="$START_DATE" --end="$END_DATE" --publish

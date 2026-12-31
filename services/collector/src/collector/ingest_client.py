@@ -105,7 +105,6 @@ class IngestClient:
         *,
         timestamp: Optional[int] = None,
         nonce: Optional[str] = None,
-        log_error_body: bool = True,
     ) -> Tuple[bool, int, Dict[str, Any]]:
         """
         Signs and delivers an IngestPayload to POST /v1/admin/ingest.
@@ -181,10 +180,7 @@ class IngestClient:
                 err_body = e.read().decode("utf-8", errors="ignore")
             except Exception:
                 pass
-            if log_error_body:
-                logger.warning("Ingest HTTP error %d: %s", e.code, err_body[:_MAX_LOGGED_ERROR_CHARS])
-            else:
-                logger.warning("Ingest HTTP error %d", e.code)
+            logger.warning("Ingest HTTP error %d: %s", e.code, err_body[:_MAX_LOGGED_ERROR_CHARS])
             try:
                 err_data = json.loads(err_body)
             except Exception:

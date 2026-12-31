@@ -27,8 +27,10 @@ class TableParser(HTMLParser):
     silently interleaves rows of different shapes into one result.
     """
 
-    def __init__(self):
+    def __init__(self, *, max_data_rows=None, max_columns=None):
         super().__init__(convert_charrefs=True)
+        self.max_data_rows = max_data_rows
+        self.max_columns = max_columns
         self.headers = []
         self.rows = []
         self.row_links = []
@@ -74,6 +76,8 @@ class TableParser(HTMLParser):
             return
         if tag == "tr":
             if self._row:
+                if self.max_data_rows is not None and len(self.rows) >= self.max_data_rows:
+                    raise ValueError("HTML table exceeds the data row limit")
                 self.rows.append(self._row)
                 self.row_links.append(self._link)
             self._row = None
@@ -81,8 +85,12 @@ class TableParser(HTMLParser):
         elif tag in ("th", "td") and self._cell is not None:
             text = re.sub(r"\s+", " ", "".join(self._cell)).strip()
             if self._is_header:
+                if self.max_columns is not None and len(self.headers) >= self.max_columns:
+                    raise ValueError("HTML table exceeds the header column limit")
                 self.headers.append(self._name or text or f"col{len(self.headers)}")
             elif self._row is not None:
+                if self.max_columns is not None and len(self._row) >= self.max_columns:
+                    raise ValueError("HTML table exceeds the data column limit")
                 self._row.append((text, self._order))
             self._cell = self._order = self._name = None
 
@@ -99,9 +107,9 @@ def _value(header, text, order):
     return text
 
 
-def parse_table(html):
+def parse_table(html, *, max_data_rows=None, max_columns=None):
     """Return (headers, rows, links). Links are '' where a row has no file."""
-    parser = TableParser()
+    parser = TableParser(max_data_rows=max_data_rows, max_columns=max_columns)
     parser.feed(html)
     if not parser.rows:
         return [], [], []
@@ -110,6 +118,10 @@ def parse_table(html):
     if len(headers) < width:
         headers += [f"col{i}" for i in range(len(headers), width)]
     headers = headers[:width]
+    if max_columns is not None:
+        normalized = [h.strip().lower().rstrip("*").strip() for h in headers]
+        if len(set(normalized)) != len(normalized):
+            raise ValueError("Bounded HTML table contains duplicate column headers")
     rows = []
     for raw in parser.rows:
         raw = raw + [("", None)] * (width - len(raw))
@@ -117,9 +129,9 @@ def parse_table(html):
     return headers, rows, parser.row_links
 
 
-def table_records(html, link_field=None, host=None):
+def table_records(html, link_field=None, host=None, *, max_data_rows=None, max_columns=None):
     """Parse a table into dicts, optionally lifting each row's file link."""
-    headers, rows, links = parse_table(html)
+    headers, rows, links = parse_table(html, max_data_rows=max_data_rows, max_columns=max_columns)
     out = []
     for row, link in zip(rows, links):
         record = dict(zip(headers, row))

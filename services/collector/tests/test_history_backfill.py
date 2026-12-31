@@ -13,8 +13,6 @@ from collector.history_backfill import (
     date_window,
     main,
     projection,
-    publish_one,
-    verify_capacity,
 )
 
 DAY = date(2026, 12, 28)
@@ -30,8 +28,10 @@ def archive(tmp_path, monkeypatch):
     return DurableArchiveManager(local_archive_dir=str(tmp_path), require_remote=False)
 
 
-def write_archive(archive, rows, cycle_id="run-first", *, endpoint="historical_date", exact=True):
-    headers = ("SYMBOL", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", "DATE")
+def write_archive(
+    archive, rows, cycle_id="run-first", *, endpoint="historical_date", exact=True, date_header="DATE",
+):
+    headers = ("SYMBOL", "OPEN", "HIGH", "LOW", "CLOSE", "VOLUME", date_header)
     head = "".join(f"<th>{header}</th>" for header in headers)
     body = "".join("<tr>" + "".join(f"<td>{value}</td>" for value in row) + "</tr>" for row in rows)
     raw = f"<table><tr>{head}</tr>{body}</table>".encode()
@@ -42,7 +42,7 @@ def write_archive(archive, rows, cycle_id="run-first", *, endpoint="historical_d
     )
     archive.commit_file_to_archive(path, compressed, "test synthetic settlement")
     archive.commit_daily_manifest(DAY.isoformat(), {
-        "cycleId": cycle_id,
+        **({"cycleId": cycle_id} if cycle_id else {}),
         "source": "psx-dps",
         "tradingDate": DAY.isoformat(),
         "generatedAtUtc": CAPTURED,
@@ -173,65 +173,34 @@ def test_public_archive_refused(monkeypatch):
         DurableArchiveManager(token="test-token", require_remote=True).verify_private_repo_access()
 
 
-def test_capacity_requires_matching_batch_fresh_window_and_both_budgets(monkeypatch):
-    estimates = {"estimatedD1Writes": 120, "estimatedD1Bytes": 10240}
-    monkeypatch.setenv("PSX_BACKFILL_APPROVED_BATCH_ID", "batch")
-    monkeypatch.setenv("PSX_BACKFILL_CAPACITY_OBSERVED_AT", "2026-12-31T05:45:00+00:00")
-    monkeypatch.setenv("PSX_BACKFILL_D1_WRITE_HEADROOM", "200")
-    monkeypatch.setenv("PSX_BACKFILL_D1_BYTE_HEADROOM", "12000")
-    verify_capacity(estimates, "batch", NOW)
-    with pytest.raises(BackfillError, match="immutable candidate batch"):
-        verify_capacity(estimates, "other", NOW)
-    monkeypatch.setenv("PSX_BACKFILL_D1_BYTE_HEADROOM", "10000")
-    with pytest.raises(BackfillError, match="storage headroom"):
-        verify_capacity(estimates, "batch", NOW)
-    monkeypatch.setenv("PSX_BACKFILL_CAPACITY_OBSERVED_AT", "2026-12-31T05:29:00+00:00")
-    with pytest.raises(BackfillError, match="recent UTC"):
-        verify_capacity(estimates, "batch", NOW)
+def test_generated_cycle_id_is_verified(archive):
+    write_archive(archive, [FULL_ROW], cycle_id=None)
+    coverage, payload = audit_day(archive, DAY, NOW)
+    assert coverage.status == "VERIFIED_SETTLEMENT"
+    assert len(payload["bars"]) == 1
 
 
-def test_replay_reuses_immutable_batch_after_lost_response(archive):
-    write_archive(archive, [FULL_ROW])
-    _, payload = audit_day(archive, DAY, NOW)
-    coord = Mock()
-    coord.get_pending_cycles.return_value = {}
-    client = Mock()
-    client.send_ingestion.side_effect = [
-        (False, 0, {}),
-        (True, 200, {
-            "status": "ACCEPTED",
-            "batchId": payload["collectorRunId"],
-            "processedBars": 1,
-            "publishVersion": 42,
-            "idempotent": True,
-        }),
-    ]
-    with pytest.raises(BackfillError, match="HTTP 0"):
-        publish_one(coord, client, payload)
-    result = publish_one(coord, client, payload)
-    assert result == {"publishVersion": 42, "idempotent": True}
-    first, second = client.send_ingestion.call_args_list
-    assert first.args == second.args
-    assert first.kwargs["nonce"] != second.kwargs["nonce"]
-    assert first.kwargs["log_error_body"] is False
-    assert coord.release_lease.call_count == 2
-    coord.reserve_request.assert_not_called()
+def test_date_annotation_cannot_relabel_the_previous_day(archive):
+    wrong_date = (*FULL_ROW[:-1], "27-12-2026")
+    write_archive(archive, [wrong_date, PARTIAL_ROW], date_header="Date *")
+    coverage, payload = audit_day(archive, DAY, NOW)
+    assert coverage.status == "VERIFIED_PARTIAL"
+    assert coverage.quarantined == 1
+    assert [row["symbol"] for row in payload["bars"]] == ["TEST.B"]
 
 
-def test_publish_stops_on_unresolved_pending_or_unverified_receipt(archive):
-    write_archive(archive, [FULL_ROW])
-    _, payload = audit_day(archive, DAY, NOW)
-    coord = Mock()
-    coord.get_pending_cycles.return_value = {"pending": {}}
-    client = Mock()
-    with pytest.raises(BackfillError, match="unresolved pending"):
-        publish_one(coord, client, payload)
-    client.send_ingestion.assert_not_called()
-    coord.get_pending_cycles.return_value = {}
-    client.send_ingestion.return_value = (True, 200, {"status": "ACCEPTED"})
-    with pytest.raises(BackfillError, match="matching accepted receipt"):
-        publish_one(coord, client, payload)
-    assert coord.release_lease.call_count == 2
+def test_bounded_parser_rejects_oversized_or_ambiguous_tables():
+    from collector.vendor.psx_dps.parsing import table_records
+
+    too_wide = "<table><tr><td>v</td></tr><tr>" + "<td>v</td>" * 33 + "</tr></table>"
+    with pytest.raises(ValueError, match="column limit"):
+        table_records(too_wide, max_data_rows=1000, max_columns=32)
+    too_tall = "<table>" + "<tr><td>v</td></tr>" * 1001 + "</table>"
+    with pytest.raises(ValueError, match="row limit"):
+        table_records(too_tall, max_data_rows=1000, max_columns=32)
+    ambiguous = "<table><tr><th>Date</th><th>Date *</th></tr><tr><td>x</td><td>y</td></tr></table>"
+    with pytest.raises(ValueError, match="duplicate column"):
+        table_records(ambiguous, max_data_rows=1000, max_columns=32)
 
 
 def test_capture_retries_from_verified_archive_after_manifest_failure(archive, monkeypatch):
@@ -271,7 +240,9 @@ def test_capture_retries_from_verified_archive_after_manifest_failure(archive, m
     assert capture_one(archive, coord, DAY)["status"] == "RESUMED_FROM_ARCHIVE"
     assert not journal
     make_adapter.assert_called_once()
-    adapter.get_historical_date.assert_called_once_with(DAY.isoformat())
+    adapter.get_historical_date.assert_called_once_with(
+        DAY.isoformat(), max_data_rows=1000, max_columns=32,
+    )
     coverage, _ = audit_day(archive, DAY, datetime.now(timezone.utc))
     assert coverage.status == "VERIFIED_SETTLEMENT"
     assert coverage.rows == 1
@@ -298,6 +269,8 @@ def test_capture_reservations_respect_live_reserve_and_hard_cap(monkeypatch):
     )
     from collector.persistent_budget import BudgetExceededError, PersistentCoordinator
 
+    monkeypatch.delenv("D1_COORD_BASE_URL", raising=False)
+    monkeypatch.setenv("API_BASE_URL", "https://psx-fixture.invalid")
     budget = BackfillCaptureCoordinator()
     remaining = Mock(return_value=LIVE_REQUEST_RESERVE + 50)
     monkeypatch.setattr(budget, "get_remaining_requests", remaining)
@@ -369,3 +342,80 @@ def test_bounded_transport_does_not_probe_retry_or_decode_unbounded_response(tmp
     connection.close.assert_called_once()
     open_connection.assert_called_once_with(transport.HOST, instance.timeout)
     instance.budget_recorder.record_request.assert_called_once_with("POST /historical")
+
+
+def test_missing_journal_object_stays_pending_on_source_no_data_or_other_archive(archive, monkeypatch):
+    from collector.history_backfill import capture_one
+    from collector.vendor.psx_dps.errors import NoData
+
+    journal_id = f"backfill-capture-{DAY}"
+    journal = {journal_id: {
+        "stage": "BACKFILL_CAPTURE_PENDING",
+        "archivePath": f"raw/2026/12/28/psx-dps_historical_date_{'1' * 64}.raw.gz",
+        "compressedSha256": "2" * 64,
+        "capturedAtUtc": CAPTURED,
+    }}
+    coord = Mock()
+    coord.get_pending_cycles.return_value = journal
+    coord.is_in_cooldown.return_value = False
+    coord.get_remaining_requests.return_value = 250
+    adapter = Mock()
+    adapter.get_historical_date.side_effect = NoData("synthetic empty settlement")
+    make_adapter = Mock(return_value=adapter)
+    monkeypatch.setattr("collector.history_backfill.PSXDPSAdapter", make_adapter)
+
+    with pytest.raises(BackfillError, match="source returned no settlement"):
+        capture_one(archive, coord, DAY)
+    coord.clear_pending_cycle.assert_not_called()
+    coord.record_pending_cycle.assert_not_called()
+
+    write_archive(archive, [FULL_ROW])
+    with pytest.raises(BackfillError, match="requires reconciliation"):
+        capture_one(archive, coord, DAY)
+    make_adapter.assert_called_once()
+    coord.clear_pending_cycle.assert_not_called()
+
+
+def test_capture_resume_preserves_previous_manifest_and_does_not_duplicate_cycle(archive, monkeypatch):
+    from collector.history_backfill import capture_one
+
+    provenance = [{"kind": "synthetic original observation"}]
+    archive.commit_daily_manifest(str(DAY), {
+        "cycleId": "original",
+        "tradingDate": str(DAY),
+        "source": "psx-dps",
+        "generatedAtUtc": CAPTURED,
+        "verifiedArchiveFiles": [],
+        "archivedShards": provenance,
+        "sessionContext": {"scope": "original observation"},
+    })
+    raw = (
+        b"<table><tr><th>SYMBOL</th><th>OPEN</th><th>CLOSE</th><th>VOLUME</th></tr>"
+        b"<tr><td>SYNTH</td><td>7</td><td>8</td><td>101</td></tr></table>"
+    )
+    path, compressed, _, _ = archive.stage_locally("psx-dps", "historical_date", str(DAY), [], raw_bytes=raw)
+    archive.commit_file_to_archive(path, compressed, "synthetic object before crash")
+    journal = {
+        f"backfill-capture-{DAY}": {
+            "stage": "BACKFILL_CAPTURE_PENDING", "archivePath": path,
+            "compressedSha256": archive.compute_sha256(compressed), "capturedAtUtc": CAPTURED,
+        }
+    }
+    coord = Mock()
+    coord.get_pending_cycles.return_value = journal
+    coord.capture_reservations = 0
+    coord.clear_pending_cycle.side_effect = [BackfillError("simulated lost clear"), None]
+    make_adapter = Mock(side_effect=AssertionError("durable object must not be refetched"))
+    monkeypatch.setattr("collector.history_backfill.PSXDPSAdapter", make_adapter)
+
+    with pytest.raises(BackfillError, match="simulated lost clear"):
+        capture_one(archive, coord, DAY)
+    assert capture_one(archive, coord, DAY)["status"] == "RESUMED_FROM_ARCHIVE"
+    manifest_bytes, _ = archive.read_remote_file(f"manifests/{DAY}.json")
+    manifest = json.loads(manifest_bytes)
+    assert manifest["archivedShards"] == provenance
+    assert manifest["sessionContext"] == {"scope": "original observation"}
+    assert manifest["cycleId"] == "original"
+    assert len(manifest["cycles"]) == 2
+    assert path in manifest["verifiedArchiveFiles"]
+    make_adapter.assert_not_called()

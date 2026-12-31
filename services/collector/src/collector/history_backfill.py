@@ -1,4 +1,4 @@
-"""Audit and, with verified authorization, migrate official settlement archives."""
+"""Capture an authorized settlement and prepare a verified history import candidate."""
 
 from __future__ import annotations
 
@@ -10,13 +10,12 @@ import os
 import re
 import sys
 from tempfile import TemporaryDirectory
-import uuid
 from typing import Any
 
 from .adapters.psx_dps_adapter import PSXDPSAdapter
 from .archive import ArchiveCommitError, ArchiveCredentialsError, DurableArchiveManager
 from .calendar import MarketCalendar, PKT_ZONE
-from .ingest_client import IngestClient
+from .cooldown import CooldownManager
 from .persistent_budget import BACKFILL_CAPTURE_PENDING, BudgetExceededError, PersistentCoordinator
 from .pipeline import CollectorPipeline, _compute_eod_semantic_sha256, _normalize_replayed_eod_row
 from .reconciliation import EODReconciler
@@ -27,6 +26,7 @@ from .vendor.psx_dps.parsing import table_records
 SOURCE = "psx-dps"
 MAX_DAYS = 7
 MAX_ROWS_PER_DATE = 1_000
+MAX_SETTLEMENT_COLUMNS = 32
 MAX_VERSIONS_PER_DATE = 3
 MAX_ARCHIVE_BYTES = 1024 * 1024
 MAX_RAW_BYTES = 4 * MAX_ARCHIVE_BYTES
@@ -87,9 +87,11 @@ def capture_time(value: Any, day: date, now: datetime) -> str:
 
 
 def report_rows(raw: bytes, coverage: Coverage, captured: str) -> list[dict[str, Any]]:
-    records = table_records(raw.decode("utf-8", errors="strict"))
-    if len(records) > MAX_ROWS_PER_DATE:
-        raise BackfillError("Settlement row cap exceeded")
+    records = table_records(
+        raw.decode("utf-8", errors="strict"),
+        max_data_rows=MAX_ROWS_PER_DATE,
+        max_columns=MAX_SETTLEMENT_COLUMNS,
+    )
     unique: dict[str, dict[str, Any]] = {}
     invalid_symbols = set()
     conflicts = set()
@@ -98,13 +100,12 @@ def report_rows(raw: bytes, coverage: Coverage, captured: str) -> list[dict[str,
     for record in records:
         normalized = _normalize_replayed_eod_row(record)
         symbol = str(normalized.get("symbol") or "").strip().upper()
-        content_date = next(
-            (value for key, value in record.items() if key.strip().lower().rstrip("*") == "date"),
-            None,
-        )
-        if content_date is not None and content_date.strip() not in {
-            coverage.day.isoformat(), coverage.day.strftime("%d-%m-%Y")
-        }:
+        content_dates = [
+            value.strip() for key, value in record.items()
+            if key.strip().lower().rstrip("*").strip() == "date"
+        ]
+        valid_dates = {coverage.day.isoformat(), coverage.day.strftime("%d-%m-%Y")}
+        if any(value not in valid_dates for value in content_dates):
             coverage.quarantined += 1
             invalid_symbols.add(symbol)
             continue
@@ -185,9 +186,8 @@ def audit_day(
                 or metadata.get("compressed_sha256") != compress_hash
             ):
                 continue
-            computed_cycle = archive._build_new_cycle(cycle, cycle["files"])
             if (
-                computed_cycle["cycleSha256"] != cycle.get("cycleSha256")
+                not archive.matches_cycle_digest(cycle)
                 or manifest.get("fileHashes", {}).get(path) != compress_hash
                 or manifest.get("fileMetadata", {}).get(path) != metadata
             ):
@@ -276,61 +276,13 @@ def verify_rights(start: date, end: date) -> None:
         raise BackfillError("Date window exceeds verified private settlement rights")
 
 
-def verify_capacity(estimated: dict[str, int], batch_id: str, now: datetime) -> None:
-    if batch_id != os.environ.get("PSX_BACKFILL_APPROVED_BATCH_ID"):
-        raise BackfillError("D1 capacity approval does not match the immutable candidate batch")
-    measured_at = datetime.fromisoformat(os.environ.get("PSX_BACKFILL_CAPACITY_OBSERVED_AT", ""))
-    if measured_at.utcoffset() != timedelta(0) or not timedelta(0) <= now - measured_at <= timedelta(minutes=30):
-        raise BackfillError("A recent UTC D1 Free capacity observation is required")
-    if measured_at.date() != now.date():
-        raise BackfillError("D1 daily capacity observation predates the UTC quota reset")
-    write_room = int(os.environ.get("PSX_BACKFILL_D1_WRITE_HEADROOM", ""))
-    byte_room = int(os.environ.get("PSX_BACKFILL_D1_BYTE_HEADROOM", ""))
-    if not estimated["estimatedD1Writes"] <= write_room <= 75_000:
-        raise BackfillError("Insufficient verified D1 daily write headroom")
-    if not estimated["estimatedD1Bytes"] <= byte_room <= 300_000_000:
-        raise BackfillError("Insufficient verified D1 database storage headroom")
-
-
-def publish_one(
-    coordinator: PersistentCoordinator, client: IngestClient, payload: dict[str, Any],
-) -> dict[str, Any]:
-    coordinator.acquire_lease_and_sync()
-    try:
-        if coordinator.get_pending_cycles():
-            raise BackfillError("Collector has unresolved pending publication")
-        if not coordinator.is_lease_active():
-            raise BackfillError("Shared collector lease is unavailable")
-        ok, status, receipt = client.send_ingestion(
-            payload,
-            timestamp=int(datetime.now(timezone.utc).timestamp()),
-            nonce=uuid.uuid4().hex,
-            log_error_body=False,
-        )
-        if not ok:
-            raise BackfillError(f"D1 migration request failed (HTTP {status})")
-        if (
-            not isinstance(receipt, dict)
-            or receipt.get("status") != "ACCEPTED"
-            or receipt.get("batchId") != payload["collectorRunId"]
-            or receipt.get("processedBars") != len(payload["bars"])
-            or type(receipt.get("publishVersion")) is not int
-            or receipt["publishVersion"] < 1
-        ):
-            raise BackfillError("D1 migration did not return a matching accepted receipt")
-        result = {"publishVersion": receipt["publishVersion"], "idempotent": receipt.get("idempotent") is True}
-    finally:
-        if not coordinator.release_lease():
-            # Avoid masking an original failure; the fenced lease expires server-side.
-            print("D1 lease release was not verified", file=sys.stderr)
-    return result
-
-
 class BackfillCaptureCoordinator(PersistentCoordinator):
     """Reserve optional work inside the existing shared D1 request ceiling."""
 
     def __init__(self):
         super().__init__(backend="d1")
+        if not self.api_url.startswith("https://"):
+            raise BackfillError("Capture requires the HTTPS D1 coordination authority")
         self.capture_reservations = 0
 
     def reserve_request(self, endpoint: str) -> None:
@@ -390,7 +342,7 @@ def capture_one(
         if pending.keys() - {journal_id}:
             raise BackfillError("Other publication work is pending in the collector")
         entry = pending.get(journal_id)
-        if entry is not None and not isinstance(entry, dict):
+        if journal_id in pending and not isinstance(entry, dict):
             raise BackfillError("Invalid pending settlement capture")
         if entry is not None:
             path, compressed, captured = pending_capture_object(archive, day, entry)
@@ -400,25 +352,34 @@ def capture_one(
         resumed = compressed is not None
         if not resumed:
             coverage, _ = audit_day(archive, day, datetime.now(timezone.utc))
-            if coverage.status == "CALENDAR_CLOSED":
+            if MarketCalendar.is_weekend(day) or MarketCalendar.is_holiday(day):
+                if entry is not None:
+                    raise BackfillError("Pending object is missing for a closed calendar date")
                 return {"status": "CALENDAR_CLOSED", "budgetReservations": 0}
             if coverage.status not in {"ARCHIVE_GAP", "NO_SETTLEMENT_ARCHIVED"}:
+                if entry is not None:
+                    raise BackfillError("Pending object is missing and other archive evidence requires reconciliation")
                 return {"status": coverage.status, "budgetReservations": 0}
-            if MarketCalendar.is_weekend(day) or MarketCalendar.is_holiday(day):
-                return {"status": "CALENDAR_CLOSED", "budgetReservations": 0}
             if coordinator.is_in_cooldown() or coordinator.get_remaining_requests() < (
                 LIVE_REQUEST_RESERVE + MAX_CAPTURE_RESERVATIONS
             ):
                 raise BackfillError("Shared cooldown or request reserve blocks backfill")
             with TemporaryDirectory(prefix="psx-settlement-") as cache:
+                cooldown = CooldownManager(
+                    state_file=os.path.join(cache, "cooldown.json"), coordinator=coordinator,
+                )
                 adapter = PSXDPSAdapter(
-                    cache_dir=cache, budget_manager=coordinator, timeout_seconds=8,
-                    single_response_limit=MAX_RAW_BYTES,
+                    cache_dir=cache, budget_manager=coordinator, cooldown_manager=cooldown,
+                    timeout_seconds=8, single_response_limit=MAX_RAW_BYTES,
                 )
                 try:
-                    response = adapter.get_historical_date(iso_day)
-                except NoData:
-                    return {"status": "NO_SOURCE_DATA", "budgetReservations": coordinator.capture_reservations}
+                    response = adapter.get_historical_date(
+                        iso_day, max_data_rows=MAX_ROWS_PER_DATE, max_columns=MAX_SETTLEMENT_COLUMNS,
+                    )
+                except NoData as err:
+                    if entry is not None:
+                        raise BackfillError("Pending object is missing and the source returned no settlement") from err
+                    return {"status": "SOURCE_EMPTY_OR_UNPARSED", "budgetReservations": coordinator.capture_reservations}
 
             raw = response.raw_bytes
             if response.is_cached or not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_RAW_BYTES:
@@ -453,7 +414,7 @@ def capture_one(
         )
         # The capture records bytes and provenance. Row acceptance is a separate audit.
         coordinator.renew_lease(extension_seconds=300)
-        archive.commit_daily_manifest(iso_day, archived, max_retries=2)
+        archive.commit_daily_manifest(iso_day, archived, max_retries=2, preserve_existing_summary=True)
         coordinator.clear_pending_cycle(journal_id)
         return {"status": "RESUMED_FROM_ARCHIVE" if resumed else "ARCHIVED",
                 "budgetReservations": coordinator.capture_reservations,
@@ -467,17 +428,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--start", type=parse_date, required=True)
     parser.add_argument("--end", type=parse_date, required=True)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--publish", action="store_true", help="Migrate one authorized date to private D1")
-    mode.add_argument("--collect", action="store_true", help="Capture or resume one authorized archive gap")
+    parser.add_argument("--collect", action="store_true", help="Capture or resume one authorized archive gap")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     try:
         days = date_window(args.start, args.end, now)
         verify_rights(args.start, args.end)
-        if (args.publish or args.collect) and len(days) != 1:
-            raise BackfillError("Capture and publication each accept one trading date per dispatch")
         if args.collect:
+            if len(days) != 1:
+                raise BackfillError("Capture accepts one trading date per dispatch")
             verify_capture_budget(days[0], now)
         with TemporaryDirectory(prefix="psx-history-archive-") as directory:
             archive = DurableArchiveManager(require_remote=True, local_archive_dir=directory)
@@ -499,17 +458,6 @@ def main() -> int:
             "indexHistory": "UNVERIFIED", "pointInTimeMembership": "UNAVAILABLE",
             "corporateActions": "UNAVAILABLE",
         }), flush=True)
-        if args.publish:
-            _, payload = audited[0]
-            if payload is None:
-                raise BackfillError("No verified, conflict-free settlement to publish")
-            verify_capacity(estimated, payload["collectorRunId"], datetime.now(timezone.utc))
-            coordinator = PersistentCoordinator(backend="d1")
-            client = IngestClient()
-            if not client.api_url.startswith("https://") or coordinator.api_url != client.api_url:
-                raise BackfillError("Publication requires matching HTTPS coordination and ingest endpoints")
-            receipt = publish_one(coordinator, client, payload)
-            print(json.dumps({"status": "ACCEPTED", **receipt}))
     except BackfillError as err:
         print(str(err), file=sys.stderr)
         return 1

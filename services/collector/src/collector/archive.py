@@ -347,6 +347,17 @@ class DurableArchiveManager:
             "cycleSha256": cycle_sha256,
         }
 
+    def matches_cycle_digest(self, cycle: Dict[str, Any]) -> bool:
+        """Validate a stored cycle with either an explicit or derived cycle ID."""
+        files = cycle.get("files", [])
+        expected = cycle.get("cycleSha256")
+        explicit = self._build_new_cycle(cycle, files)
+        if explicit["cycleSha256"] == expected and explicit["cycleId"] == cycle.get("cycleId"):
+            return True
+        without_id = {key: value for key, value in cycle.items() if key != "cycleId"}
+        derived = self._build_new_cycle(without_id, files)
+        return derived["cycleSha256"] == expected and derived["cycleId"] == cycle.get("cycleId")
+
     def _preserve_corrupt_manifest(
         self,
         rel_path: str,
@@ -523,10 +534,12 @@ class DurableArchiveManager:
         headers = self._get_headers()
         headers["Cache-Control"] = "no-cache"
         headers["Pragma"] = "no-cache"
+        authorization = headers.pop("Authorization")
 
         for attempt in range(retries + 1):
             try:
                 req = urllib.request.Request(url, headers=headers)
+                req.add_unredirected_header("Authorization", authorization)
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     # Contents API JSON includes base64, line breaks and blob metadata.
                     envelope_limit = None if max_bytes is None else 2 * max_bytes + 8192
@@ -649,12 +662,14 @@ class DurableArchiveManager:
         manifest_data: Dict[str, Any],
         *,
         max_retries: int = 5,
+        preserve_existing_summary: bool = False,
     ) -> str:
         """
         Commits daily SHA-256 integrity manifest to manifests/{trading_date}.json
         using compare-and-set against the SAME read SHA that produced the merged manifest.
         Retries concurrent conflicts by re-reading and re-merging without discarding cycles.
         Fails closed and preserves forensic backup on empty or malformed existing manifests.
+        Archive-only appenders can preserve an existing observation summary and provenance.
         """
         if not isinstance(manifest_data, dict):
             raise ArchiveCommitError("Manifest payload must be a dictionary")
@@ -682,7 +697,7 @@ class DurableArchiveManager:
             except Exception as e:
                 self._preserve_corrupt_manifest(rel_path, trading_date, existing_bytes, e)
 
-            merged = dict(manifest_data)
+            merged = dict(existing_manifest if preserve_existing_summary else manifest_data)
             merged["verifiedArchiveFiles"] = sorted(set(existing_manifest["verifiedArchiveFiles"] + new_files))
 
             existing_cycles = existing_manifest.get("cycles", [])
