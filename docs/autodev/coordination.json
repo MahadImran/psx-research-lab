@@ -2,13 +2,6 @@
   "history": [
     {
       "action": "claim",
-      "at": "2026-12-30T00:46:14Z",
-      "branch": "autodev/m0-01-antigravity-20261230t004609z-9a9b17",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "task": "M0-01"
-    },
-    {
-      "action": "claim",
       "at": "2026-12-30T00:49:37Z",
       "branch": "autodev/m0-03-codex-20261230t004907z-cli",
       "session": "codex-20261230T004907Z-cli",
@@ -2082,6 +2075,13 @@
     {
       "action": "extend-scope",
       "at": "2026-12-31T21:08:42Z",
+      "session": "codex-overnight-fb7516aad31e420f",
+      "status": "IN_PROGRESS",
+      "task": "M3-05"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2026-12-31T21:14:29Z",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
       "task": "M3-05"
@@ -4352,17 +4352,17 @@
       "base_commit": "a18421ae1c82f5fac3ff16da6a3225c1ac744697",
       "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
       "checkpoint": {
-        "at": "2026-12-31T06:33:41Z",
+        "at": "2026-12-31T21:14:29Z",
         "branch": "autodev/m3-05-codex-overnight-18217ea93be04c46",
-        "commit": "71cf3e35606b76242e935317fa6dc42f9667ddf0",
-        "note": "Review fixes checkpointed: bounded canonical official capture, fail-closed journal outcomes and preserved provenance. Live publication removed pending dedicated freshness semantics. Collector 257, TS 61, workflow lint and 600-row Worker/SQLite replay pass. Fresh exact-commit review pending."
+        "commit": "50f13ad4e809754ee0ce5c21e095e8d3ab46c5e8",
+        "note": "Historical settlement path, archive and D1 capacity gates, freshness isolation and protected replay/readback implemented. Collector 263, TypeScript 67, root lint/typecheck/build and actionlint passed. Independent review and protected hosted run pending."
       },
       "claimed_at": "2026-12-31T21:08:12Z",
       "last_owner": "codex-overnight-18217ea93be04c46",
       "pause_note": "Verified reviewed checkpoint 71cf3e35606b76242e935317fa6dc42f9667ddf0. Prior written PSX authorization for automated capture and durable private retention was not verified. Existing private archive contains zero supported exact datewise settlement objects. Next verify authorized source and measured one-date capture/readback, then independently verify a dedicated historical publication path that preserves live freshness. No live collection or migration dispatched. Evidence and handoff in docs/autodev/{evidence,checkpoints}/M3-05.md.",
       "platform": "codex",
       "policy_revision": 10,
-      "quota": "47%",
+      "quota": "45%",
       "review": null,
       "scope": {
         "paths": [
@@ -4386,7 +4386,7 @@
       "scope_rationale": "Reserve the shared Worker entry point and a new focused test for M3-05 historical ingest and operational freshness isolation; no other task work.",
       "session": "codex-overnight-fb7516aad31e420f",
       "status": "IN_PROGRESS",
-      "updated_at": "2026-12-31T21:08:42Z"
+      "updated_at": "2026-12-31T21:14:29Z"
     }
   }
 }
