@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "merge-lock",
-      "at": "2026-12-30T01:03:21Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M0-04"
-    },
-    {
       "action": "done",
       "at": "2026-12-30T01:03:25Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2087,6 +2080,13 @@
       "message_id": "3ce7ff218d9f4c4288f993735efd2466",
       "recipient": "antigravity",
       "session": "codex-overnight-ae943ddb9ff64b77"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2027-01-01T23:40:37Z",
+      "platform": "antigravity",
+      "revision": 11,
+      "session": "antigravity-inbox-384146d879cf4c40"
     }
   ],
   "mailbox": [
@@ -2539,7 +2539,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-01T23:40:37Z",
+        "session": "antigravity-inbox-384146d879cf4c40"
+      },
       "at": "2026-12-31T14:20:13Z",
       "decision_revision": 8,
       "from": "antigravity-owner-m305-auth",
@@ -2564,7 +2567,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-01T23:40:37Z",
+        "session": "antigravity-inbox-384146d879cf4c40"
+      },
       "at": "2026-12-31T16:09:44Z",
       "decision_revision": 9,
       "from": "antigravity-owner-m305-auth",
@@ -2589,7 +2595,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-01T23:40:37Z",
+        "session": "antigravity-inbox-384146d879cf4c40"
+      },
       "at": "2026-12-31T21:03:07Z",
       "decision_revision": 10,
       "from": "antigravity-owner-m305-perm",
@@ -2630,7 +2639,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-01T23:40:37Z",
+        "session": "antigravity-inbox-384146d879cf4c40"
+      },
       "at": "2027-01-01T22:02:01Z",
       "decision_revision": 11,
       "from": "antigravity-owner-m306-hc",
@@ -3205,7 +3217,7 @@
   "merge": null,
   "policy": {
     "acknowledged": {
-      "antigravity": 7,
+      "antigravity": 11,
       "codex": 11
     },
     "decisions": [
