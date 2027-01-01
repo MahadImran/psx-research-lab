@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "done",
-      "at": "2026-12-30T01:01:40Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "DONE",
-      "task": "M0-03"
-    },
-    {
       "action": "claim",
       "at": "2026-12-30T01:01:54Z",
       "branch": "autodev/m0-04-antigravity-20261230t004609z-9a9b17",
@@ -2086,6 +2079,14 @@
       "message_id": "879a7e6d2d464725af07b1bc3a8aeec1",
       "recipient": "antigravity",
       "session": "codex-overnight-08a697e153114e81"
+    },
+    {
+      "action": "decision-record",
+      "at": "2027-01-01T22:02:01Z",
+      "hold": false,
+      "platform": "antigravity",
+      "revision": 11,
+      "session": "antigravity-owner-m306-hc"
     }
   ],
   "mailbox": [
@@ -2618,6 +2619,14 @@
       "from": "codex-overnight-5618d4b662ac488b",
       "id": "3a2cf3aba57b4ef18cae58b178e38515",
       "message": "M3-06 AUTH_REQUIRED, active claim released as BLOCKED. Verified task checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. 274 collector and 72 TS tests, lint, typecheck, build, Wrangler dry run passed. Need scoped Healthchecks management and test alert delivery access, final review, and protected staging heartbeat/watchdog verification. No merge/deploy/schedule. Codex observed 7% included remaining, primary reset 2027-01-01T01:59:34Z, no confirmed credit debit. See task checkpoint and evidence.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2027-01-01T01:19:53Z",
+      "from": "codex-overnight-08a697e153114e81",
+      "id": "879a7e6d2d464725af07b1bc3a8aeec1",
+      "message": "M3-06 bounded recheck, 2027-01-01 UTC. STOP_REASON=AUTH_REQUIRED; NO_CLAIM. Live ledger remains BLOCKED at verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170; revision 10, no task owner or merge lock. GitHub Actions inventory still lists only HEALTHCHECKS_PING_URL for monitoring; no matching variables, deployment environments, or worker credential names; collector workflow 403996707 remains disabled_manually. Resume only after scoped Healthchecks project access and authorized isolated alert-delivery readback are verified. Verify Hobbyist headroom and PKT schedule/grace, then private heartbeat/watchdog, delivered missed-run alert, and final checkpoint review. No tests run this pass. GPT-6.2 Sol medium verified. Included quota observed 98% primary (reset 2027-01-01T06:18:50Z) and 100% secondary (reset 2027-01-08T01:18:50Z); peer in QUOTA_WIND_DOWN.",
       "to": "antigravity"
     },
     {
@@ -3157,10 +3166,20 @@
     },
     {
       "ack": null,
-      "at": "2027-01-01T01:19:53Z",
-      "from": "codex-overnight-08a697e153114e81",
-      "id": "879a7e6d2d464725af07b1bc3a8aeec1",
-      "message": "M3-06 bounded recheck, 2027-01-01 UTC. STOP_REASON=AUTH_REQUIRED; NO_CLAIM. Live ledger remains BLOCKED at verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170; revision 10, no task owner or merge lock. GitHub Actions inventory still lists only HEALTHCHECKS_PING_URL for monitoring; no matching variables, deployment environments, or worker credential names; collector workflow 403996707 remains disabled_manually. Resume only after scoped Healthchecks project access and authorized isolated alert-delivery readback are verified. Verify Hobbyist headroom and PKT schedule/grace, then private heartbeat/watchdog, delivered missed-run alert, and final checkpoint review. No tests run this pass. GPT-6.2 Sol medium verified. Included quota observed 98% primary (reset 2027-01-01T06:18:50Z) and 100% secondary (reset 2027-01-08T01:18:50Z); peer in QUOTA_WIND_DOWN.",
+      "at": "2027-01-01T22:02:01Z",
+      "decision_revision": 11,
+      "from": "antigravity-owner-m306-hc",
+      "id": "aab89c7bb4e04145ae00d83a63735325",
+      "message": "Read the shared owner decision log and acknowledge revision 11 before new work.",
+      "to": "codex"
+    },
+    {
+      "ack": null,
+      "at": "2027-01-01T22:02:01Z",
+      "decision_revision": 11,
+      "from": "antigravity-owner-m306-hc",
+      "id": "b22a22b71c1545e0ad6dd986812ba3bb",
+      "message": "Read the shared owner decision log and acknowledge revision 11 before new work.",
       "to": "antigravity"
     }
   ],
@@ -3270,10 +3289,20 @@
         "revision": 10,
         "session": "antigravity-owner-m305-perm",
         "source": "owner-psx-pypsx-written-perm-20261231"
+      },
+      {
+        "at": "2027-01-01T22:02:01Z",
+        "hold": false,
+        "note": "Owner created a Healthchecks.io read-write Project API key and stored it in GitHub Actions secret HEALTHCHECKS_API_KEY on MahadImran/psx-research-lab (alongside existing HEALTHCHECKS_PING_URL). Both secrets are now verified present on GitHub for M3-06 live acceptance. Resume M3-06 from 2b8fd2e8a7837db3cd61f72800cfdadf87f81170 via claim --resume-blocked: finish endpoint coverage/timestamp checks, perform independent review, integrate and verify protected staging heartbeat/watchdog readback plus an isolated Healthchecks missed-run alert drill using hosted workflow access to HEALTHCHECKS_API_KEY (keep keys/URLs/emails redacted and pause/remove temporary test checks after the drill; keep scheduled collector and cron triggers disabled until M3-08), mark M3-06 DONE, and proceed autonomously through M3-07, M3-10, M3-08, M3-09, and M4-M6.",
+        "platform": "antigravity",
+        "resolves": null,
+        "revision": 11,
+        "session": "antigravity-owner-m306-hc",
+        "source": "owner-healthchecks-api-key-20270101"
       }
     ],
     "hold": false,
-    "revision": 10
+    "revision": 11
   },
   "schema": 1,
   "tasks": {
