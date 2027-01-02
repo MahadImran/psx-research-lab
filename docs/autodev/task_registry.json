@@ -566,6 +566,7 @@
         "M3-04"
       ],
       "paths": [
+        ".github/workflows/m3-06-health-verification.yml",
         "apps/api/src/health",
         "apps/api/src/index.ts",
         "apps/api/src/__tests__",

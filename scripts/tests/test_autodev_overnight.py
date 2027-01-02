@@ -772,6 +772,16 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(len(self.launched), 2)
         self.assertNotIn("codex", s.halted)
 
+    def test_worker_prompt_avoids_catch22_recheck_and_prioritizes_externalities(self):
+        prompt = o.worker_prompt(
+            "codex", "demo", "M3-06", "90%",
+            self.home / "run/workers/demo/PAUSE.json", self.home / "tasks", None, recheck=True,
+        )
+        self.assertIn("even if code or a workflow edit in this task is needed", prompt)
+        self.assertNotIn("after current evidence proves the blocker resolved", prompt)
+        self.assertIn("never create process Catch-22 blockers", prompt)
+        self.assertIn("spend $0", prompt)
+
     def _make_worker(self, home, provider, task):
         root = home / f"{provider}-{len(self.launched)}"
         root.mkdir(mode=0o700)
