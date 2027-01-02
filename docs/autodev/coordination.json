@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "checkpoint",
-      "at": "2026-12-30T01:19:25Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M1-02"
-    },
-    {
       "action": "review",
       "at": "2026-12-30T01:19:28Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,13 @@
       "at": "2027-01-02T01:48:29Z",
       "message_id": "5f1fef62902443a7a7de71d46401eac8",
       "session": "codex-inbox-d60525242878488f"
+    },
+    {
+      "action": "claim",
+      "at": "2027-01-02T01:48:37Z",
+      "branch": "autodev/m3-07-antigravity-overnight-9f0935cababf49c9",
+      "session": "antigravity-overnight-9f0935cababf49c9",
+      "task": "M3-07"
     }
   ],
   "mailbox": [
@@ -4553,6 +4553,35 @@
       "session": null,
       "status": "DONE",
       "updated_at": "2027-01-02T01:47:22Z"
+    },
+    "M3-07": {
+      "base_commit": "50485445426af0a6b24e1be9d90f74e9e8dd9b62",
+      "branch": "autodev/m3-07-antigravity-overnight-9f0935cababf49c9",
+      "claimed_at": "2027-01-02T01:48:37Z",
+      "platform": "antigravity",
+      "policy_revision": 12,
+      "quota": "80%",
+      "review": null,
+      "scope": {
+        "paths": [
+          ".github/workflows/backup.yml",
+          "apps/api/src/db",
+          "docs/RUNBOOK.md",
+          "docs/autodev/checkpoints/M3-07.md",
+          "docs/autodev/evidence/M3-07.md",
+          "scripts/backup",
+          "scripts/restore_archive.py",
+          "scripts/tests"
+        ],
+        "resources": [
+          "cloud-provision",
+          "db-schema",
+          "restore-drill"
+        ]
+      },
+      "session": "antigravity-overnight-9f0935cababf49c9",
+      "status": "IN_PROGRESS",
+      "updated_at": "2027-01-02T01:48:37Z"
     }
   }
 }
