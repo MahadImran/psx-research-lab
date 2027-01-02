@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "claim",
-      "at": "2026-12-30T01:03:38Z",
-      "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "task": "M1-01"
-    },
-    {
       "action": "checkpoint",
       "at": "2026-12-30T01:08:05Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,13 @@
       "platform": "antigravity",
       "revision": 12,
       "session": "antigravity-inbox-c6b97ff9347a48fc"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2027-01-02T00:15:32Z",
+      "platform": "codex",
+      "revision": 12,
+      "session": "codex-inbox-ddcba02d33e64d16"
     }
   ],
   "mailbox": [
@@ -3191,7 +3191,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-02T00:15:32Z",
+        "session": "codex-inbox-ddcba02d33e64d16"
+      },
       "at": "2027-01-02T00:14:37Z",
       "decision_revision": 12,
       "from": "antigravity-owner-autonomy-v12",
@@ -3216,7 +3219,7 @@
   "policy": {
     "acknowledged": {
       "antigravity": 12,
-      "codex": 11
+      "codex": 12
     },
     "decisions": [
       {
