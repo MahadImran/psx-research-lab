@@ -428,6 +428,49 @@ class CoordinationIntegration(unittest.TestCase):
         self.assertEqual(res["status"], "DONE")
         self.assertIsNone(res["merge"])
 
+    def test_recover_reopen_review_clears_post_merge_fix_deadlock(self):
+        a = self.claim(self.a, "M0-01", "a-lead")
+        self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
+        cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Reviewed.")
+        cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Ready.")
+
+        git(self.a, "checkout", "main")
+        git(self.a, "merge", "--no-ff", a["branch"], "-m", "merge reviewed code")
+        (self.a / "tools/build/config").write_text("fixed post-merge\n", encoding="utf-8")
+        git(self.a, "add", "tools/build/config")
+        git(self.a, "commit", "-m", "fix post-merge workflow")
+        fix_commit = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", "main")
+
+        # Put the post-merge fix onto the task branch and reopen review cleanly.
+        git(self.a, "checkout", a["branch"])
+        git(self.a, "cherry-pick", fix_commit)
+        updated_tip = git(self.a, "rev-parse", "HEAD")
+        git(self.a, "push", "origin", a["branch"])
+
+        rec = cli(
+            self.b, "recover", "--task", "M0-01", "--session", "b-lead",
+            "--from-session", "a-lead", "--platform", "antigravity",
+            "--confirm-stopped", "--reopen-review",
+            "--note", "Prior lead exited holding merge-lock after post-merge fix.",
+        )
+        self.assertEqual(rec["status"], "IN_PROGRESS")
+        self.assertIsNone(rec["merge"])
+        self.assertEqual(rec["record"]["checkpoint"]["commit"], updated_tip)
+        self.assertIsNone(rec["record"]["review"])
+
+        cli(self.b, "review", "--task", "M0-01", "--session", "b-lead", "--result", "pass", "--note", "Reviewed fix.")
+        cli(self.b, "merge-lock", "--task", "M0-01", "--session", "b-lead", "--note", "Ready.")
+        git(self.b, "checkout", "main")
+        git(self.b, "pull", "--ff-only", "origin", "main")
+        git(self.b, "merge", "--no-ff", updated_tip, "-m", "merge reviewed fix")
+        final_main = git(self.b, "rev-parse", "HEAD")
+        git(self.b, "push", "origin", "main")
+
+        done_res = cli(self.b, "done", "--task", "M0-01", "--session", "b-lead", "--commit", final_main, "--note", "Verified.")
+        self.assertEqual(done_res["status"], "DONE")
+        self.assertIsNone(done_res["merge"])
+
 
 if __name__ == "__main__":
     unittest.main()

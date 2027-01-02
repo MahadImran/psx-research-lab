@@ -715,11 +715,18 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         assert remote_main
         merged_before_recovery = bool(owns_lock and cp and git.is_ancestor(cp["commit"], remote_main))
         if merged_before_recovery:
-            if head != cp["commit"]:
-                raise CoordError("Reviewed code reached main but task branch also advanced; isolate extra work manually.")
-            lock["session"] = args.session
-            lock["recovered_from"] = old
-            # Preserve reviewed checkpoint and lock until replacement independently verifies merged tree/tests.
+            if args.reopen_review:
+                if head and (not cp or cp["commit"] != head):
+                    row["checkpoint"] = {"branch": branch, "commit": head, "note": "Recovered pushed branch tip for fresh review.", "at": utc()}
+                row["review"] = None
+                row["status"] = "IN_PROGRESS"
+                state["merge"] = None
+            elif head != cp["commit"]:
+                raise CoordError("Reviewed code reached main but task branch also advanced; isolate extra work manually (or use --reopen-review).")
+            else:
+                lock["session"] = args.session
+                lock["recovered_from"] = old
+                # Preserve reviewed checkpoint and lock until replacement independently verifies merged tree/tests.
         else:
             if head and (not cp or cp["commit"] != head):
                 row["checkpoint"] = {"branch": branch, "commit": head, "note": "Recovered pushed branch tip only; independent review required.", "at": utc()}
@@ -912,6 +919,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--platform", choices=PLATFORMS, required=True)
     c.add_argument("--policy-revision", type=int, help="Current acknowledged owner policy revision.")
     c.add_argument("--quota", default="UNKNOWN")
+    c.add_argument("--reopen-review", action="store_true", help="Clear a stale merge lock after a prior reviewed commit merged so the current branch tip can be freshly reviewed.")
     c.add_argument("--note", required=True, help="Sanitized evidence that old lead stopped and takeover is safe.")
     c = session("extend-scope", task=True)
     c.add_argument("--path", action="append", default=[], help="Additional canonical repo-relative file or directory; repeat as needed.")
