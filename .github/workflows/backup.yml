@@ -1,10 +1,20 @@
 name: Daily Encrypted Database Backup
 
 on:
-  # Unattended cron schedule disabled during foundation lockdown (workflow_dispatch only)
+  # Unattended daily schedule stays disabled until M3-07 live verification with
+  # BACKUP_ENCRYPTION_KEY passes and M3-08 enables controlled schedules.
   # schedule:
   #   - cron: '30 18 * * 1-5'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Operation: backup (export/encrypt/commit/readback/restore) or restore_drill (restore latest)'
+        required: false
+        type: choice
+        options:
+          - backup
+          - restore_drill
+        default: backup
 
 concurrency:
   group: psx-daily-backup
@@ -15,14 +25,48 @@ permissions:
 
 jobs:
   export-and-archive:
-    name: Encrypted D1 Export to Private Archive Repo
+    if: github.repository == 'MahadImran/psx-research-lab' && github.event_name == 'workflow_dispatch'
+    name: Encrypted D1 Export & Isolated Restore
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - name: Export D1 State
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Run Encrypted D1 Backup & Readback Verification
+        if: inputs.mode == 'backup' || inputs.mode == ''
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
         run: |
-          echo "Daily encrypted export scaffold active. (Milestone 3 implementation)"
+          python3 scripts/backup/d1_backup.py run-backup \
+            --database-name psx-research-d1 \
+            --archive-repo MahadImran/psx-research-data
+
+      - name: Run Isolated Restore Drill From Private Archive
+        if: inputs.mode == 'restore_drill'
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          python3 scripts/backup/d1_backup.py restore-latest \
+            --archive-repo MahadImran/psx-research-data
+
+      - name: Clean Up Temporary Backup Files
+        if: always()
+        run: rm -rf /tmp/psx-bkup-* /tmp/psx-d1-sql-* "${RUNNER_TEMP:-/tmp}"/psx-bkup-* "${RUNNER_TEMP:-/tmp}"/psx-d1-sql-*
