@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "review",
-      "at": "2026-12-30T01:08:08Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M1-01"
-    },
-    {
       "action": "merge-lock",
       "at": "2026-12-30T01:08:12Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,13 @@
       "message_id": "794f5791dff34a70819d2044c0da2073",
       "recipient": "antigravity",
       "session": "codex-inbox-ddcba02d33e64d16"
+    },
+    {
+      "action": "claim",
+      "at": "2027-01-02T00:16:42Z",
+      "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
+      "session": "antigravity-overnight-7059455e49f744e1",
+      "task": "M3-06"
     }
   ],
   "mailbox": [
@@ -4480,7 +4480,6 @@
     },
     "M3-06": {
       "base_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
-      "blocker_reason": "AUTH_REQUIRED",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "checkpoint": {
         "at": "2026-12-31T21:45:16Z",
@@ -4488,15 +4487,16 @@
         "commit": "2b8fd2e8a7837db3cd61f72800cfdadf87f81170",
         "note": "Verified task tip. Fixed independent review findings on retry masking and raw monitor errors. Collector 274 and TS 72 tests, lint/typecheck/build and Wrangler dry run passed. Exact-head integration acceptance, optional endpoint status, private staging and actual alert delivery remain open."
       },
-      "claimed_at": "2026-12-31T21:37:21Z",
+      "claimed_at": "2027-01-02T00:16:42Z",
       "last_owner": "codex-overnight-5618d4b662ac488b",
       "pause_note": "Verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. AUTH_REQUIRED: an existing ping URL is available only to hosted jobs; no Healthchecks project-management credential or authorized test integration delivery readback is available. Obtain scoped access to verify Hobbyist capacity, PKT schedule/grace, and a delivered isolated missed-run alert. Protected staging heartbeat/watchdog readback, endpoint coverage semantics, and final exact-head review are pending. No deploy, schedule, or merge. Full local checks and handoff recorded in task evidence.",
-      "platform": "codex",
-      "policy_revision": 10,
-      "quota": "8%",
+      "platform": "antigravity",
+      "policy_revision": 12,
+      "quota": "93%",
       "review": null,
       "scope": {
         "paths": [
+          ".github/workflows/m3-06-health-verification.yml",
           "apps/api/src/__tests__",
           "apps/api/src/health",
           "apps/api/src/index.ts",
@@ -4518,9 +4518,9 @@
         ]
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
-      "session": null,
-      "status": "BLOCKED",
-      "updated_at": "2026-12-31T21:45:28Z"
+      "session": "antigravity-overnight-7059455e49f744e1",
+      "status": "IN_PROGRESS",
+      "updated_at": "2027-01-02T00:16:42Z"
     }
   }
 }
