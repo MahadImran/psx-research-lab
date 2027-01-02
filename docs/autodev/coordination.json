@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "done",
-      "at": "2026-12-30T01:08:22Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "DONE",
-      "task": "M1-01"
-    },
-    {
       "action": "send",
       "at": "2026-12-30T01:08:25Z",
       "message_id": "44728cb036054cf7966a5395f38baa97",
@@ -2087,6 +2080,13 @@
       "at": "2027-01-02T00:18:33Z",
       "session": "antigravity-overnight-7059455e49f744e1",
       "status": "IN_PROGRESS",
+      "task": "M3-06"
+    },
+    {
+      "action": "review",
+      "at": "2027-01-02T00:18:36Z",
+      "session": "antigravity-overnight-7059455e49f744e1",
+      "status": "REVIEW",
       "task": "M3-06"
     }
   ],
@@ -4493,7 +4493,13 @@
       "platform": "antigravity",
       "policy_revision": 12,
       "quota": "93%",
-      "review": null,
+      "review": {
+        "at": "2027-01-02T00:18:36Z",
+        "commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
+        "evidence": "Independent cross-provider review PASS by Antigravity lead. Verified collector heartbeat/redaction, D1 receipt readback, watchdog separation, disabled schedules, and m3-06-health-verification.yml. Evidence docs/autodev/evidence/M3-06.md.",
+        "result": "pass",
+        "session": "antigravity-overnight-7059455e49f744e1"
+      },
       "scope": {
         "paths": [
           ".github/workflows/m3-06-health-verification.yml",
@@ -4519,8 +4525,8 @@
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
       "session": "antigravity-overnight-7059455e49f744e1",
-      "status": "IN_PROGRESS",
-      "updated_at": "2027-01-02T00:18:33Z"
+      "status": "REVIEW",
+      "updated_at": "2027-01-02T00:18:36Z"
     }
   }
 }
