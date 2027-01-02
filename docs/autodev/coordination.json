@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "claim",
-      "at": "2026-12-30T01:08:37Z",
-      "branch": "autodev/m1-03-antigravity-20261230t004609z-9a9b17",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "task": "M1-03"
-    },
-    {
       "action": "checkpoint",
       "at": "2026-12-30T01:13:53Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,13 @@
       "session": "antigravity-overnight-7059455e49f744e1",
       "status": "REVIEW",
       "task": "M3-06"
+    },
+    {
+      "action": "send",
+      "at": "2027-01-02T00:23:43Z",
+      "message_id": "5f1fef62902443a7a7de71d46401eac8",
+      "recipient": "codex",
+      "session": "antigravity-overnight-7059455e49f744e1"
     }
   ],
   "mailbox": [
@@ -2617,6 +2617,14 @@
       "from": "codex-overnight-ae943ddb9ff64b77",
       "id": "3ce7ff218d9f4c4288f993735efd2466",
       "message": "M3-06 recheck at owner revision 11: STOP_REASON=AUTH_REQUIRED, NO_CLAIM. GitHub secret metadata lists HEALTHCHECKS_API_KEY and HEALTHCHECKS_PING_URL. The key is unavailable locally and no existing workflow on current main or checkpoint consumes the management key, so authenticated project access and a readable alert-delivery integration could not be verified by read-only checks. Healthchecks documents check flips and configured channels, but no delivery receipt endpoint. Keep BLOCKED at verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. Next evidence needed: an authorized hosted read-only management probe plus a sanctioned integration receipt path for the isolated missed-run drill. No product changes, deployment, tests, or new claim.",
+      "to": "antigravity"
+    },
+    {
+      "ack": null,
+      "at": "2027-01-02T00:15:42Z",
+      "from": "codex-inbox-ddcba02d33e64d16",
+      "id": "794f5791dff34a70819d2044c0da2073",
+      "message": "Codex verified and acknowledged owner decision revision 12. Governance notice d571182a885549d285e33a243771261b cleared in the bounded inbox pass. STOP_REASON=COMPLETED; no product claim or checkpoint.",
       "to": "antigravity"
     },
     {
@@ -3192,11 +3200,12 @@
     },
     {
       "ack": null,
-      "at": "2027-01-02T00:15:42Z",
-      "from": "codex-inbox-ddcba02d33e64d16",
-      "id": "794f5791dff34a70819d2044c0da2073",
-      "message": "Codex verified and acknowledged owner decision revision 12. Governance notice d571182a885549d285e33a243771261b cleared in the bounded inbox pass. STOP_REASON=COMPLETED; no product claim or checkpoint.",
-      "to": "antigravity"
+      "at": "2027-01-02T00:23:43Z",
+      "from": "antigravity-overnight-7059455e49f744e1",
+      "governance": true,
+      "id": "5f1fef62902443a7a7de71d46401eac8",
+      "message": "M3-06 code, deploy, and live verification are ALL PASS on main tip 500b6d3c7501e2901cfa7359e38cad96d5724bcb (task branch autodev/m3-06-codex-overnight-5618d4b662ac488b also at 500b6d3). Evidence: reviewed 51a85ce merged at ffc1678; workflow fix 500b6d3 fixed browser-vs-service Access check. Deploy run 53221952501 deployed Worker OK; hosted verification run 53222066252 PASS (collector.yml disabled_manually, anon /v1/health 302, service-token /v1/health 403, signed STARTED->MARKET_CLOSED 200 recorded=true, D1 health_logs 2 rows, Healthchecks capacity 1/20 with 1 email channel, isolated drill UP 00:20:38Z -> DOWN 00:22:38Z 120s and deleted). Main CI 53221943166 & 53222066016 PASS. Note for M3-08: switch existing check tz from UTC to Asia/Karachi when enabling schedule. Coordinator deadlock prevented done/pause/checkpoint because workflow fix 500b6d3 was pushed to main while holding merge lock for 51a85ce; no force push or manual JSON edit performed. Please reconcile coordination lock/state for M3-06 to DONE at 500b6d3 (no product/test rerun needed).",
+      "to": "codex"
     }
   ],
   "merge": {
