@@ -704,18 +704,22 @@ def transition(state: dict, registry: dict, args: argparse.Namespace, git: Git, 
         head = git.remote_head(branch, allow_missing=True)
         if not head and cp:
             raise CoordError("Prior durable checkpoint disappeared; investigate instead of overwriting.")
-        if head:
-            git.checkpoint_verified(branch, head)
-            git.check_scope(row["base_commit"], head, task_scope(state, registry, tid)["paths"])
-            if cp and not git.is_ancestor(cp["commit"], head):
-                raise CoordError("Prior branch rewrote verified checkpoint history.")
         lock = state["merge"]
         owns_lock = bool(lock and lock.get("task") == tid and lock.get("session") == old)
         remote_main = git.remote_head(git.base_branch)
         assert remote_main
         merged_before_recovery = bool(owns_lock and cp and git.is_ancestor(cp["commit"], remote_main))
+        scope_base = row["base_commit"]
+        if merged_before_recovery and args.reopen_review and lock.get("main_base") and head and git.is_ancestor(lock["main_base"], head):
+            scope_base = lock["main_base"]
+        if head:
+            git.checkpoint_verified(branch, head)
+            git.check_scope(scope_base, head, task_scope(state, registry, tid)["paths"])
+            if cp and not git.is_ancestor(cp["commit"], head):
+                raise CoordError("Prior branch rewrote verified checkpoint history.")
         if merged_before_recovery:
             if args.reopen_review:
+                row["base_commit"] = scope_base
                 if head and (not cp or cp["commit"] != head):
                     row["checkpoint"] = {"branch": branch, "commit": head, "note": "Recovered pushed branch tip for fresh review.", "at": utc()}
                 row["review"] = None

@@ -429,9 +429,22 @@ class CoordinationIntegration(unittest.TestCase):
         self.assertIsNone(res["merge"])
 
     def test_recover_reopen_review_clears_post_merge_fix_deadlock(self):
+        git(self.a, "checkout", "main")
+        (self.a / "README.md").write_text("concurrent main change\n", encoding="utf-8")
+        git(self.a, "add", "README.md")
+        git(self.a, "commit", "-m", "unrelated main change before merge")
+        git(self.a, "push", "origin", "main")
+
         a = self.claim(self.a, "M0-01", "a-lead")
         self.branch_checkpoint(self.a, a, "a-lead", "tools/build/config")
         cli(self.a, "review", "--task", "M0-01", "--session", "a-lead", "--result", "pass", "--note", "Reviewed.")
+        # Simulate another main change landing between claim and merge-lock, merged at integration time.
+        git(self.a, "checkout", "main")
+        (self.a / "AGENTS.md").write_text("governance update on main\n", encoding="utf-8")
+        git(self.a, "add", "AGENTS.md")
+        git(self.a, "commit", "-m", "governance update on main")
+        git(self.a, "push", "origin", "main")
+        git(self.a, "checkout", a["branch"])
         cli(self.a, "merge-lock", "--task", "M0-01", "--session", "a-lead", "--note", "Ready.")
 
         git(self.a, "checkout", "main")
@@ -442,11 +455,9 @@ class CoordinationIntegration(unittest.TestCase):
         fix_commit = git(self.a, "rev-parse", "HEAD")
         git(self.a, "push", "origin", "main")
 
-        # Put the post-merge fix onto the task branch and reopen review cleanly.
-        git(self.a, "checkout", a["branch"])
-        git(self.a, "cherry-pick", fix_commit)
-        updated_tip = git(self.a, "rev-parse", "HEAD")
-        git(self.a, "push", "origin", a["branch"])
+        # Push the merged main fix commit onto the task branch and reopen review cleanly.
+        git(self.a, "push", "origin", f"{fix_commit}:{a['branch']}")
+        updated_tip = fix_commit
 
         rec = cli(
             self.b, "recover", "--task", "M0-01", "--session", "b-lead",
