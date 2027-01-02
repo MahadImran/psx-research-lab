@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "review",
-      "at": "2026-12-30T01:13:59Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M1-03"
-    },
-    {
       "action": "merge-lock",
       "at": "2026-12-30T01:14:03Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,13 @@
       "recovered_from": "antigravity-overnight-7059455e49f744e1",
       "session": "antigravity-lead-m306-reconcile",
       "status": "IN_PROGRESS",
+      "task": "M3-06"
+    },
+    {
+      "action": "review",
+      "at": "2027-01-02T01:47:15Z",
+      "session": "antigravity-lead-m306-reconcile",
+      "status": "REVIEW",
       "task": "M3-06"
     }
   ],
@@ -4505,7 +4505,13 @@
       "quota": "86%",
       "recovered_from": "antigravity-overnight-7059455e49f744e1",
       "recovery_note": "Previous worker antigravity-overnight-7059455e49f744e1 exited cleanly (CHECKPOINT_PENDING) after merging 51a85ce and pushing verified workflow fix 500b6d3 to main and task branch.",
-      "review": null,
+      "review": {
+        "at": "2027-01-02T01:47:15Z",
+        "commit": "500b6d3c7501e2901cfa7359e38cad96d5724bcb",
+        "evidence": "Independently reviewed 500b6d3 workflow diff (Browser vs Service Token Access check + D1 health_logs readback). Hosted m3-06-health-verification.yml run 53222066252 PASS (anon 302, service 403, signed STARTED->MARKET_CLOSED 200, D1 2 rows, Healthchecks 1/20 & up->down missed-run drill + cleanup), CI 53222066016 PASS, collector pytest 274/274, root pytest 369/369, pnpm lint/typecheck/test(72)/build PASS.",
+        "result": "pass",
+        "session": "antigravity-lead-m306-reconcile"
+      },
       "scope": {
         "paths": [
           ".github/workflows/m3-06-health-verification.yml",
@@ -4531,8 +4537,8 @@
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
       "session": "antigravity-lead-m306-reconcile",
-      "status": "IN_PROGRESS",
-      "updated_at": "2027-01-02T01:47:12Z"
+      "status": "REVIEW",
+      "updated_at": "2027-01-02T01:47:15Z"
     }
   }
 }
