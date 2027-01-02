@@ -93,6 +93,8 @@ jobs:
       - name: Verify protected staging health and signed heartbeat readback
         if: inputs.run_staging_heartbeat
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_CLIENT_ID: ${{ secrets.CLOUDFLARE_CLIENT_ID }}
           CLOUDFLARE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_CLIENT_SECRET }}
           INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
@@ -105,7 +107,9 @@ jobs:
           const clientId = (process.env.CLOUDFLARE_CLIENT_ID || '').trim();
           const clientSecret = (process.env.CLOUDFLARE_CLIENT_SECRET || '').trim();
           const hmacSecret = (process.env.INGEST_HMAC_SECRET || '').trim();
-          if (!host || !clientId || !clientSecret || !hmacSecret) {
+          const cfAccountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+          const cfApiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+          if (!host || !clientId || !clientSecret || !hmacSecret || !cfAccountId || !cfApiToken) {
             throw new Error('Missing required staging verification secrets/vars');
           }
           const base = `https://${host}`;
@@ -121,46 +125,11 @@ jobs:
             'CF-Access-Client-Secret': clientSecret,
           };
 
-          // 2. Authenticated GET /v1/health before heartbeat.
-          const pre = await fetch(`${base}/v1/health`, { headers: accessHeaders });
-          if (pre.status !== 200) throw new Error(`Pre-heartbeat /v1/health failed: HTTP ${pre.status}`);
-          const preJson = await pre.json();
-          const requiredKeys = [
-            'status',
-            'marketStatus',
-            'lastSuccessfulIngestUtc',
-            'lastAttemptUtc',
-            'lastCollectorOutcome',
-            'lastVerifiedSourceCycleUtc',
-            'recentCollectionGapCount',
-            'collectionGapWindowComplete',
-            'watchdogStatus',
-            'lastDataChangeUtc',
-            'lastPublishUtc',
-            'source',
-            'sourceTradingDate',
-            'staleAgeSeconds',
-            'coordinationAvailable',
-          ];
-          const missingKeys = requiredKeys.filter((k) => !(k in preJson));
-          console.log(JSON.stringify({
-            check: 'pre_health_readback',
-            http_status: pre.status,
-            status: preJson.status,
-            watchdogStatus: preJson.watchdogStatus,
-            lastCollectorOutcome: preJson.lastCollectorOutcome,
-            lastSuccessfulIngestUtc: preJson.lastSuccessfulIngestUtc,
-            lastDataChangeUtc: preJson.lastDataChangeUtc,
-            lastPublishUtc: preJson.lastPublishUtc,
-            source: preJson.source,
-            sourceTradingDate: preJson.sourceTradingDate,
-            staleAgeSeconds: preJson.staleAgeSeconds,
-            recentCollectionGapCount: preJson.recentCollectionGapCount,
-            collectionGapWindowComplete: preJson.collectionGapWindowComplete,
-            coordinationAvailable: preJson.coordinationAvailable,
-            missingKeys,
-          }));
-          if (missingKeys.length) throw new Error(`Missing health keys: ${missingKeys.join(',')}`);
+          // 2. Service token must NOT bypass Browser Access policy on /v1/health.
+          const svcHealth = await fetch(`${base}/v1/health`, { headers: accessHeaders, redirect: 'manual' });
+          const svcHealthDenied = [302, 401, 403].includes(svcHealth.status);
+          console.log(JSON.stringify({ check: 'service_token_browser_isolation', status: svcHealth.status, ok: svcHealthDenied }));
+          if (!svcHealthDenied) throw new Error(`Expected service token denial on browser /v1/health, got ${svcHealth.status}`);
 
           // 3. Signed heartbeat smoke test (STARTED -> MARKET_CLOSED, non-gap, non-success).
           const runId = `run-${crypto.randomBytes(6).toString('hex')}`;
@@ -209,27 +178,39 @@ jobs:
             throw new Error(`MARKET_CLOSED heartbeat failed: HTTP ${closeRes.status}`);
           }
 
-          // 4. Verify readback reflects the smoke attempt without faking live publication.
-          const post = await fetch(`${base}/v1/health`, { headers: accessHeaders });
-          if (post.status !== 200) throw new Error(`Post-heartbeat /v1/health failed: HTTP ${post.status}`);
-          const postJson = await post.json();
-          const ok =
-            postJson.lastAttemptUtc === startedAtUtc &&
-            postJson.lastCollectorOutcome === 'MARKET_CLOSED' &&
-            postJson.lastSuccessfulIngestUtc === preJson.lastSuccessfulIngestUtc &&
-            postJson.lastVerifiedSourceCycleUtc === preJson.lastVerifiedSourceCycleUtc &&
-            postJson.recentCollectionGapCount === preJson.recentCollectionGapCount;
+          // 4. Read-only D1 verification that both heartbeat receipts persisted with zero secrets.
+          const d1ListRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/d1/database`, {
+            headers: { Authorization: `Bearer ${cfApiToken}` },
+          });
+          const d1List = await d1ListRes.json();
+          const d1 = (d1List?.result || []).find((db) => db.name === 'psx-research-d1');
+          if (!d1?.uuid) throw new Error('psx-research-d1 database not found via Cloudflare API');
+
+          const qRes = await fetch(
+            `https://api.cloudflare.com/client/v4/accounts/${cfAccountId}/d1/database/${d1.uuid}/query`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${cfApiToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                sql: "SELECT event_type, recorded_at_utc FROM health_logs WHERE source = 'collector-heartbeat' AND json_extract(details_json, '$.runId') = ? ORDER BY id ASC",
+                params: [runId],
+              }),
+            }
+          );
+          const qData = await qRes.json();
+          const rows = qData?.result?.[0]?.results || [];
+          const outcomes = rows.map((r) => r.event_type);
+          const ok = outcomes.includes('STARTED') && outcomes.includes('MARKET_CLOSED');
           console.log(JSON.stringify({
-            check: 'post_health_readback',
+            check: 'd1_heartbeat_readback',
             ok,
-            lastAttemptMatched: postJson.lastAttemptUtc === startedAtUtc,
-            lastCollectorOutcome: postJson.lastCollectorOutcome,
-            lastSuccessfulIngestPreserved: postJson.lastSuccessfulIngestUtc === preJson.lastSuccessfulIngestUtc,
-            lastVerifiedSourceCyclePreserved: postJson.lastVerifiedSourceCycleUtc === preJson.lastVerifiedSourceCycleUtc,
-            gapCountPreserved: postJson.recentCollectionGapCount === preJson.recentCollectionGapCount,
-            watchdogStatus: postJson.watchdogStatus,
+            row_count: rows.length,
+            outcomes,
           }));
-          if (!ok) throw new Error('Post-heartbeat /v1/health readback assertion failed');
+          if (!ok) throw new Error(`Expected STARTED and MARKET_CLOSED in D1 health_logs, got ${JSON.stringify(outcomes)}`);
           EOF
 
       - name: Verify Healthchecks API capacity and run isolated missed-run drill
