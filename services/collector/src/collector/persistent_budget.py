@@ -39,6 +39,7 @@ VALID_COORDINATION_BACKENDS = ("github", "d1")
 BACKFILL_CAPTURE_PENDING = "BACKFILL_CAPTURE_PENDING"
 COORD_HMAC_MIN_SECRET_LENGTH = 32
 MAX_COORD_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
+HEALTH_HEARTBEAT_TIMEOUT_SECONDS = 3.0
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -267,6 +268,7 @@ class PersistentCoordinator:
         *,
         timestamp: Optional[int] = None,
         nonce: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
     ) -> Tuple[int, Dict[str, Any]]:
         """
         Execute a signed HMAC v2 + Cloudflare Access POST against D1 coordination API.
@@ -302,15 +304,16 @@ class PersistentCoordinator:
             "X-Ingest-Body-SHA256": body_sha256,
         }
         target_url = f"{self.api_url}{path}"
+        timeout = self.timeout_seconds if timeout_seconds is None else timeout_seconds
 
         try:
             if self._d1_transport is not None:
-                status_code, resp_text = self._d1_transport(target_url, headers, body_bytes, self.timeout_seconds)
+                status_code, resp_text = self._d1_transport(target_url, headers, body_bytes, timeout)
             else:
                 opener = urllib.request.build_opener(_NoRedirectHandler())
                 req = urllib.request.Request(target_url, data=body_bytes, headers=headers, method="POST")
                 try:
-                    with opener.open(req, timeout=self.timeout_seconds) as resp:
+                    with opener.open(req, timeout=timeout) as resp:
                         raw = resp.read(MAX_COORD_RESPONSE_BYTES + 1)
                         if len(raw) > MAX_COORD_RESPONSE_BYTES:
                             raise RemoteStateError("D1 coordination response exceeded size limit.")
@@ -331,6 +334,24 @@ class PersistentCoordinator:
         if not isinstance(data, dict):
             raise RemoteStateError(f"D1 coordination returned non-object JSON (HTTP {status_code}).")
         return status_code, data
+
+    def record_health_heartbeat(self, run_id: str, started_at_utc: str, outcome: str) -> bool:
+        """Record a bounded run receipt in D1 without changing collection authority."""
+        if not self._is_d1_mode():
+            return False
+        try:
+            status, result = self._d1_post(
+                "/v1/admin/coord/health",
+                {"runId": run_id, "startedAtUtc": started_at_utc, "outcome": outcome},
+                timeout_seconds=min(self.timeout_seconds, HEALTH_HEARTBEAT_TIMEOUT_SECONDS),
+            )
+            if status == 200 and result.get("recorded") is True:
+                return True
+            logger.warning("D1 collector heartbeat was not acknowledged (HTTP %s)", status)
+        except (RemoteStateError, ValueError):
+            # Transport and response errors may contain private URLs or upstream content.
+            logger.warning("D1 collector heartbeat could not be recorded")
+        return False
 
     def _sync_from_d1_snapshot(self, data: Dict[str, Any], *, preserve_epoch_guard: bool = False) -> Dict[str, Any]:
         self.authority_mode = data.get("authorityMode")

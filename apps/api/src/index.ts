@@ -33,6 +33,14 @@ import {
   updateHashesAndCyclesD1,
 } from './coordination';
 
+import {
+  noCollectorActivity,
+  parseCollectorReceipt,
+  publicationAgeSeconds,
+  readCollectorActivity,
+  recordCollectorReceipt,
+} from './health/collector';
+
 const CONTENT_LENGTH_REGEX = /^\d+$/;
 const TICKER_REGEX = /^[A-Z0-9._-]{1,20}$/;
 const POSITIVE_INT_REGEX = /^[1-9]\d{0,9}$/;
@@ -567,77 +575,75 @@ app.get('/v1/admin/identity', async (c) => {
 
 // Health check endpoint (Queries real database state; never fabricates freshness)
 app.get('/v1/health', async (c) => {
+  const unavailable = {
+    ...noCollectorActivity,
+    marketStatus: 'UNKNOWN',
+    lastSuccessfulIngestUtc: null,
+    lastDataChangeUtc: null,
+    lastPublishUtc: null,
+    source: null,
+    sourceTradingDate: null,
+    staleAgeSeconds: null,
+    coordinationAvailable: false,
+    upstreamRequests24h: 0,
+    remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
+    isCircuitBreakerTripped: false,
+    cooldownUntilUtc: null,
+    staleBadge: true,
+  };
+
   if (!c.env?.DB) {
     return c.json({
+      ...unavailable,
       status: 'NOT_CONFIGURED',
-      marketStatus: 'UNKNOWN',
-      lastSuccessfulIngestUtc: null,
-      lastAttemptUtc: null,
-      upstreamRequests24h: 0,
-      remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
-      isCircuitBreakerTripped: false,
-      cooldownUntilUtc: null,
       activeDataVersion: 'NONE',
-      staleBadge: true,
       message: 'Database persistence binding not configured.',
     });
   }
 
   try {
     const nowMs = Date.now();
-    const [latestAccepted, coord] = await Promise.all([
+    const [latestAccepted, coord, activity] = await Promise.all([
       getLatestLivePublication(c.env.DB),
       readHealthCoordMetrics(c.env.DB, nowMs),
+      readCollectorActivity(c.env.DB, nowMs),
     ]);
-
-    if (!latestAccepted) {
-      return c.json({
-        status: 'NO_VERIFIED_DATA',
-        marketStatus: computeKarachiMarketStatus(nowMs),
-        lastSuccessfulIngestUtc: null,
-        lastAttemptUtc: null,
-        upstreamRequests24h: coord.requestsUsed24h,
-        remainingUpstreamRequests24h: coord.remainingRequests24h,
-        isCircuitBreakerTripped: coord.isCircuitBreakerTripped,
-        cooldownUntilUtc: coord.cooldownUntilUtc,
-        activeDataVersion: 'NONE',
-        staleBadge: true,
-      });
-    }
-
-    const lastIngestDate = new Date(latestAccepted.fetched_at_utc);
-    const ageHours = (nowMs - lastIngestDate.getTime()) / (1000 * 60 * 60);
-    const isStale = ageHours > 24;
-    const healthStatus =
-      isStale || coord.isCircuitBreakerTripped || coord.isCooldownActive ? 'DEGRADED' : 'HEALTHY';
+    const staleAgeSeconds = publicationAgeSeconds(latestAccepted?.fetched_at_utc, nowMs);
+    const staleBadge = staleAgeSeconds === null || staleAgeSeconds >= 24 * 60 * 60;
+    const operationalGap = activity.watchdogStatus === 'OVERDUE' || activity.watchdogStatus === 'COLLECTION_GAP';
+    const status = !latestAccepted ? 'NO_VERIFIED_DATA' :
+      staleBadge || !coord.available || coord.isCircuitBreakerTripped || coord.isCooldownActive || operationalGap
+        ? 'DEGRADED' : 'HEALTHY';
 
     const statusPayload = {
-      status: healthStatus,
+      status,
       marketStatus: computeKarachiMarketStatus(nowMs),
-      lastSuccessfulIngestUtc: latestAccepted.fetched_at_utc,
-      lastAttemptUtc: latestAccepted.fetched_at_utc,
+      lastSuccessfulIngestUtc: latestAccepted?.fetched_at_utc ?? null,
+      lastAttemptUtc: activity.lastAttemptUtc,
       upstreamRequests24h: coord.requestsUsed24h,
       remainingUpstreamRequests24h: coord.remainingRequests24h,
       isCircuitBreakerTripped: coord.isCircuitBreakerTripped,
       cooldownUntilUtc: coord.cooldownUntilUtc,
-      activeDataVersion: formatActiveDataVersion(latestAccepted),
-      staleBadge: isStale,
+      activeDataVersion: latestAccepted ? formatActiveDataVersion(latestAccepted) : 'NONE',
+      staleBadge,
     };
-
     const parsed = HealthStatusSchema.safeParse(statusPayload);
-    return c.json(parsed.success ? parsed.data : statusPayload);
+    return c.json({
+      ...(parsed.success ? parsed.data : statusPayload),
+      ...activity,
+      // These refer only to accepted live publications, never history backfill.
+      lastDataChangeUtc: latestAccepted?.fetched_at_utc ?? null,
+      lastPublishUtc: latestAccepted?.published_at_utc ?? null,
+      source: latestAccepted?.source ?? null,
+      sourceTradingDate: latestAccepted?.trading_date ?? null,
+      staleAgeSeconds,
+      coordinationAvailable: coord.available,
+    });
   } catch {
     return c.json({
+      ...unavailable,
       status: 'DEGRADED',
-      marketStatus: 'UNKNOWN',
-      lastSuccessfulIngestUtc: null,
-      lastAttemptUtc: null,
-      upstreamRequests24h: 0,
-      remainingUpstreamRequests24h: MAX_UPSTREAM_REQUESTS_PER_24H,
-      isCircuitBreakerTripped: false,
-      cooldownUntilUtc: null,
       activeDataVersion: 'ERROR',
-      staleBadge: true,
       error: 'Failed to query database health',
     }, 500);
   }
@@ -1970,6 +1976,21 @@ async function authenticateAdminCoordRequest(
   return { ok: true, db: c.env.DB, body: bodyObj };
 }
 
+// Signed collector lifecycle telemetry. This never writes market or coordinator state.
+app.post('/v1/admin/coord/health', async (c) => {
+  const auth = await authenticateAdminCoordRequest(c);
+  if (!auth.ok) return auth.response;
+  const nowMs = Date.now();
+  const receipt = parseCollectorReceipt(auth.body, nowMs);
+  if (!receipt) return c.json({ error: 'Invalid collector health receipt' }, 400);
+  try {
+    const recorded = await recordCollectorReceipt(auth.db, receipt, nowMs);
+    return recorded ? c.json({ recorded: true }) : c.json({ error: 'Collector receipt conflict' }, 409);
+  } catch {
+    return c.json({ error: 'Collector health receipt store unavailable' }, 503);
+  }
+});
+
 // Signed service readback of operational freshness and, optionally, one accepted history batch.
 app.post('/v1/admin/coord/state', async (c) => {
   const auth = await authenticateAdminCoordRequest(c);
@@ -2091,4 +2112,29 @@ app.post('/v1/admin/coord/cutover', async (c) => {
   return c.json(result.body, result.status as any);
 });
 
-export default app;
+type WorkerApp = typeof app & {
+  scheduled(controller: ScheduledController, env: Bindings): Promise<void>;
+};
+
+// Keep the watchdog read-only and independent of the collector. Monitor
+// delivery and cron activation are operational gates, separate from this handler.
+const worker: WorkerApp = Object.assign(app, {
+  async scheduled(_controller: ScheduledController, env: Bindings) {
+    if (!env.DB) throw new Error('Watchdog database unavailable');
+    const nowMs = Date.now();
+    const [activity, publication] = await Promise.all([
+      readCollectorActivity(env.DB, nowMs),
+      getLatestLivePublication(env.DB),
+    ]);
+    const age = publicationAgeSeconds(publication?.fetched_at_utc, nowMs);
+    const publicationStatus = age === null ? 'NO_VERIFIED_PUBLICATION' :
+      age >= 24 * 60 * 60 ? 'STALE_PUBLICATION' : 'FRESH_PUBLICATION';
+    console.info('collector_watchdog', {
+      activity: activity.watchdogStatus ?? 'NO_COLLECTOR_RECEIPTS',
+      publication: publicationStatus,
+      recentCollectionGapCount: activity.recentCollectionGapCount,
+    });
+  },
+});
+
+export default worker;

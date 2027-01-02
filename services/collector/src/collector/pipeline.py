@@ -729,7 +729,8 @@ class CollectorPipeline:
             summary = self._recover_pending_cycles_locked(dry_run=dry_run)
             if summary["failedCycles"]:
                 summary["status"] = "RECOVERY_FAILED"
-                self.healthchecks.ping_fail(f"Pending cycle recovery failed: {summary['failedCycles']}")
+                if not dry_run:
+                    self.healthchecks.ping_fail("RECOVERY_FAILED")
             elif summary["recoveredManifests"] or summary["recoveredIngests"]:
                 summary["status"] = "RECOVERY_SUCCEEDED"
             elif dry_run and self.coordinator.get_pending_cycles():
@@ -752,24 +753,34 @@ class CollectorPipeline:
         force_eod: bool = False,
         dry_run: bool = False,
     ) -> Dict[str, Any]:
-        """
-        Executes a single scheduled collector cycle.
-        Returns execution telemetry dictionary with precise status semantics:
-        - FULLY_SUCCESSFUL_CYCLE
-        - ARCHIVE_COMMITTED_INGEST_PENDING
-        - DATA_UNCHANGED
-        - ARCHIVE_FAILED
-        - PARTIAL_ARCHIVE_FAILED
-        - INGEST_FAILED
-        - SOURCE_UNAVAILABLE
-        - MARKET_CLOSED
-        - SKIPPED_LEASE_CONFLICT
-        - BUDGET_EXHAUSTED
-        """
+        """Execute one cycle and persist sanitized operational receipts for live runs."""
         run_id = f"run-{uuid.uuid4().hex[:12]}"
+        now_utc = datetime.now(timezone.utc)
+        started_at = now_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+        if not dry_run:
+            self.coordinator.record_health_heartbeat(run_id, started_at, "STARTED")
+        outcome = "COLLECTOR_ERROR"
+        try:
+            result = self._run_cycle(run_id, now_utc.isoformat(), force, force_eod, dry_run)
+            outcome = result["status"]
+            if outcome == "DATA_UNCHANGED" and result["ingestStatus"] != "UNCHANGED":
+                outcome = "ARCHIVE_COMMITTED_INGEST_PENDING"
+            return result
+        finally:
+            if not dry_run:
+                self.coordinator.record_health_heartbeat(run_id, started_at, outcome)
+
+    def _run_cycle(
+        self,
+        run_id: str,
+        now_utc: str,
+        force: bool,
+        force_eod: bool,
+        dry_run: bool,
+    ) -> Dict[str, Any]:
         now_pkt = MarketCalendar.now_pkt()
         trading_date = now_pkt.strftime("%Y-%m-%d")
-        now_utc = datetime.now(timezone.utc).isoformat()
 
         logger.info("Starting collector cycle %s for %s (%s PKT)", run_id, trading_date, now_pkt.strftime("%H:%M:%S"))
 
@@ -778,7 +789,7 @@ class CollectorPipeline:
         if not should_run and not force:
             logger.info("Collector skipped: %s", reason)
             if not dry_run:
-                self.healthchecks.ping_skip(reason)
+                self.healthchecks.ping_skip("MARKET_CLOSED")
             return {
                 "runId": run_id,
                 "status": "MARKET_CLOSED",
@@ -788,17 +799,13 @@ class CollectorPipeline:
             }
         session_name, _ = MarketCalendar.get_market_session(now_pkt)
 
-        # 2. Healthchecks start ping (never emit during dry runs)
-        if not dry_run:
-            self.healthchecks.ping_start()
-
-        # 3. Distributed lease acquisition & persistent budget sync (fails closed on remote errors)
+        # 2. Distributed lease acquisition & persistent budget sync (fails closed on remote errors)
         try:
             self.coordinator.acquire_lease_and_sync()
         except LeaseConflictError as e:
             logger.warning("Lease conflict detected: %s", e)
             if not dry_run:
-                self.healthchecks.ping_skip(f"Lease conflict: {e}")
+                self.healthchecks.ping_skip("SKIPPED_LEASE_CONFLICT")
             return {
                 "runId": run_id,
                 "status": "SKIPPED_LEASE_CONFLICT",
@@ -808,25 +815,29 @@ class CollectorPipeline:
         except RemoteStateError as e:
             logger.error("Remote coordination state failed: %s", e)
             if not dry_run:
-                self.healthchecks.ping_fail(f"Remote state error: {e}")
+                self.healthchecks.ping_fail("REMOTE_STATE_ERROR")
             raise
 
-        # Check circuit breaker cooldown before attempting requests
-        if self.coordinator.is_in_cooldown():
-            rem = self.coordinator.get_remaining_cooldown_seconds()
-            reason = f"Upstream source is in cooldown ({rem:.1f}s remaining until {self.coordinator.cooldown_until})"
-            logger.warning(reason)
-            if not dry_run:
-                self.healthchecks.ping_skip(reason)
-            return {
-                "runId": run_id,
-                "status": "SOURCE_COOLDOWN",
-                "reason": reason,
-                "tradingDate": trading_date,
-                "dryRun": dry_run,
-            }
-
         try:
+            # Check circuit breaker cooldown before attempting requests
+            if self.coordinator.is_in_cooldown():
+                rem = self.coordinator.get_remaining_cooldown_seconds()
+                reason = f"Upstream source is in cooldown ({rem:.1f}s remaining until {self.coordinator.cooldown_until})"
+                logger.warning(reason)
+                if not dry_run:
+                    self.healthchecks.ping_skip("SOURCE_COOLDOWN")
+                return {
+                    "runId": run_id,
+                    "status": "SOURCE_COOLDOWN",
+                    "reason": reason,
+                    "tradingDate": trading_date,
+                    "dryRun": dry_run,
+                }
+
+            # Only the lease owner starting actual work should start the independent check.
+            if not dry_run:
+                self.healthchecks.ping_start()
+
             # 3b. Recover any durable pending cycles from archive before polling PSX
             recovery_summary: Optional[Dict[str, Any]] = None
             if not dry_run and self.coordinator.get_pending_cycles():
@@ -837,7 +848,7 @@ class CollectorPipeline:
                 msg = f"Insufficient 24h budget fuse remaining: {remaining_budget}/{self.coordinator.daily_limit}"
                 logger.error(msg)
                 if not dry_run:
-                    self.healthchecks.ping_fail(msg)
+                    self.healthchecks.ping_fail("BUDGET_EXHAUSTED")
                 return {
                     "runId": run_id,
                     "status": "BUDGET_EXHAUSTED",
@@ -871,7 +882,7 @@ class CollectorPipeline:
             except Exception as e:
                 logger.error("PSX snapshot fetch failed: %s", e)
                 if not dry_run:
-                    self.healthchecks.ping_fail(f"PSX snapshot failure: {e}")
+                    self.healthchecks.ping_fail("SOURCE_UNAVAILABLE")
                 return {
                     "runId": run_id,
                     "status": "SOURCE_UNAVAILABLE",
@@ -884,7 +895,7 @@ class CollectorPipeline:
                 msg = f"Snapshot payload is malformed (expected dict, got {type(snapshot_data).__name__})"
                 logger.error(msg)
                 if not dry_run:
-                    self.healthchecks.ping_fail(msg)
+                    self.healthchecks.ping_fail("SOURCE_MALFORMED")
                 return {
                     "runId": run_id,
                     "status": "SOURCE_MALFORMED",
@@ -898,7 +909,7 @@ class CollectorPipeline:
                 msg = f"Snapshot rows malformed (expected list, got {type(raw_rows).__name__})"
                 logger.error(msg)
                 if not dry_run:
-                    self.healthchecks.ping_fail(msg)
+                    self.healthchecks.ping_fail("SOURCE_MALFORMED")
                 return {
                     "runId": run_id,
                     "status": "SOURCE_MALFORMED",
@@ -941,7 +952,7 @@ class CollectorPipeline:
                 msg = f"All {len(raw_rows)} snapshot rows quarantined (0 valid observations)"
                 logger.error(msg)
                 if not dry_run:
-                    self.healthchecks.ping_fail(msg)
+                    self.healthchecks.ping_fail("ALL_ROWS_QUARANTINED")
                 return {
                     "runId": run_id,
                     "status": "ALL_ROWS_QUARANTINED",
@@ -1010,7 +1021,7 @@ class CollectorPipeline:
                             primary_payload_sha256 = snapshot_semantic_sha256
                         except (ArchiveCommitError, ArchiveCredentialsError) as e:
                             logger.error("Durable archive failure while saving snapshot: %s", e)
-                            self.healthchecks.ping_fail(f"Archive failure for snapshot: {e}")
+                            self.healthchecks.ping_fail("ARCHIVE_FAILED")
                             return {
                                 "runId": run_id,
                                 "status": "ARCHIVE_FAILED",
@@ -1076,7 +1087,7 @@ class CollectorPipeline:
                             "lastError": msg,
                         })
                     if not dry_run:
-                        self.healthchecks.ping_fail(msg)
+                        self.healthchecks.ping_fail("SOURCE_MALFORMED")
                     return {
                         "runId": run_id,
                         "status": "SOURCE_MALFORMED",
@@ -1110,7 +1121,7 @@ class CollectorPipeline:
                     msg = f"All {len(idx_list)} index rows quarantined (0 valid indices)"
                     logger.error(msg)
                     if not dry_run:
-                        self.healthchecks.ping_fail(msg)
+                        self.healthchecks.ping_fail("ALL_ROWS_QUARANTINED")
                     if not dry_run and archived_files:
                         partial_manifest = self._build_manifest_payload(
                             cycle_id=run_id,
@@ -1230,7 +1241,7 @@ class CollectorPipeline:
                                         "attempts": 0,
                                         "lastError": str(e),
                                     })
-                                self.healthchecks.ping_fail(msg)
+                                self.healthchecks.ping_fail("PARTIAL_ARCHIVE_FAILED")
                                 return {
                                     "runId": run_id,
                                     "status": "PARTIAL_ARCHIVE_FAILED",
@@ -1332,7 +1343,7 @@ class CollectorPipeline:
                             "attempts": 0,
                             "lastError": str(e),
                         })
-                    self.healthchecks.ping_fail(f"Archive failure for EOD settlement: {e}")
+                    self.healthchecks.ping_fail("ARCHIVE_FAILED")
                     return {
                         "runId": run_id,
                         "status": "PARTIAL_ARCHIVE_FAILED" if archived_files else "ARCHIVE_FAILED",
@@ -1343,7 +1354,7 @@ class CollectorPipeline:
                 except Exception as e:
                     logger.error("EOD reconciliation failed: %s", e)
                     if not dry_run:
-                        self.healthchecks.ping_fail(f"EOD reconciliation error: {e}")
+                        self.healthchecks.ping_fail("RECONCILIATION_FAILED")
                     raise
 
             # 9. Create and Commit Daily Manifest (ONLY referencing successfully verified files)
@@ -1396,7 +1407,7 @@ class CollectorPipeline:
                         "attempts": 1,
                         "lastError": str(e),
                     })
-                    self.healthchecks.ping_fail(f"Daily manifest commit failure: {e}")
+                    self.healthchecks.ping_fail("ARCHIVE_FAILED")
                     return {
                         "runId": run_id,
                         "status": "ARCHIVE_FAILED",
@@ -1453,7 +1464,7 @@ class CollectorPipeline:
                                 "lastError": err_msg,
                             })
                         logger.error("Cloudflare Ingestion API failed (HTTP %d): %s", code, resp_data)
-                        self.healthchecks.ping_fail(err_msg)
+                        self.healthchecks.ping_fail("INGEST_FAILED")
                         return {
                             "runId": run_id,
                             "status": "INGEST_FAILED",
@@ -1471,9 +1482,8 @@ class CollectorPipeline:
             if recovery_summary and recovery_summary.get("failedCycles"):
                 final_status = "PARTIAL_RECOVERY_FAILED"
                 remaining_after = self.coordinator.get_remaining_requests()
-                err_msg = f"Pending cycle recovery failed: {recovery_summary['failedCycles']}"
                 if not dry_run:
-                    self.healthchecks.ping_fail(err_msg)
+                    self.healthchecks.ping_fail("PARTIAL_RECOVERY_FAILED")
                 return {
                     "runId": run_id,
                     "status": final_status,
@@ -1524,6 +1534,15 @@ class CollectorPipeline:
                 self.healthchecks.ping_fail(summary_msg)
             elif not has_new_data and any_duplicate:
                 final_status = "DATA_UNCHANGED"
+                live_publication_pending = any(
+                    entry.get("stage") in ("MANIFEST_PENDING", "INGEST_PENDING")
+                    for entry in self.coordinator.get_pending_cycles().values()
+                    if isinstance(entry, dict)
+                )
+                if not ingest_configured:
+                    ingest_status = "NOT_CONFIGURED"
+                elif not live_publication_pending:
+                    ingest_status = "UNCHANGED"
                 summary_msg = (
                     f"{final_status} {trading_date} [{run_id}]: "
                     f"symbols={len(observations)}, "
@@ -1533,7 +1552,10 @@ class CollectorPipeline:
                     f"ingest={ingest_status}, "
                     f"budget_remaining={remaining_after}/{self.coordinator.daily_limit}"
                 )
-                self.healthchecks.ping_success(summary_msg)
+                if ingest_status == "UNCHANGED":
+                    self.healthchecks.ping_success(summary_msg)
+                else:
+                    self.healthchecks.ping_fail(summary_msg)
             elif not archived_files:
                 final_status = "ARCHIVE_FAILED"
                 summary_msg = (
@@ -1555,7 +1577,7 @@ class CollectorPipeline:
                     f"ingest={ingest_status}, "
                     f"budget_remaining={remaining_after}/{self.coordinator.daily_limit}"
                 )
-                self.healthchecks.ping_success(summary_msg)
+                self.healthchecks.ping_fail(summary_msg)
             else:
                 final_status = "FULLY_SUCCESSFUL_CYCLE"
                 summary_msg = (
@@ -1597,7 +1619,8 @@ class CollectorPipeline:
 
         except (ArchiveCommitError, ArchiveCredentialsError) as e:
             logger.error("Durable archive failure: %s", e)
-            self.healthchecks.ping_fail(f"Archive failure [{run_id}]: {e}")
+            if not dry_run:
+                self.healthchecks.ping_fail("ARCHIVE_FAILED")
             return {
                 "runId": run_id,
                 "status": "ARCHIVE_FAILED",
@@ -1607,7 +1630,7 @@ class CollectorPipeline:
         except Exception as e:
             logger.exception("Collector execution failed: %s", e)
             if not dry_run:
-                self.healthchecks.ping_fail(f"Collector error [{run_id}]: {e}")
+                self.healthchecks.ping_fail("COLLECTOR_ERROR")
             raise
         finally:
             # Sync persistent budget and release lease

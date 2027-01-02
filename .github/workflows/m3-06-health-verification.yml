@@ -1,0 +1,376 @@
+name: M3-06 Health and watchdog verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: Deploy private staging Worker before health verification
+        required: false
+        type: boolean
+        default: true
+      run_healthchecks_drill:
+        description: Run isolated Healthchecks missed-run drill inside Hobbyist cap
+        required: false
+        type: boolean
+        default: true
+      run_staging_heartbeat:
+        description: Verify anonymous denial, protected /v1/health readback, and signed heartbeat
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: m3-06-health-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'MahadImran/psx-research-lab' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out verified commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        if: inputs.deploy_staging || inputs.run_staging_heartbeat
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        if: inputs.deploy_staging
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 10.15.1
+          run_install: false
+
+      - name: Install locked dependencies
+        if: inputs.deploy_staging
+        run: pnpm install --frozen-lockfile
+
+      - name: Confirm collector workflow remains disabled
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          req = urllib.request.Request(
+              "https://api.github.com/repos/MahadImran/psx-research-lab/actions/workflows/collector.yml",
+              headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"},
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              data = json.load(resp)
+          state = data.get("state")
+          print(json.dumps({"check": "collector_workflow_state", "state": state}))
+          if state != "disabled_manually":
+              raise SystemExit(f"Expected collector.yml disabled_manually, got {state}")
+          PY
+
+      - name: Deploy private staging Worker behind verified Access
+        if: inputs.deploy_staging
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_CLIENT_ID: ${{ secrets.CLOUDFLARE_CLIENT_ID }}
+          CLOUDFLARE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_CLIENT_SECRET }}
+          INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
+          ACCESS_BROWSER_EMAILS: ${{ secrets.ACCESS_BROWSER_EMAILS }}
+          ACCESS_ADMIN_EMAILS: ${{ secrets.ACCESS_ADMIN_EMAILS }}
+          STAGING_HOSTNAME: ${{ vars.STAGING_HOSTNAME }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_BROWSER_AUD: ${{ vars.ACCESS_BROWSER_AUD }}
+          ACCESS_ADMIN_AUD: ${{ vars.ACCESS_ADMIN_AUD }}
+          ACCESS_SERVICE_AUD: ${{ vars.ACCESS_SERVICE_AUD }}
+        run: node apps/api/ops/m3_03_deploy_and_verify.mjs deploy
+
+      - name: Verify protected staging health and signed heartbeat readback
+        if: inputs.run_staging_heartbeat
+        env:
+          CLOUDFLARE_CLIENT_ID: ${{ secrets.CLOUDFLARE_CLIENT_ID }}
+          CLOUDFLARE_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_CLIENT_SECRET }}
+          INGEST_HMAC_SECRET: ${{ secrets.INGEST_HMAC_SECRET }}
+          STAGING_HOSTNAME: ${{ vars.STAGING_HOSTNAME }}
+        run: |
+          node --input-type=module <<'EOF'
+          import crypto from 'node:crypto';
+
+          const host = (process.env.STAGING_HOSTNAME || '').trim();
+          const clientId = (process.env.CLOUDFLARE_CLIENT_ID || '').trim();
+          const clientSecret = (process.env.CLOUDFLARE_CLIENT_SECRET || '').trim();
+          const hmacSecret = (process.env.INGEST_HMAC_SECRET || '').trim();
+          if (!host || !clientId || !clientSecret || !hmacSecret) {
+            throw new Error('Missing required staging verification secrets/vars');
+          }
+          const base = `https://${host}`;
+
+          // 1. Anonymous GET /v1/health must be denied by Access.
+          const anon = await fetch(`${base}/v1/health`, { redirect: 'manual' });
+          const anonDenied = [302, 401, 403].includes(anon.status);
+          console.log(JSON.stringify({ check: 'anon_health_denied', status: anon.status, ok: anonDenied }));
+          if (!anonDenied) throw new Error(`Expected anonymous /v1/health denial, got ${anon.status}`);
+
+          const accessHeaders = {
+            'CF-Access-Client-Id': clientId,
+            'CF-Access-Client-Secret': clientSecret,
+          };
+
+          // 2. Authenticated GET /v1/health before heartbeat.
+          const pre = await fetch(`${base}/v1/health`, { headers: accessHeaders });
+          if (pre.status !== 200) throw new Error(`Pre-heartbeat /v1/health failed: HTTP ${pre.status}`);
+          const preJson = await pre.json();
+          const requiredKeys = [
+            'status',
+            'marketStatus',
+            'lastSuccessfulIngestUtc',
+            'lastAttemptUtc',
+            'lastCollectorOutcome',
+            'lastVerifiedSourceCycleUtc',
+            'recentCollectionGapCount',
+            'collectionGapWindowComplete',
+            'watchdogStatus',
+            'lastDataChangeUtc',
+            'lastPublishUtc',
+            'source',
+            'sourceTradingDate',
+            'staleAgeSeconds',
+            'coordinationAvailable',
+          ];
+          const missingKeys = requiredKeys.filter((k) => !(k in preJson));
+          console.log(JSON.stringify({
+            check: 'pre_health_readback',
+            http_status: pre.status,
+            status: preJson.status,
+            watchdogStatus: preJson.watchdogStatus,
+            lastCollectorOutcome: preJson.lastCollectorOutcome,
+            lastSuccessfulIngestUtc: preJson.lastSuccessfulIngestUtc,
+            lastDataChangeUtc: preJson.lastDataChangeUtc,
+            lastPublishUtc: preJson.lastPublishUtc,
+            source: preJson.source,
+            sourceTradingDate: preJson.sourceTradingDate,
+            staleAgeSeconds: preJson.staleAgeSeconds,
+            recentCollectionGapCount: preJson.recentCollectionGapCount,
+            collectionGapWindowComplete: preJson.collectionGapWindowComplete,
+            coordinationAvailable: preJson.coordinationAvailable,
+            missingKeys,
+          }));
+          if (missingKeys.length) throw new Error(`Missing health keys: ${missingKeys.join(',')}`);
+
+          // 3. Signed heartbeat smoke test (STARTED -> MARKET_CLOSED, non-gap, non-success).
+          const runId = `run-${crypto.randomBytes(6).toString('hex')}`;
+          const startedAtUtc = new Date().toISOString();
+
+          async function postHeartbeat(outcome) {
+            const timestamp = String(Math.floor(Date.now() / 1000));
+            const nonce = crypto.randomBytes(16).toString('hex');
+            const body = JSON.stringify({ runId, startedAtUtc, outcome, timestamp: Number(timestamp), nonce });
+            const bodyHash = crypto.createHash('sha256').update(body).digest('hex');
+            const canonical = `POST\n/v1/admin/coord/health\n${timestamp}\n${nonce}\n${bodyHash}`;
+            const sig = crypto.createHmac('sha256', hmacSecret).update(canonical).digest('hex');
+            const res = await fetch(`${base}/v1/admin/coord/health`, {
+              method: 'POST',
+              headers: {
+                ...accessHeaders,
+                'Content-Type': 'application/json; charset=utf-8',
+                'X-Ingest-Timestamp': timestamp,
+                'X-Ingest-Nonce': nonce,
+                'X-Ingest-Signature': sig,
+                'X-Ingest-Body-SHA256': bodyHash,
+              },
+              body,
+            });
+            const data = await res.json().catch(() => ({}));
+            return { status: res.status, data };
+          }
+
+          const startRes = await postHeartbeat('STARTED');
+          console.log(JSON.stringify({
+            check: 'signed_heartbeat_start',
+            http_status: startRes.status,
+            recorded: startRes.data?.recorded === true,
+          }));
+          if (startRes.status !== 200 || startRes.data?.recorded !== true) {
+            throw new Error(`STARTED heartbeat failed: HTTP ${startRes.status}`);
+          }
+
+          const closeRes = await postHeartbeat('MARKET_CLOSED');
+          console.log(JSON.stringify({
+            check: 'signed_heartbeat_expected_close',
+            http_status: closeRes.status,
+            recorded: closeRes.data?.recorded === true,
+          }));
+          if (closeRes.status !== 200 || closeRes.data?.recorded !== true) {
+            throw new Error(`MARKET_CLOSED heartbeat failed: HTTP ${closeRes.status}`);
+          }
+
+          // 4. Verify readback reflects the smoke attempt without faking live publication.
+          const post = await fetch(`${base}/v1/health`, { headers: accessHeaders });
+          if (post.status !== 200) throw new Error(`Post-heartbeat /v1/health failed: HTTP ${post.status}`);
+          const postJson = await post.json();
+          const ok =
+            postJson.lastAttemptUtc === startedAtUtc &&
+            postJson.lastCollectorOutcome === 'MARKET_CLOSED' &&
+            postJson.lastSuccessfulIngestUtc === preJson.lastSuccessfulIngestUtc &&
+            postJson.lastVerifiedSourceCycleUtc === preJson.lastVerifiedSourceCycleUtc &&
+            postJson.recentCollectionGapCount === preJson.recentCollectionGapCount;
+          console.log(JSON.stringify({
+            check: 'post_health_readback',
+            ok,
+            lastAttemptMatched: postJson.lastAttemptUtc === startedAtUtc,
+            lastCollectorOutcome: postJson.lastCollectorOutcome,
+            lastSuccessfulIngestPreserved: postJson.lastSuccessfulIngestUtc === preJson.lastSuccessfulIngestUtc,
+            lastVerifiedSourceCyclePreserved: postJson.lastVerifiedSourceCycleUtc === preJson.lastVerifiedSourceCycleUtc,
+            gapCountPreserved: postJson.recentCollectionGapCount === preJson.recentCollectionGapCount,
+            watchdogStatus: postJson.watchdogStatus,
+          }));
+          if (!ok) throw new Error('Post-heartbeat /v1/health readback assertion failed');
+          EOF
+
+      - name: Verify Healthchecks API capacity and run isolated missed-run drill
+        if: inputs.run_healthchecks_drill
+        env:
+          HEALTHCHECKS_API_KEY: ${{ secrets.HEALTHCHECKS_API_KEY }}
+          HEALTHCHECKS_PING_URL: ${{ secrets.HEALTHCHECKS_PING_URL }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, time, urllib.error, urllib.parse, urllib.request
+
+          api_key = os.environ.get("HEALTHCHECKS_API_KEY", "").strip()
+          ping_url = os.environ.get("HEALTHCHECKS_PING_URL", "").strip()
+          if not api_key:
+              raise SystemExit("HEALTHCHECKS_API_KEY secret is missing or empty")
+
+          def hc_api(method, path, payload=None):
+              url = f"https://healthchecks.io/api/v3{path}"
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              headers = {"X-Api-Key": api_key, "Accept": "application/json"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  return resp.status, json.load(resp)
+
+          def send_ping(url, suffix=""):
+              target = url.rstrip("/") + (f"/{suffix}" if suffix else "")
+              req = urllib.request.Request(target, data=b"m3-06-drill", method="POST",
+                                           headers={"User-Agent": "PSXResearchLabVerification/1.0"})
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  body = resp.read(32).decode("utf-8", "replace").strip()
+                  return resp.status, body
+
+          # 1. Inspect project capacity and channels (fully redacted).
+          _, checks_resp = hc_api("GET", "/checks/")
+          checks = checks_resp.get("checks", [])
+          _, channels_resp = hc_api("GET", "/channels/")
+          channels = channels_resp.get("channels", [])
+          status_counts = {}
+          existing_summary = []
+          for c in checks:
+              st = c.get("status", "unknown")
+              status_counts[st] = status_counts.get(st, 0) + 1
+              existing_summary.append({
+                  "status": st,
+                  "tz": c.get("tz"),
+                  "grace": c.get("grace"),
+                  "timeout": c.get("timeout"),
+                  "has_schedule": bool(c.get("schedule")),
+                  "n_pings": c.get("n_pings"),
+                  "paused": bool(c.get("status") == "paused"),
+              })
+
+          print(json.dumps({
+              "check": "healthchecks_capacity",
+              "total_checks": len(checks),
+              "hobbyist_limit": 20,
+              "headroom": 20 - len(checks),
+              "status_counts": status_counts,
+              "configured_channel_count": len(channels),
+              "channel_kinds": sorted({ch.get("kind", "unknown") for ch in channels}),
+              "ping_secret_present": bool(ping_url),
+              "existing_checks": existing_summary,
+          }))
+
+          if len(checks) >= 20:
+              raise SystemExit("No Hobbyist check headroom to create isolated drill check")
+
+          # 2. Isolated missed-run alert drill (always deleted in finally).
+          drill_uuid = None
+          drill_ping_url = None
+          try:
+              code, created = hc_api("POST", "/checks/", {
+                  "name": "psx-m3-06-isolated-drill",
+                  "tags": "m3-06 drill temporary",
+                  "desc": "Temporary isolated missed-run verification check (auto-deleted).",
+                  "timeout": 60,
+                  "grace": 60,
+                  "channels": "*",
+              })
+              drill_ping_url = created.get("ping_url", "")
+              drill_uuid = created.get("uuid") or (urllib.parse.urlsplit(drill_ping_url).path.strip("/").split("/")[-1] if drill_ping_url else None)
+              if code not in (200, 201) or not drill_ping_url or not drill_uuid:
+                  raise SystemExit(f"Failed to create isolated drill check (HTTP {code})")
+
+              # Send synthetic success ping to establish baseline UP.
+              p_code, p_body = send_ping(drill_ping_url)
+              if p_code != 200 or p_body != "OK":
+                  raise SystemExit(f"Drill success ping failed (HTTP {p_code})")
+              up_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+              # Verify UP state via management API.
+              _, check_up = hc_api("GET", f"/checks/{drill_uuid}")
+              print(json.dumps({
+                  "check": "drill_baseline_up",
+                  "at_utc": up_at,
+                  "status": check_up.get("status"),
+                  "next_ping_utc": check_up.get("next_ping"),
+                  "timeout_s": check_up.get("timeout"),
+                  "grace_s": check_up.get("grace"),
+                  "active_channels_bound": bool(check_up.get("channels")),
+              }))
+              if check_up.get("status") != "up":
+                  raise SystemExit(f"Expected drill check status 'up', got {check_up.get('status')}")
+
+              # Wait for real missed-run deadline + grace (timeout 60s + grace 60s = 120s).
+              deadline = time.monotonic() + 210
+              observed_down = None
+              while time.monotonic() < deadline:
+                  time.sleep(15)
+                  _, state = hc_api("GET", f"/checks/{drill_uuid}")
+                  if state.get("status") == "down":
+                      observed_down = {
+                          "at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          "status": state.get("status"),
+                          "last_ping_utc": state.get("last_ping"),
+                          "n_pings": state.get("n_pings"),
+                      }
+                      break
+
+              if not observed_down:
+                  raise SystemExit("Drill check did not transition to 'down' within 210s")
+
+              # Fetch sanitized flips confirming up->down transition.
+              _, flips_resp = hc_api("GET", f"/checks/{drill_uuid}/flips/")
+              flips = [
+                  {"timestamp": f.get("timestamp"), "up": f.get("up")}
+                  for f in flips_resp.get("flips", [])[:5]
+              ]
+              print(json.dumps({
+                  "check": "drill_missed_run_down",
+                  "observed": observed_down,
+                  "flips": flips,
+                  "channels_configured": len(channels),
+              }))
+          finally:
+              if drill_uuid:
+                  try:
+                      hc_api("DELETE", f"/checks/{drill_uuid}")
+                      print(json.dumps({"check": "drill_cleanup", "deleted": True}))
+                  except Exception as exc:
+                      print(json.dumps({"check": "drill_cleanup", "deleted": False, "error": type(exc).__name__}))
+          PY
