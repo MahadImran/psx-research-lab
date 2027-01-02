@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "done",
-      "at": "2026-12-30T01:14:20Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "DONE",
-      "task": "M1-03"
-    },
-    {
       "action": "send",
       "at": "2026-12-30T01:14:24Z",
       "message_id": "8e60752865774c7dac6007eb03ef2000",
@@ -2089,6 +2082,13 @@
       "session": "antigravity-lead-m306-reconcile",
       "status": "REVIEW",
       "task": "M3-06"
+    },
+    {
+      "action": "done",
+      "at": "2027-01-02T01:47:22Z",
+      "session": "antigravity-lead-m306-reconcile",
+      "status": "DONE",
+      "task": "M3-06"
     }
   ],
   "mailbox": [
@@ -3209,14 +3209,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2027-01-02T01:47:19Z",
-    "main_base": "50485445426af0a6b24e1be9d90f74e9e8dd9b62",
-    "note": "500b6d3 is already merged cleanly into main; locking current main 50485445426af0a6b24e1be9d90f74e9e8dd9b62 for integration closure.",
-    "reviewed_commit": "500b6d3c7501e2901cfa7359e38cad96d5724bcb",
-    "session": "antigravity-lead-m306-reconcile",
-    "task": "M3-06"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 12,
@@ -4505,7 +4498,11 @@
         "note": "Recovered pushed branch tip for fresh review."
       },
       "claimed_at": "2027-01-02T00:16:42Z",
+      "completed_at": "2027-01-02T01:47:22Z",
+      "completed_by": "antigravity-lead-m306-reconcile",
+      "integration_evidence": "M3-06 verified and DONE at main 50485445426af0a6b24e1be9d90f74e9e8dd9b62 (staging deploy, Browser/Service Access isolation, signed heartbeat->D1 readback, Healthchecks missed-run drill via run 53222066252; CI 53222066016 PASS; collector.yml disabled_manually; crons=[]).",
       "last_owner": "codex-overnight-5618d4b662ac488b",
+      "merged_commit": "50485445426af0a6b24e1be9d90f74e9e8dd9b62",
       "pause_note": "Verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. AUTH_REQUIRED: an existing ping URL is available only to hosted jobs; no Healthchecks project-management credential or authorized test integration delivery readback is available. Obtain scoped access to verify Hobbyist capacity, PKT schedule/grace, and a delivered isolated missed-run alert. Protected staging heartbeat/watchdog readback, endpoint coverage semantics, and final exact-head review are pending. No deploy, schedule, or merge. Full local checks and handoff recorded in task evidence.",
       "platform": "antigravity",
       "policy_revision": 12,
@@ -4543,9 +4540,9 @@
         ]
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
-      "session": "antigravity-lead-m306-reconcile",
-      "status": "REVIEW",
-      "updated_at": "2027-01-02T01:47:19Z"
+      "session": null,
+      "status": "DONE",
+      "updated_at": "2027-01-02T01:47:22Z"
     }
   }
 }
