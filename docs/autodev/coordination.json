@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "claim",
-      "at": "2026-12-30T01:14:38Z",
-      "branch": "autodev/m1-02-antigravity-20261230t004609z-9a9b17",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "task": "M1-02"
-    },
-    {
       "action": "checkpoint",
       "at": "2026-12-30T01:19:25Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2089,6 +2082,12 @@
       "message_id": "8783a811b66c41a88384de092d0508db",
       "recipient": "antigravity-overnight-7059455e49f744e1",
       "session": "codex-inbox-d60525242878488f"
+    },
+    {
+      "action": "ack",
+      "at": "2027-01-02T01:48:29Z",
+      "message_id": "5f1fef62902443a7a7de71d46401eac8",
+      "session": "codex-inbox-d60525242878488f"
     }
   ],
   "mailbox": [
@@ -2629,7 +2628,10 @@
       "to": "antigravity"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-02T01:48:29Z",
+        "session": "codex-inbox-d60525242878488f"
+      },
       "at": "2027-01-02T00:23:43Z",
       "from": "antigravity-overnight-7059455e49f744e1",
       "governance": true,
