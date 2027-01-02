@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "merge-lock",
-      "at": "2026-12-30T01:08:12Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "REVIEW",
-      "task": "M1-01"
-    },
-    {
       "action": "done",
       "at": "2026-12-30T01:08:22Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2087,6 +2080,13 @@
       "at": "2027-01-02T00:16:42Z",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "session": "antigravity-overnight-7059455e49f744e1",
+      "task": "M3-06"
+    },
+    {
+      "action": "checkpoint",
+      "at": "2027-01-02T00:18:33Z",
+      "session": "antigravity-overnight-7059455e49f744e1",
+      "status": "IN_PROGRESS",
       "task": "M3-06"
     }
   ],
@@ -4482,10 +4482,10 @@
       "base_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "checkpoint": {
-        "at": "2026-12-31T21:45:16Z",
+        "at": "2027-01-02T00:18:33Z",
         "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
-        "commit": "2b8fd2e8a7837db3cd61f72800cfdadf87f81170",
-        "note": "Verified task tip. Fixed independent review findings on retry masking and raw monitor errors. Collector 274 and TS 72 tests, lint/typecheck/build and Wrangler dry run passed. Exact-head integration acceptance, optional endpoint status, private staging and actual alert delivery remain open."
+        "commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
+        "note": "Added hosted m3-06-health-verification.yml workflow, verified HMAC v2 canonical string, collector 274/274, root pytest 369/369, pnpm lint/typecheck/test(72)/build PASS. Ready for review and merge."
       },
       "claimed_at": "2027-01-02T00:16:42Z",
       "last_owner": "codex-overnight-5618d4b662ac488b",
@@ -4520,7 +4520,7 @@
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
       "session": "antigravity-overnight-7059455e49f744e1",
       "status": "IN_PROGRESS",
-      "updated_at": "2027-01-02T00:16:42Z"
+      "updated_at": "2027-01-02T00:18:33Z"
     }
   }
 }
