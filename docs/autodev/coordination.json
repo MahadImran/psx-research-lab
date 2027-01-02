@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "send",
-      "at": "2026-12-30T01:03:28Z",
-      "message_id": "042547c570f84e2c9b1473258a77c722",
-      "recipient": "codex",
-      "session": "antigravity-20261230T004609Z-9a9b17"
-    },
-    {
       "action": "claim",
       "at": "2026-12-30T01:03:38Z",
       "branch": "autodev/m1-01-antigravity-20261230t004609z-9a9b17",
@@ -2088,6 +2081,13 @@
       "platform": "antigravity",
       "revision": 12,
       "session": "antigravity-owner-autonomy-v12"
+    },
+    {
+      "action": "decision-ack",
+      "at": "2027-01-02T00:15:28Z",
+      "platform": "antigravity",
+      "revision": 12,
+      "session": "antigravity-inbox-c6b97ff9347a48fc"
     }
   ],
   "mailbox": [
@@ -3200,7 +3200,10 @@
       "to": "codex"
     },
     {
-      "ack": null,
+      "ack": {
+        "at": "2027-01-02T00:15:28Z",
+        "session": "antigravity-inbox-c6b97ff9347a48fc"
+      },
       "at": "2027-01-02T00:14:37Z",
       "decision_revision": 12,
       "from": "antigravity-owner-autonomy-v12",
@@ -3212,7 +3215,7 @@
   "merge": null,
   "policy": {
     "acknowledged": {
-      "antigravity": 11,
+      "antigravity": 12,
       "codex": 11
     },
     "decisions": [
