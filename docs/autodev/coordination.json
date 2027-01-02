@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "send",
-      "at": "2026-12-30T01:08:25Z",
-      "message_id": "44728cb036054cf7966a5395f38baa97",
-      "recipient": "codex",
-      "session": "antigravity-20261230T004609Z-9a9b17"
-    },
-    {
       "action": "claim",
       "at": "2026-12-30T01:08:37Z",
       "branch": "autodev/m1-03-antigravity-20261230t004609z-9a9b17",
@@ -2088,6 +2081,13 @@
       "session": "antigravity-overnight-7059455e49f744e1",
       "status": "REVIEW",
       "task": "M3-06"
+    },
+    {
+      "action": "merge-lock",
+      "at": "2027-01-02T00:18:39Z",
+      "session": "antigravity-overnight-7059455e49f744e1",
+      "status": "REVIEW",
+      "task": "M3-06"
     }
   ],
   "mailbox": [
@@ -3199,7 +3199,14 @@
       "to": "antigravity"
     }
   ],
-  "merge": null,
+  "merge": {
+    "at": "2027-01-02T00:18:39Z",
+    "main_base": "ab7d6bf40c17381dd2c6a1fe59a4ab6bdb1dab74",
+    "note": "Integrating reviewed M3-06 branch 51a85ce92ca4cf287fe39f7183d5454a1e0a9f95 to main for hosted live verification.",
+    "reviewed_commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
+    "session": "antigravity-overnight-7059455e49f744e1",
+    "task": "M3-06"
+  },
   "policy": {
     "acknowledged": {
       "antigravity": 12,
@@ -4526,7 +4533,7 @@
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
       "session": "antigravity-overnight-7059455e49f744e1",
       "status": "REVIEW",
-      "updated_at": "2027-01-02T00:18:36Z"
+      "updated_at": "2027-01-02T00:18:39Z"
     }
   }
 }
