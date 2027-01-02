@@ -1,13 +1,6 @@
 {
   "history": [
     {
-      "action": "checkpoint",
-      "at": "2026-12-30T01:13:53Z",
-      "session": "antigravity-20261230T004609Z-9a9b17",
-      "status": "IN_PROGRESS",
-      "task": "M1-03"
-    },
-    {
       "action": "review",
       "at": "2026-12-30T01:13:59Z",
       "session": "antigravity-20261230T004609Z-9a9b17",
@@ -2088,6 +2081,14 @@
       "message_id": "5f1fef62902443a7a7de71d46401eac8",
       "recipient": "codex",
       "session": "antigravity-overnight-7059455e49f744e1"
+    },
+    {
+      "action": "recover",
+      "at": "2027-01-02T01:47:12Z",
+      "recovered_from": "antigravity-overnight-7059455e49f744e1",
+      "session": "antigravity-lead-m306-reconcile",
+      "status": "IN_PROGRESS",
+      "task": "M3-06"
     }
   ],
   "mailbox": [
@@ -3208,14 +3209,7 @@
       "to": "codex"
     }
   ],
-  "merge": {
-    "at": "2027-01-02T00:18:39Z",
-    "main_base": "ab7d6bf40c17381dd2c6a1fe59a4ab6bdb1dab74",
-    "note": "Integrating reviewed M3-06 branch 51a85ce92ca4cf287fe39f7183d5454a1e0a9f95 to main for hosted live verification.",
-    "reviewed_commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
-    "session": "antigravity-overnight-7059455e49f744e1",
-    "task": "M3-06"
-  },
+  "merge": null,
   "policy": {
     "acknowledged": {
       "antigravity": 12,
@@ -4495,27 +4489,23 @@
       "updated_at": "2026-12-31T21:35:33Z"
     },
     "M3-06": {
-      "base_commit": "3b1dbe436bed1fa6b232da8718dc077d5998b645",
+      "base_commit": "ab7d6bf40c17381dd2c6a1fe59a4ab6bdb1dab74",
       "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
       "checkpoint": {
-        "at": "2027-01-02T00:18:33Z",
+        "at": "2027-01-02T01:47:12Z",
         "branch": "autodev/m3-06-codex-overnight-5618d4b662ac488b",
-        "commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
-        "note": "Added hosted m3-06-health-verification.yml workflow, verified HMAC v2 canonical string, collector 274/274, root pytest 369/369, pnpm lint/typecheck/test(72)/build PASS. Ready for review and merge."
+        "commit": "500b6d3c7501e2901cfa7359e38cad96d5724bcb",
+        "note": "Recovered pushed branch tip for fresh review."
       },
       "claimed_at": "2027-01-02T00:16:42Z",
       "last_owner": "codex-overnight-5618d4b662ac488b",
       "pause_note": "Verified checkpoint 2b8fd2e8a7837db3cd61f72800cfdadf87f81170. AUTH_REQUIRED: an existing ping URL is available only to hosted jobs; no Healthchecks project-management credential or authorized test integration delivery readback is available. Obtain scoped access to verify Hobbyist capacity, PKT schedule/grace, and a delivered isolated missed-run alert. Protected staging heartbeat/watchdog readback, endpoint coverage semantics, and final exact-head review are pending. No deploy, schedule, or merge. Full local checks and handoff recorded in task evidence.",
       "platform": "antigravity",
       "policy_revision": 12,
-      "quota": "93%",
-      "review": {
-        "at": "2027-01-02T00:18:36Z",
-        "commit": "51a85ce92ca4cf287fe39f7183d5454a1e0a9f95",
-        "evidence": "Independent cross-provider review PASS by Antigravity lead. Verified collector heartbeat/redaction, D1 receipt readback, watchdog separation, disabled schedules, and m3-06-health-verification.yml. Evidence docs/autodev/evidence/M3-06.md.",
-        "result": "pass",
-        "session": "antigravity-overnight-7059455e49f744e1"
-      },
+      "quota": "86%",
+      "recovered_from": "antigravity-overnight-7059455e49f744e1",
+      "recovery_note": "Previous worker antigravity-overnight-7059455e49f744e1 exited cleanly (CHECKPOINT_PENDING) after merging 51a85ce and pushing verified workflow fix 500b6d3 to main and task branch.",
+      "review": null,
       "scope": {
         "paths": [
           ".github/workflows/m3-06-health-verification.yml",
@@ -4540,9 +4530,9 @@
         ]
       },
       "scope_rationale": "Align existing pipeline monitoring expectations with truthful lifecycle pings.",
-      "session": "antigravity-overnight-7059455e49f744e1",
-      "status": "REVIEW",
-      "updated_at": "2027-01-02T00:18:39Z"
+      "session": "antigravity-lead-m306-reconcile",
+      "status": "IN_PROGRESS",
+      "updated_at": "2027-01-02T01:47:12Z"
     }
   }
 }
